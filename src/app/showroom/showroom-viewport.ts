@@ -9,7 +9,7 @@ import {
   input,
   OnDestroy,
   PLATFORM_ID,
-  signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
@@ -320,7 +320,7 @@ export class ShowroomViewport implements OnDestroy {
       : 'Interactive 3D Gebeya Grand Atrium. Drag to orbit, click category gateways or featured displays.',
   );
 
-  private readonly mountedSceneKey = signal<string | null>(null);
+  private activeSceneKey: string | null = null;
   private engine: ShowroomEngine | null = null;
   private mountNonce = 0;
   private destroyed = false;
@@ -339,14 +339,16 @@ export class ShowroomViewport implements OnDestroy {
 
       const nextKey =
         currentMode === 'atrium' ? 'atrium' : `vendor:${currentVendor!.slug}`;
-      if (this.mountedSceneKey() === nextKey && this.engine) {
+      if (this.activeSceneKey === nextKey) {
         return;
       }
 
-      this.teardownEngine();
-      this.mountedSceneKey.set(nextKey);
-      const descriptor = this.buildSceneDescriptor(currentMode, currentVendor);
-      void this.mountEngine(hostRef.nativeElement, descriptor);
+      untracked(() => {
+        this.teardownEngine();
+        this.activeSceneKey = nextKey;
+        const descriptor = this.buildSceneDescriptor(currentMode, currentVendor);
+        void this.mountEngine(hostRef.nativeElement, descriptor);
+      });
     });
 
     // Sync selected product highlight & inspection camera flight
@@ -365,7 +367,7 @@ export class ShowroomViewport implements OnDestroy {
       this.showroom.cameraResetNonce();
       if (!this.engine) return;
 
-      if (this.mode() === 'atrium' && categorySlug) {
+      if (untracked(() => this.mode()) === 'atrium' && categorySlug) {
         const category = this.catalog.getCategoryBySlug(categorySlug);
         if (category) {
           this.engine.flyToCamera(
@@ -375,7 +377,7 @@ export class ShowroomViewport implements OnDestroy {
           return;
         }
       }
-      if (!this.showroom.selectedProductId()) {
+      if (!untracked(() => this.showroom.selectedProductId())) {
         this.engine.flyToDefault();
       }
     });
@@ -390,7 +392,8 @@ export class ShowroomViewport implements OnDestroy {
     effect(() => {
       const variantsMap = this.showroom.selectedVariantByProduct();
       if (!this.engine) return;
-      for (const product of this.activeSceneProducts()) {
+      const products = untracked(() => this.activeSceneProducts());
+      for (const product of products) {
         const variantId = variantsMap[product.id];
         const variant = product.variants.find((v) => v.id === variantId);
         if (variant) {
@@ -446,61 +449,68 @@ export class ShowroomViewport implements OnDestroy {
         : `Initializing ${descriptor.vendor.name} showroom`,
     );
 
-    const { ShowroomEngine: EngineCtor } = await import('./three/showroom-engine');
-    if (this.destroyed || nonce !== this.mountNonce) {
-      return;
-    }
+    try {
+      const { ShowroomEngine: EngineCtor } = await import('./three/showroom-engine');
+      if (this.destroyed || nonce !== this.mountNonce) {
+        return;
+      }
 
-    const instance = new EngineCtor(
-      container,
-      (vendorId: string) => this.catalog.getVendorById(vendorId)?.name ?? 'Gebeya House',
-      this.assetLoader,
-      {
-        onSelectProduct: (productId) => {
-          this.showroom.selectProduct(productId);
+      const instance = new EngineCtor(
+        container,
+        (vendorId: string) =>
+          this.catalog.getVendorById(vendorId)?.name ?? 'Gebeya House',
+        this.assetLoader,
+        {
+          onSelectProduct: (productId) => {
+            this.showroom.selectProduct(productId);
+          },
+          onSelectCategoryGateway: (categorySlug) => {
+            this.enterCategoryGateway(categorySlug);
+          },
+          onHoverProduct: (productId) => {
+            this.showroom.setHoveredProduct(productId);
+          },
+          onHotspotsUpdated: (spots) => {
+            this.showroom.updateProjectedHotspots(spots);
+          },
+          onGatewaysUpdated: (gws) => {
+            this.showroom.updateProjectedGateways(gws);
+          },
+          onLoadingProgress: (loading, progress, label) => {
+            this.showroom.setLoadingState(loading, progress, label);
+          },
+          onWebglError: () => {
+            this.showroom.markWebglUnavailable();
+          },
         },
-        onSelectCategoryGateway: (categorySlug) => {
-          this.enterCategoryGateway(categorySlug);
-        },
-        onHoverProduct: (productId) => {
-          this.showroom.setHoveredProduct(productId);
-        },
-        onHotspotsUpdated: (spots) => {
-          this.showroom.updateProjectedHotspots(spots);
-        },
-        onGatewaysUpdated: (gws) => {
-          this.showroom.updateProjectedGateways(gws);
-        },
-        onLoadingProgress: (loading, progress, label) => {
-          this.showroom.setLoadingState(loading, progress, label);
-        },
-        onWebglError: () => {
-          this.showroom.markWebglUnavailable();
-        },
-      },
-    );
+      );
 
-    const ok = instance.init(descriptor);
-    if (!ok) {
-      instance.dispose();
-      return;
-    }
+      const ok = instance.init(descriptor);
+      if (!ok) {
+        instance.dispose();
+        return;
+      }
 
-    if (this.destroyed || nonce !== this.mountNonce) {
-      instance.dispose();
-      return;
-    }
+      if (this.destroyed || nonce !== this.mountNonce) {
+        instance.dispose();
+        return;
+      }
 
-    this.engine = instance;
-    this.engine.setHotspotsEnabled(this.showroom.showHotspots());
+      this.engine = instance;
+      this.engine.setHotspotsEnabled(this.showroom.showHotspots());
 
-    // Apply any already-selected colorways immediately
-    const variantsMap = this.showroom.selectedVariantByProduct();
-    for (const product of descriptor.featuredProducts) {
-      const chosenId = variantsMap[product.id];
-      const variant = product.variants.find((v) => v.id === chosenId);
-      if (variant) {
-        this.engine.setProductTint(product.id, variant.threeTintHex);
+      // Apply any already-selected colorways immediately
+      const variantsMap = this.showroom.selectedVariantByProduct();
+      for (const product of descriptor.featuredProducts) {
+        const chosenId = variantsMap[product.id];
+        const variant = product.variants.find((v) => v.id === chosenId);
+        if (variant) {
+          this.engine.setProductTint(product.id, variant.threeTintHex);
+        }
+      }
+    } catch {
+      if (!this.destroyed && nonce === this.mountNonce) {
+        this.showroom.markWebglUnavailable();
       }
     }
   }
@@ -512,7 +522,7 @@ export class ShowroomViewport implements OnDestroy {
       this.engine = null;
       this.showroom.recordSceneDisposed();
     }
-    this.mountedSceneKey.set(null);
+    this.activeSceneKey = null;
     this.showroom.clearSceneOverlays();
   }
 

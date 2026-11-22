@@ -106,6 +106,7 @@ export class ShowroomEngine {
   private frameId = 0;
   private renderBusy = false;
   private renderDirty = false;
+  private inRenderFrame = false;
   private lastTickTime = 0;
   private cameraTransitionActive = false;
 
@@ -438,7 +439,9 @@ export class ShowroomEngine {
         this.panLimitZMax,
       );
     }
-    this.requestRender();
+    if (!this.inRenderFrame) {
+      this.requestRender();
+    }
   };
 
   private readonly onPointerDown = (event: PointerEvent): void => {
@@ -620,7 +623,9 @@ export class ShowroomEngine {
       }
     }
 
+    this.inRenderFrame = true;
     const controlsMoved = this.controls.update();
+    this.inRenderFrame = false;
     if (controlsMoved && !this.isSoftwareGl) {
       keepAnimating = true;
     }

@@ -104,4 +104,13 @@ describe('Gebeya 3D Scalable Multi-Vendor Marketplace', () => {
     expect(order?.vendorCount).toBe(1);
     expect(cart.totalCount()).toBe(0);
   });
+
+  it('should mount and stabilize ShowroomViewport without triggering an effect loop', async () => {
+    const { ShowroomViewport } = await import('./showroom/showroom-viewport');
+    const fixture = TestBed.createComponent(ShowroomViewport);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.componentInstance).toBeTruthy();
+    fixture.destroy();
+  });
 });
