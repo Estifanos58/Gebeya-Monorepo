@@ -1,0 +1,12 @@
+{
+  "assetVersion": "1.0.0",
+  "basePath": "/assets",
+  "folders": {
+    "models": "/assets/models",
+    "products": "/assets/products",
+    "textures": "/assets/textures",
+    "environments": "/assets/environments"
+  },
+  "dropInInstructions": "Place optimized .glb files in public/assets/models/ and set the matching modelUrl in src/app/data/mock-catalog.ts (e.g. '/assets/models/saddle-tote.glb'). The AssetLoaderService will automatically lazy-load and replace the procedural 3D display while showing loading progress.",
+  "proceduralFallbacksEnabled": true
+}
