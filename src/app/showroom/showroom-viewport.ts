@@ -9,6 +9,7 @@ import {
   input,
   OnDestroy,
   PLATFORM_ID,
+  signal,
   untracked,
   viewChild,
 } from '@angular/core';
@@ -18,6 +19,8 @@ import { WebglFallback } from '../components/webgl-fallback';
 import {
   CategorySlug,
   Product,
+  QUALITY_PROFILE_LABELS,
+  QualityProfile,
   SHOWROOM_TEMPLATE_LABELS,
   Vendor,
 } from '../models/marketplace';
@@ -26,21 +29,46 @@ import { CatalogRepository } from '../services/catalog';
 import { ShowroomStore } from '../services/showroom-store';
 import type { SceneDescriptor, ShowroomEngine } from './three/showroom-engine';
 
+const QUALITY_OPTIONS: readonly QualityProfile[] = ['lite', 'balanced', 'high'];
+
 @Component({
   selector: 'app-showroom-viewport',
   imports: [MatIconModule, WebglFallback],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '(window:keydown)': 'onKeydown($event)',
+    '(document:fullscreenchange)': 'onFullscreenChange()',
   },
   template: `
     <div
+      #viewportShell
       class="relative w-full overflow-hidden bg-[#EAE4DA] select-none"
-      [class]="heightClass()"
+      [class]="isFullscreen() ? 'h-screen w-screen' : heightClass()"
       aria-label="Interactive 3D showroom environment"
     >
-      @if (showroom.webglUnavailable()) {
-        <app-webgl-fallback [vendor]="mode() === 'vendor' ? vendor() : null" />
+      @if (showroom.webglUnavailable() || showroom.browse2DMode()) {
+        <div class="relative h-full w-full overflow-y-auto">
+          @if (showroom.browse2DMode() && !showroom.webglUnavailable()) {
+            <div
+              class="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[#171513]/10 bg-[#FAF8F5] px-4 py-2.5 sm:px-6"
+            >
+              <span class="text-xs font-medium text-[#524C44]">
+                2D Catalog View active — switch back anytime for interactive 3D navigation.
+              </span>
+              <button
+                type="button"
+                (click)="showroom.setBrowse2DMode(false)"
+                class="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl bg-[#171513] px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#FAF8F5] hover:bg-[#B08948] transition-colors cursor-pointer"
+              >
+                <mat-icon class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px]">
+                  view_in_ar
+                </mat-icon>
+                <span>Return to 3D View</span>
+              </button>
+            </div>
+          }
+          <app-webgl-fallback [vendor]="mode() === 'vendor' ? vendor() : null" />
+        </div>
       } @else {
         <!-- WebGL Canvas Host -->
         <div
@@ -50,8 +78,123 @@ import type { SceneDescriptor, ShowroomEngine } from './three/showroom-engine';
           [attr.aria-label]="sceneAriaLabel()"
         ></div>
 
+        <!-- Top-Right Utility Controls (Quality, 2D Toggle, Perf Stats, Fullscreen) -->
+        @if (!showroom.isLoadingScene() && !showroom.contextLost()) {
+          <div
+            class="pointer-events-none absolute top-3 right-3 z-20 flex flex-col items-end gap-2 sm:top-4 sm:right-4"
+          >
+            <div
+              class="pointer-events-auto inline-flex items-center gap-1 rounded-2xl border border-[#171513]/12 bg-[#FAF8F5] p-1 shadow-sm"
+              role="group"
+              aria-label="3D viewport display controls"
+            >
+              <!-- Adaptive Quality Selector -->
+              <div
+                class="inline-flex items-center rounded-xl bg-[#F4F1EC] p-0.5"
+                role="radiogroup"
+                aria-label="Rendering quality profile"
+              >
+                @for (profile of qualityOptions; track profile) {
+                  <button
+                    type="button"
+                    role="radio"
+                    [attr.aria-checked]="showroom.qualityProfile() === profile"
+                    (click)="showroom.setQualityProfile(profile)"
+                    class="whitespace-nowrap shrink-0 rounded-lg px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.1em] transition-colors cursor-pointer"
+                    [class.bg-[#171513]]="showroom.qualityProfile() === profile"
+                    [class.text-[#FAF8F5]]="showroom.qualityProfile() === profile"
+                    [class.text-[#686259]]="showroom.qualityProfile() !== profile"
+                    [class.hover:text-[#171513]]="showroom.qualityProfile() !== profile"
+                    [title]="'Switch 3D quality to ' + qualityLabel(profile)"
+                  >
+                    {{ qualityLabel(profile) }}
+                  </button>
+                }
+              </div>
+
+              <span class="mx-0.5 h-4 w-px bg-[#171513]/12" aria-hidden="true"></span>
+
+              <!-- 2D Browsing Toggle -->
+              <button
+                type="button"
+                (click)="showroom.setBrowse2DMode(true)"
+                class="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-xl px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#524C44] hover:bg-[#171513]/6 hover:text-[#171513] transition-colors cursor-pointer"
+                title="Browse this showroom as a 2D catalog"
+              >
+                <mat-icon class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px] text-[#B08948]">
+                  grid_view
+                </mat-icon>
+                <span class="hidden sm:inline">2D View</span>
+              </button>
+
+              <!-- Performance Metrics Toggle -->
+              <button
+                type="button"
+                (click)="showroom.togglePerfOverlay()"
+                class="inline-flex items-center justify-center rounded-xl p-1.5 transition-colors cursor-pointer"
+                [class.bg-[#171513]]="showroom.showPerfOverlay()"
+                [class.text-[#FAF8F5]]="showroom.showPerfOverlay()"
+                [class.text-[#686259]]="!showroom.showPerfOverlay()"
+                [class.hover:bg-[#171513]/6]="!showroom.showPerfOverlay()"
+                [attr.aria-pressed]="showroom.showPerfOverlay()"
+                aria-label="Toggle 3D performance metrics"
+                title="Toggle 3D rendering metrics"
+              >
+                <mat-icon class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px]">
+                  speed
+                </mat-icon>
+              </button>
+
+              <!-- Fullscreen Toggle -->
+              <button
+                type="button"
+                (click)="toggleFullscreen()"
+                class="inline-flex items-center justify-center rounded-xl p-1.5 text-[#524C44] hover:bg-[#171513]/6 hover:text-[#171513] transition-colors cursor-pointer"
+                [attr.aria-label]="isFullscreen() ? 'Exit fullscreen showroom' : 'Enter fullscreen showroom'"
+                [title]="isFullscreen() ? 'Exit fullscreen' : 'Fullscreen showroom'"
+              >
+                <mat-icon class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px]">
+                  {{ isFullscreen() ? 'fullscreen_exit' : 'fullscreen' }}
+                </mat-icon>
+              </button>
+            </div>
+
+            <!-- Optional On-Demand Performance Instrumentation Panel -->
+            @if (showroom.showPerfOverlay()) {
+              @let m = showroom.renderMetrics();
+              <div
+                class="pointer-events-auto w-56 rounded-2xl border border-[#171513]/15 bg-[#171513] p-3 text-[11px] text-[#FAF8F5] shadow-md"
+                aria-label="3D rendering performance metrics"
+              >
+                <div class="flex items-center justify-between border-b border-white/10 pb-1.5">
+                  <span class="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#E4C992]">
+                    Render Telemetry
+                  </span>
+                  <span class="uppercase text-[10px] text-[#CFC7B9]">
+                    {{ m.profile }} · {{ m.dpr }}x
+                  </span>
+                </div>
+                <dl class="mt-2 grid grid-cols-2 gap-y-1 text-[11px] tabular-nums">
+                  <dt class="text-[#B8B0A3]">Frame</dt>
+                  <dd class="text-right font-medium">{{ m.frameTimeMs }} ms</dd>
+                  <dt class="text-[#B8B0A3]">Draw Calls</dt>
+                  <dd class="text-right font-medium">{{ m.drawCalls }}</dd>
+                  <dt class="text-[#B8B0A3]">Triangles</dt>
+                  <dd class="text-right font-medium">{{ m.triangles.toLocaleString() }}</dd>
+                  <dt class="text-[#B8B0A3]">Geometries</dt>
+                  <dd class="text-right font-medium">{{ m.geometries }}</dd>
+                  <dt class="text-[#B8B0A3]">Textures</dt>
+                  <dd class="text-right font-medium">{{ m.textures }}</dd>
+                  <dt class="text-[#B8B0A3]">Shadows</dt>
+                  <dd class="text-right font-medium">{{ m.shadowsEnabled ? 'Static' : 'Off' }}</dd>
+                </dl>
+              </div>
+            }
+          </div>
+        }
+
         <!-- Projected Architectural Category Gateways (Grand Atrium Mode) -->
-        @if (mode() === 'atrium' && showroom.showHotspots() && !showroom.isLoadingScene()) {
+        @if (mode() === 'atrium' && showroom.showHotspots() && !showroom.isLoadingScene() && !showroom.contextLost()) {
           <div class="pointer-events-none absolute inset-0 z-10 overflow-hidden">
             @for (gw of showroom.gateways(); track gw.categorySlug) {
               @if (gw.visible) {
@@ -79,7 +222,7 @@ import type { SceneDescriptor, ShowroomEngine } from './three/showroom-engine';
         }
 
         <!-- Projected Clickable Product Hotspots -->
-        @if (showroom.showHotspots() && !showroom.isLoadingScene()) {
+        @if (showroom.showHotspots() && !showroom.isLoadingScene() && !showroom.contextLost()) {
           <div class="pointer-events-none absolute inset-0 z-10 overflow-hidden">
             @for (spot of showroom.hotspots(); track spot.productId) {
               @if (spot.visible) {
@@ -130,11 +273,25 @@ import type { SceneDescriptor, ShowroomEngine } from './three/showroom-engine';
           </div>
         }
 
-        <!-- Collapsible Bottom HUD Control Dock (Solid opaque surface, no backdrop-filter over WebGL) -->
-        @if (!showroom.isLoadingScene()) {
+        <!-- Bottom Navigation Hints + Collapsible HUD Control Dock -->
+        @if (!showroom.isLoadingScene() && !showroom.contextLost()) {
           <div
-            class="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-3 sm:px-6"
+            class="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex flex-col items-center gap-2 px-3 sm:px-6"
           >
+            @if (!showroom.dockCollapsed()) {
+              <!-- Responsive Mouse / Touch Navigation Instruction Hint -->
+              <p
+                class="pointer-events-none rounded-xl border border-[#171513]/10 bg-[#FAF8F5]/95 px-3 py-1 text-[10px] font-medium tracking-[0.06em] text-[#5E574E] shadow-xs"
+              >
+                <span class="hidden sm:inline">
+                  Drag to orbit · Right-drag to pan · Scroll to zoom · Click any piece to inspect
+                </span>
+                <span class="sm:hidden">
+                  1-finger drag to orbit · Pinch to zoom · Tap piece to inspect
+                </span>
+              </p>
+            }
+
             @if (showroom.dockCollapsed()) {
               <button
                 type="button"
@@ -195,7 +352,7 @@ import type { SceneDescriptor, ShowroomEngine } from './three/showroom-engine';
                     <mat-icon class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px]">
                       center_focus_strong
                     </mat-icon>
-                    <span>Overview</span>
+                    <span>Reset View</span>
                   </button>
 
                   @for (item of activeSceneProducts(); track item.id) {
@@ -243,6 +400,47 @@ import type { SceneDescriptor, ShowroomEngine } from './three/showroom-engine';
           </div>
         }
 
+        <!-- Recoverable WebGL Context-Lost Overlay -->
+        @if (showroom.contextLost()) {
+          <div
+            class="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#F4F1EC] px-6 text-center"
+            role="alert"
+          >
+            <mat-icon class="!text-[36px] !w-[36px] !h-[36px] !leading-[36px] text-[#B08948]">
+              warning_amber
+            </mat-icon>
+            <h2 class="mt-3 font-display text-3xl font-medium text-[#171513]">
+              3D Graphics Context Interrupted
+            </h2>
+            <p class="mt-2 max-w-md text-xs leading-relaxed text-[#5C554C]">
+              Your browser temporarily released the WebGL graphics context. You can restore the
+              interactive 3D showroom or continue shopping in 2D catalog mode.
+            </p>
+            <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                (click)="showroom.retryWebgl()"
+                class="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-[#171513] px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[#FAF8F5] hover:bg-[#B08948] transition-colors cursor-pointer"
+              >
+                <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">
+                  refresh
+                </mat-icon>
+                <span>Retry 3D View</span>
+              </button>
+              <button
+                type="button"
+                (click)="showroom.setBrowse2DMode(true)"
+                class="inline-flex items-center gap-2 whitespace-nowrap rounded-xl border border-[#171513]/20 bg-[#FAF8F5] px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[#171513] hover:border-[#B08948] transition-colors cursor-pointer"
+              >
+                <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">
+                  grid_view
+                </mat-icon>
+                <span>Switch to 2D View</span>
+              </button>
+            </div>
+          </div>
+        }
+
         <!-- Architectural Loading Overlay -->
         @if (showroom.isLoadingScene()) {
           <div
@@ -283,8 +481,11 @@ export class ShowroomViewport implements OnDestroy {
   readonly heightClass = input<string>('h-[72vh] min-h-[520px] max-h-[780px]');
 
   private readonly canvasHost = viewChild<ElementRef<HTMLElement>>('canvasHost');
+  private readonly viewportShell = viewChild<ElementRef<HTMLElement>>('viewportShell');
 
   protected readonly categories = this.catalog.getCategories();
+  protected readonly qualityOptions = QUALITY_OPTIONS;
+  protected readonly isFullscreen = signal<boolean>(false);
 
   protected readonly activeSceneProducts = computed<readonly Product[]>(() => {
     if (this.mode() === 'vendor') {
@@ -326,10 +527,17 @@ export class ShowroomViewport implements OnDestroy {
   private destroyed = false;
 
   constructor() {
-    // Scene lifecycle effect: strictly disposes old scene whenever mode or vendor slug changes
+    // Scene lifecycle effect: strictly disposes old scene whenever mode, vendor, 2D mode, or retryNonce changes
     effect(() => {
       if (!isPlatformBrowser(this.platformId)) return;
-      if (this.showroom.webglUnavailable()) return;
+      const unavailable = this.showroom.webglUnavailable();
+      const browse2D = this.showroom.browse2DMode();
+      const retry = this.showroom.retryNonce();
+
+      if (unavailable || browse2D) {
+        untracked(() => this.teardownEngine());
+        return;
+      }
 
       const hostRef = this.canvasHost();
       const currentMode = this.mode();
@@ -338,7 +546,9 @@ export class ShowroomViewport implements OnDestroy {
       if (currentMode === 'vendor' && !currentVendor) return;
 
       const nextKey =
-        currentMode === 'atrium' ? 'atrium' : `vendor:${currentVendor!.slug}`;
+        currentMode === 'atrium'
+          ? `atrium:${retry}`
+          : `vendor:${currentVendor!.slug}:${retry}`;
       if (this.activeSceneKey === nextKey) {
         return;
       }
@@ -349,6 +559,12 @@ export class ShowroomViewport implements OnDestroy {
         const descriptor = this.buildSceneDescriptor(currentMode, currentVendor);
         void this.mountEngine(hostRef.nativeElement, descriptor);
       });
+    });
+
+    // Sync adaptive rendering quality profile dynamically
+    effect(() => {
+      const profile = this.showroom.qualityProfile();
+      this.engine?.setQualityProfile(profile);
     });
 
     // Sync selected product highlight & inspection camera flight
@@ -401,6 +617,30 @@ export class ShowroomViewport implements OnDestroy {
         }
       }
     });
+  }
+
+  protected qualityLabel(profile: QualityProfile): string {
+    return QUALITY_PROFILE_LABELS[profile];
+  }
+
+  protected toggleFullscreen(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    const shell = this.viewportShell()?.nativeElement;
+    if (!shell) return;
+
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => undefined);
+    } else {
+      void shell.requestFullscreen?.().catch(() => {
+        this.showroom.showToast('Fullscreen is restricted in this browser frame.');
+      });
+    }
+  }
+
+  protected onFullscreenChange(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    const shell = this.viewportShell()?.nativeElement;
+    this.isFullscreen.set(Boolean(shell && document.fullscreenElement === shell));
   }
 
   private buildSceneDescriptor(
@@ -479,10 +719,20 @@ export class ShowroomViewport implements OnDestroy {
           onLoadingProgress: (loading, progress, label) => {
             this.showroom.setLoadingState(loading, progress, label);
           },
+          onMetricsUpdated: (metrics) => {
+            this.showroom.updateRenderMetrics(metrics);
+          },
+          onContextLost: () => {
+            this.showroom.markContextLost();
+          },
+          onContextRestored: () => {
+            this.showroom.clearContextLost();
+          },
           onWebglError: () => {
             this.showroom.markWebglUnavailable();
           },
         },
+        this.showroom.qualityProfile(),
       );
 
       const ok = instance.init(descriptor);

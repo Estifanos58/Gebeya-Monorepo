@@ -1,16 +1,19 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
+import { Product3dViewer } from '../components/product-3d-viewer';
 import { ProductCard } from '../components/product-card';
+import { COLOR_FAMILY_LABELS, MATERIAL_LABELS } from '../models/marketplace';
 import { CartStore } from '../services/cart-store';
 import { CatalogRepository } from '../services/catalog';
 import { ShowroomStore } from '../services/showroom-store';
+import { UserActivityStore } from '../services/user-activity';
 
 @Component({
   selector: 'app-product-detail',
-  imports: [MatIconModule, RouterLink, ProductCard],
+  imports: [MatIconModule, RouterLink, ProductCard, Product3dViewer],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="min-h-screen bg-[#F4F1EC] text-[#171513]">
@@ -35,29 +38,12 @@ import { ShowroomStore } from '../services/showroom-store';
 
           <!-- 2-Column Editorial Product Split -->
           <div class="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
-            <!-- Left: Studio Media -->
+            <!-- Left: Interactive Standalone 3D GLB Viewer + Specifications -->
             <div class="lg:col-span-7">
-              <div
-                class="relative aspect-[4/3] w-full overflow-hidden rounded-3xl border border-[#171513]/10 shadow-sm"
-                [style.backgroundColor]="item.fallbackTone"
-              >
-                @if (!imageFailed()) {
-                  <img
-                    [src]="item.imageUrl"
-                    [alt]="item.name"
-                    referrerpolicy="no-referrer"
-                    (error)="imageFailed.set(true)"
-                    class="h-full w-full object-cover"
-                  />
-                } @else {
-                  <div class="flex h-full w-full flex-col items-center justify-center p-8 text-center text-[#FAF8F5]">
-                    <span class="font-display text-3xl">{{ item.name }}</span>
-                    <span class="mt-2 text-xs uppercase tracking-[0.2em] opacity-75">
-                      {{ vendor()?.name }}
-                    </span>
-                  </div>
-                }
-              </div>
+              <app-product-3d-viewer
+                [product]="item"
+                [tintHex]="activeTintHex()"
+              />
 
               <!-- Craftsmanship Details Card -->
               <div class="mt-6 rounded-2xl border border-[#171513]/10 bg-[#FAF8F5] p-6">
@@ -77,8 +63,10 @@ import { ShowroomStore } from '../services/showroom-store';
                     <dd class="mt-1 text-[#171513]">{{ item.dimensions }}</dd>
                   </div>
                   <div>
-                    <dt class="font-semibold uppercase tracking-[0.14em] text-[#686259]">Edition</dt>
-                    <dd class="mt-1 text-[#171513]">{{ item.editionNote }}</dd>
+                    <dt class="font-semibold uppercase tracking-[0.14em] text-[#686259]">Classification</dt>
+                    <dd class="mt-1 text-[#171513]">
+                      {{ materialLabel() }} · {{ colorFamilyLabel() }}
+                    </dd>
                   </div>
                 </dl>
               </div>
@@ -100,11 +88,19 @@ import { ShowroomStore } from '../services/showroom-store';
                         class="h-10 w-10 rounded-xl border border-[#171513]/10 shrink-0"
                       />
                       <div class="min-w-0">
-                        <p class="truncate text-xs font-semibold uppercase tracking-[0.16em] text-[#B08948] group-hover:text-[#947034]">
-                          {{ house.name }}
+                        <p class="flex items-center gap-1 truncate text-xs font-semibold uppercase tracking-[0.16em] text-[#B08948] group-hover:text-[#947034]">
+                          <span class="truncate">{{ house.name }}</span>
+                          @if (house.verified) {
+                            <mat-icon
+                              class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px] shrink-0"
+                              [title]="house.verificationNote"
+                            >
+                              verified
+                            </mat-icon>
+                          }
                         </p>
                         <p class="truncate text-[11px] text-[#686259]">
-                          {{ house.origin }} · ★ {{ house.rating.toFixed(1) }}
+                          {{ house.origin }} · ★ {{ house.rating.toFixed(1) }} (demo)
                         </p>
                       </div>
                     </a>
@@ -123,7 +119,7 @@ import { ShowroomStore } from '../services/showroom-store';
 
                 <div class="mt-5">
                   <p class="text-[11px] font-medium uppercase tracking-[0.18em] text-[#686259]">
-                    {{ categoryName() }}
+                    {{ categoryName() }} · {{ item.editionNote }}
                   </p>
                   <h1 class="mt-1 font-display text-3xl sm:text-4xl font-medium leading-tight text-[#171513]">
                     {{ item.name }}
@@ -133,11 +129,11 @@ import { ShowroomStore } from '../services/showroom-store';
                   </p>
                   <p class="mt-4 tabular-nums text-2xl font-semibold text-[#171513]">
                     \${{ activePrice().toLocaleString() }}
-                    <span class="ml-1 text-xs font-normal text-[#686259]">USD</span>
+                    <span class="ml-1 text-xs font-normal text-[#686259]">USD (Demo Pricing)</span>
                   </p>
                 </div>
 
-                <!-- Colorway / Finish Selection -->
+                <!-- Colorway / Finish Selection (Updates 3D Viewer live) -->
                 <div class="mt-6 space-y-2.5 border-t border-[#171513]/10 pt-5">
                   <div class="flex items-center justify-between text-xs">
                     <span class="font-semibold uppercase tracking-[0.14em] text-[#686259]">
@@ -196,8 +192,8 @@ import { ShowroomStore } from '../services/showroom-store';
                   </div>
                 </div>
 
-                <!-- Quantity + Add to Bag -->
-                <div class="mt-6 flex items-center gap-3">
+                <!-- Quantity + Add to Bag + Wishlist -->
+                <div class="mt-6 flex items-center gap-2.5">
                   <div class="inline-flex items-center rounded-xl border border-[#171513]/15 bg-[#F4F1EC]">
                     <button
                       type="button"
@@ -207,7 +203,7 @@ import { ShowroomStore } from '../services/showroom-store';
                     >
                       <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">remove</mat-icon>
                     </button>
-                    <span class="w-9 text-center tabular-nums text-sm font-medium text-[#171513]">
+                    <span class="w-8 text-center tabular-nums text-sm font-medium text-[#171513]">
                       {{ quantity() }}
                     </span>
                     <button
@@ -223,17 +219,33 @@ import { ShowroomStore } from '../services/showroom-store';
                   <button
                     type="button"
                     (click)="addToCart()"
-                    class="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#171513] px-5 text-xs font-semibold uppercase tracking-[0.14em] text-[#FAF8F5] hover:bg-[#2F2B27] transition-colors cursor-pointer"
+                    class="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#171513] px-4 text-xs font-semibold uppercase tracking-[0.14em] text-[#FAF8F5] hover:bg-[#2F2B27] transition-colors cursor-pointer"
                   >
                     <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px] text-[#E4C992]">
                       shopping_bag
                     </mat-icon>
-                    <span>Add to Bag · \${{ (activePrice() * quantity()).toLocaleString() }}</span>
+                    <span>Add · \${{ (activePrice() * quantity()).toLocaleString() }}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    (click)="toggleWishlist()"
+                    class="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#171513]/15 bg-[#F4F1EC] text-[#171513] hover:border-[#B08948] transition-colors cursor-pointer"
+                    [attr.aria-label]="isWishlisted() ? 'Remove from wishlist' : 'Save to wishlist'"
+                    [attr.aria-pressed]="isWishlisted()"
+                    title="Save to wishlist"
+                  >
+                    <mat-icon
+                      class="!text-[20px] !w-[20px] !h-[20px] !leading-[20px]"
+                      [class.text-[#B08948]]="isWishlisted()"
+                    >
+                      {{ isWishlisted() ? 'favorite' : 'favorite_border' }}
+                    </mat-icon>
                   </button>
                 </div>
 
                 <div class="mt-4 flex items-center justify-between text-[11px] text-[#686259]">
-                  <span>Complimentary courier shipping above $500</span>
+                  <span>Frontend demonstration · Simulated checkout only</span>
                   <a routerLink="/cart" class="font-medium text-[#171513] underline">
                     View Bag
                   </a>
@@ -254,6 +266,23 @@ import { ShowroomStore } from '../services/showroom-store';
               <div class="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
                 @for (rel of relatedProducts(); track rel.id) {
                   <app-product-card [product]="rel" />
+                }
+              </div>
+            </section>
+          }
+
+          <!-- Recently Viewed Pieces -->
+          @if (recentlyViewedOthers().length > 0) {
+            <section class="mt-12 border-t border-[#171513]/10 pt-10">
+              <p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#B08948]">
+                Your Browsing Trail
+              </p>
+              <h2 class="mt-1 font-display text-3xl font-medium text-[#171513]">
+                Recently Viewed
+              </h2>
+              <div class="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                @for (recent of recentlyViewedOthers(); track recent.id) {
+                  <app-product-card [product]="recent" />
                 }
               </div>
             </section>
@@ -284,6 +313,7 @@ export class ProductDetailPage {
   private readonly catalog = inject(CatalogRepository);
   private readonly cart = inject(CartStore);
   private readonly showroom = inject(ShowroomStore);
+  private readonly activity = inject(UserActivityStore);
 
   private readonly productSlug = toSignal(
     this.route.paramMap.pipe(map((params) => params.get('productSlug') ?? '')),
@@ -292,7 +322,6 @@ export class ProductDetailPage {
 
   protected readonly selectedSize = signal<string>('One Size');
   protected readonly quantity = signal<number>(1);
-  protected readonly imageFailed = signal<boolean>(false);
 
   protected readonly product = computed(() =>
     this.catalog.getProductBySlug(this.productSlug()) ?? null,
@@ -309,12 +338,26 @@ export class ProductDetailPage {
     return this.catalog.getCategoryBySlug(p.categorySlug)?.name ?? p.categorySlug;
   });
 
+  protected readonly materialLabel = computed(() => {
+    const p = this.product();
+    return p ? MATERIAL_LABELS[p.primaryMaterial] : '';
+  });
+
+  protected readonly colorFamilyLabel = computed(() => {
+    const p = this.product();
+    return p ? COLOR_FAMILY_LABELS[p.colorFamily] : '';
+  });
+
   protected readonly activeVariant = computed(() => {
     const p = this.product();
     if (!p) return null;
     const chosenId = this.showroom.selectedVariantByProduct()[p.id];
     return p.variants.find((v) => v.id === chosenId) ?? p.variants[0] ?? null;
   });
+
+  protected readonly activeTintHex = computed(
+    () => this.activeVariant()?.threeTintHex ?? this.product()?.fallbackTone ?? '#EAE3D4',
+  );
 
   protected readonly activePrice = computed(() => {
     const p = this.product();
@@ -323,9 +366,22 @@ export class ProductDetailPage {
     return p.price + (v?.priceDelta ?? 0);
   });
 
+  protected readonly isWishlisted = computed(() => {
+    const p = this.product();
+    return p ? this.activity.wishlistIds().includes(p.id) : false;
+  });
+
   protected readonly relatedProducts = computed(() => {
     const p = this.product();
     return p ? this.catalog.getRelatedProducts(p, 4) : [];
+  });
+
+  protected readonly recentlyViewedOthers = computed(() => {
+    const currentId = this.product()?.id;
+    return this.activity
+      .recentlyViewedProducts()
+      .filter((p) => p.id !== currentId)
+      .slice(0, 4);
   });
 
   constructor() {
@@ -334,13 +390,22 @@ export class ProductDetailPage {
       if (p) {
         this.selectedSize.set(p.sizes[0] ?? 'One Size');
         this.quantity.set(1);
-        this.imageFailed.set(false);
+        untracked(() => this.activity.recordViewed(p.id));
       }
     });
   }
 
   protected selectVariant(productId: string, variantId: string): void {
     this.showroom.setProductVariant(productId, variantId);
+  }
+
+  protected toggleWishlist(): void {
+    const p = this.product();
+    if (!p) return;
+    const added = this.activity.toggleWishlist(p.id);
+    this.showroom.showToast(
+      added ? `Saved ${p.name} to wishlist` : `Removed ${p.name} from wishlist`,
+    );
   }
 
   protected incrementQty(): void {

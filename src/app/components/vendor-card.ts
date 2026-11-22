@@ -47,16 +47,28 @@ import { CatalogRepository } from '../services/catalog';
               class="h-11 w-11 shrink-0 rounded-xl border border-[#FAF8F5]/30 shadow-sm"
             />
             <div class="min-w-0">
-              <h3 class="truncate font-display text-xl font-medium leading-tight text-[#FAF8F5]">
-                {{ vendor().name }}
+              <h3 class="flex items-center gap-1.5 truncate font-display text-xl font-medium leading-tight text-[#FAF8F5]">
+                <span class="truncate">{{ vendor().name }}</span>
+                @if (vendor().verified) {
+                  <mat-icon
+                    class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px] shrink-0 text-[#E4C992]"
+                    [title]="vendor().verificationNote"
+                    aria-label="Verified demonstration house"
+                  >
+                    verified
+                  </mat-icon>
+                }
               </h3>
               <p class="truncate text-[11px] tracking-[0.06em] text-[#E6DDD1]">
-                {{ vendor().origin }} · Est. {{ vendor().founded }}
+                {{ vendor().origin }} · Est. {{ vendor().founded }}@if (vendor().verified) { · Verified Demo }
               </p>
             </div>
           </div>
 
-          <div class="flex items-center gap-1 shrink-0 text-xs font-medium text-[#F4E6C8] tabular-nums">
+          <div
+            class="flex items-center gap-1 shrink-0 text-xs font-medium text-[#F4E6C8] tabular-nums"
+            title="Mock demonstration rating from local catalog"
+          >
             <mat-icon class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px]">star</mat-icon>
             <span>{{ vendor().rating.toFixed(1) }}</span>
           </div>

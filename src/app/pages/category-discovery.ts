@@ -6,6 +6,12 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map, startWith } from 'rxjs';
 import { ProductCard } from '../components/product-card';
 import { VendorCard } from '../components/vendor-card';
+import {
+  COLOR_FAMILY_LABELS,
+  MATERIAL_LABELS,
+  ProductColorFamily,
+  ProductMaterialCategory,
+} from '../models/marketplace';
 import { CatalogRepository } from '../services/catalog';
 import { ShowroomStore } from '../services/showroom-store';
 
@@ -55,6 +61,7 @@ type ProductSortMode = 'featured' | 'price-asc' | 'price-desc' | 'name-asc';
               @for (summary of allCategorySummaries; track summary.category.slug) {
                 <a
                   [routerLink]="['/categories', summary.category.slug]"
+                  (click)="resetProductFilters()"
                   class="whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors"
                   [class.bg-[#171513]]="summary.category.slug === cat.slug"
                   [class.text-[#FAF8F5]]="summary.category.slug === cat.slug"
@@ -91,40 +98,91 @@ type ProductSortMode = 'featured' | 'price-asc' | 'price-desc' | 'name-asc';
           </div>
         </section>
 
-        <!-- Products in this Category -->
+        <!-- Products in this Category with Material & Color Filters -->
         <section class="border-t border-[#171513]/10 bg-[#FAF8F5]/65">
           <div class="mx-auto max-w-[1440px] px-4 py-12 sm:px-6 lg:px-8">
-            <div class="flex flex-wrap items-center justify-between gap-4 border-b border-[#171513]/10 pb-4">
+            <div class="flex flex-wrap items-end justify-between gap-4 border-b border-[#171513]/10 pb-5">
               <div>
                 <p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#B08948]">
                   Category Collection
                 </p>
                 <h2 class="mt-1 font-display text-3xl font-medium text-[#171513]">
-                  {{ cat.name }} Pieces ({{ sortedProducts().length }})
+                  {{ cat.name }} Pieces ({{ filteredSortedProducts().length }})
                 </h2>
               </div>
 
-              <select
-                [formControl]="sortControl"
-                aria-label="Sort category products"
-                class="h-10 rounded-xl border border-[#171513]/15 bg-[#FAF8F5] px-3.5 text-xs font-medium text-[#171513]"
-              >
-                <option value="featured">Sort: Curated Featured</option>
-                <option value="price-asc">Price: Low to High</option>
-                <option value="price-desc">Price: High to Low</option>
-                <option value="name-asc">Name: A – Z</option>
-              </select>
+              <!-- Material, Color Family & Sort Filters -->
+              <div class="flex flex-wrap items-center gap-2">
+                <select
+                  [formControl]="materialControl"
+                  aria-label="Filter by material"
+                  class="h-10 rounded-xl border border-[#171513]/15 bg-[#FAF8F5] px-3 text-xs font-medium text-[#171513]"
+                >
+                  <option value="all">All Materials</option>
+                  @for (mat of availableMaterials(); track mat) {
+                    <option [value]="mat">{{ materialLabel(mat) }}</option>
+                  }
+                </select>
+
+                <select
+                  [formControl]="colorControl"
+                  aria-label="Filter by color palette"
+                  class="h-10 rounded-xl border border-[#171513]/15 bg-[#FAF8F5] px-3 text-xs font-medium text-[#171513]"
+                >
+                  <option value="all">All Color Palettes</option>
+                  @for (col of availableColors(); track col) {
+                    <option [value]="col">{{ colorLabel(col) }}</option>
+                  }
+                </select>
+
+                <select
+                  [formControl]="sortControl"
+                  aria-label="Sort category products"
+                  class="h-10 rounded-xl border border-[#171513]/15 bg-[#FAF8F5] px-3 text-xs font-medium text-[#171513]"
+                >
+                  <option value="featured">Sort: Curated Featured</option>
+                  <option value="price-asc">Price: Low to High</option>
+                  <option value="price-desc">Price: High to Low</option>
+                  <option value="name-asc">Name: A – Z</option>
+                </select>
+
+                @if (hasActiveFilters()) {
+                  <button
+                    type="button"
+                    (click)="resetProductFilters()"
+                    class="h-10 rounded-xl border border-[#171513]/15 bg-[#F4F1EC] px-3 text-xs font-medium text-[#524C44] hover:border-[#B08948] hover:text-[#171513] cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                }
+              </div>
             </div>
 
-            <div class="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-              @for (item of sortedProducts(); track item.id) {
-                <app-product-card
-                  [product]="item"
-                  [allowQuickInspect]="true"
-                  (quickInspect)="showroom.selectProduct($event)"
-                />
-              }
-            </div>
+            @if (filteredSortedProducts().length === 0) {
+              <div class="mt-6 rounded-2xl border border-[#171513]/10 bg-[#FAF8F5] p-10 text-center">
+                <p class="font-display text-2xl text-[#171513]">No matching pieces</p>
+                <p class="mt-1 text-xs text-[#686259]">
+                  Try clearing the material or color palette filters to view all items in {{ cat.name }}.
+                </p>
+                <button
+                  type="button"
+                  (click)="resetProductFilters()"
+                  class="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#171513] px-4 py-2 text-xs font-medium uppercase tracking-[0.12em] text-[#FAF8F5] cursor-pointer"
+                >
+                  <span>Clear Filters</span>
+                </button>
+              </div>
+            } @else {
+              <div class="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                @for (item of filteredSortedProducts(); track item.id) {
+                  <app-product-card
+                    [product]="item"
+                    [allowQuickInspect]="true"
+                    (quickInspect)="showroom.selectProduct($event)"
+                  />
+                }
+              </div>
+            }
           </div>
         </section>
       } @else {
@@ -156,6 +214,8 @@ export class CategoryDiscoveryPage {
   protected readonly sortControl = new FormControl<ProductSortMode>('featured', {
     nonNullable: true,
   });
+  protected readonly materialControl = new FormControl<string>('all', { nonNullable: true });
+  protected readonly colorControl = new FormControl<string>('all', { nonNullable: true });
 
   private readonly categorySlug = toSignal(
     this.route.paramMap.pipe(map((params) => params.get('categorySlug') ?? '')),
@@ -165,6 +225,14 @@ export class CategoryDiscoveryPage {
   private readonly sortMode = toSignal(
     this.sortControl.valueChanges.pipe(startWith<ProductSortMode>('featured')),
     { initialValue: 'featured' as ProductSortMode },
+  );
+  private readonly selectedMaterial = toSignal(
+    this.materialControl.valueChanges.pipe(startWith('all')),
+    { initialValue: 'all' },
+  );
+  private readonly selectedColor = toSignal(
+    this.colorControl.valueChanges.pipe(startWith('all')),
+    { initialValue: 'all' },
   );
 
   protected readonly category = computed(() =>
@@ -181,8 +249,27 @@ export class CategoryDiscoveryPage {
     return cat ? this.catalog.getProductsByCategory(cat.slug) : [];
   });
 
-  protected readonly sortedProducts = computed(() => {
-    const list = [...this.categoryProducts()];
+  protected readonly availableMaterials = computed(() =>
+    this.catalog.getAvailableMaterials(this.categoryProducts()),
+  );
+
+  protected readonly availableColors = computed(() =>
+    this.catalog.getAvailableColorFamilies(this.categoryProducts()),
+  );
+
+  protected readonly hasActiveFilters = computed(
+    () => this.selectedMaterial() !== 'all' || this.selectedColor() !== 'all',
+  );
+
+  protected readonly filteredSortedProducts = computed(() => {
+    const mat = this.selectedMaterial();
+    const col = this.selectedColor();
+    const list = this.categoryProducts().filter((p) => {
+      if (mat !== 'all' && p.primaryMaterial !== mat) return false;
+      if (col !== 'all' && p.colorFamily !== col) return false;
+      return true;
+    });
+
     switch (this.sortMode()) {
       case 'price-asc':
         list.sort((a, b) => a.price - b.price);
@@ -204,4 +291,18 @@ export class CategoryDiscoveryPage {
     }
     return list;
   });
+
+  protected materialLabel(m: ProductMaterialCategory): string {
+    return MATERIAL_LABELS[m];
+  }
+
+  protected colorLabel(c: ProductColorFamily): string {
+    return COLOR_FAMILY_LABELS[c];
+  }
+
+  protected resetProductFilters(): void {
+    this.materialControl.setValue('all');
+    this.colorControl.setValue('all');
+    this.sortControl.setValue('featured');
+  }
 }

@@ -21,6 +21,29 @@ export const SHOWROOM_TEMPLATE_LABELS: Record<ShowroomTemplateId, string> = {
   'general-retail': 'Architectural Design Studio',
 };
 
+export type QualityProfile = 'high' | 'balanced' | 'lite';
+
+export const QUALITY_PROFILE_LABELS: Record<QualityProfile, string> = {
+  high: 'High',
+  balanced: 'Balanced',
+  lite: 'Lite',
+};
+
+export type AssetLoadingStatus = 'idle' | 'loading' | 'loaded' | 'fallback' | 'error';
+
+export interface RenderMetrics {
+  profile: QualityProfile;
+  dpr: number;
+  frameTimeMs: number;
+  drawCalls: number;
+  triangles: number;
+  geometries: number;
+  textures: number;
+  shadowsEnabled: boolean;
+  paused: boolean;
+  isSoftwareGl: boolean;
+}
+
 export type ProceduralDisplayType =
   | 'overcoat-mannequin'
   | 'blazer-mannequin'
@@ -71,7 +94,11 @@ export interface Vendor {
   showroomTemplate: ShowroomTemplateId;
   featuredProductIds: string[];
   isFeaturedInAtrium: boolean;
+  /** Clearly marked demonstration rating */
   rating: number;
+  /** Clearly marked demonstration verification status */
+  verified: boolean;
+  verificationNote: string;
   createdAt: string;
 }
 
@@ -84,6 +111,38 @@ export interface ProductVariant {
   inStock: boolean;
 }
 
+export type ProductColorFamily =
+  | 'ivory-sand'
+  | 'obsidian-charcoal'
+  | 'cognac-espresso'
+  | 'gold-brass'
+  | 'terracotta-olive';
+
+export const COLOR_FAMILY_LABELS: Record<ProductColorFamily, string> = {
+  'ivory-sand': 'Ivory & Sand',
+  'obsidian-charcoal': 'Obsidian & Slate',
+  'cognac-espresso': 'Cognac & Espresso',
+  'gold-brass': 'Gold & Brass',
+  'terracotta-olive': 'Terracotta & Olive',
+};
+
+export type ProductMaterialCategory =
+  | 'cotton-linen'
+  | 'wool-silk'
+  | 'leather'
+  | 'gold-brass'
+  | 'ceramic-stone'
+  | 'acetate-optics';
+
+export const MATERIAL_LABELS: Record<ProductMaterialCategory, string> = {
+  'cotton-linen': 'Cotton & Linen',
+  'wool-silk': 'Wool & Silk',
+  leather: 'Full-Grain Leather',
+  'gold-brass': 'Gold & Brass',
+  'ceramic-stone': 'Stoneware & Travertine',
+  'acetate-optics': 'Acetate & Optics',
+};
+
 export interface Product {
   id: string;
   slug: string;
@@ -95,18 +154,53 @@ export interface Product {
   tagline: string;
   description: string;
   materials: string;
+  primaryMaterial: ProductMaterialCategory;
+  colorFamily: ProductColorFamily;
   dimensions: string;
   editionNote: string;
   imageUrl: string;
   fallbackTone: string;
-  /** Optional local GLB path under /assets/models/*.glb for drop-in replacement */
+  /** Local GLB path under /assets/models/*.glb */
   modelUrl?: string;
+  /** Optional low-detail / LOD GLB path for Lite quality or low-power devices */
+  lodModelUrl?: string;
+  /** Model-specific uniform scale multiplier applied after physical-size normalization */
+  modelScale?: number;
+  /** Target physical bounding-box dimensions in meters */
+  targetDimensionsM?: Vec3Tuple;
+  /** Local pivot offset in meters (y=0 rests flush on display surface) */
+  modelPivot?: Vec3Tuple;
+  /** Default orientation rotation around Y axis in radians */
+  modelRotationY?: number;
+  /** Initial asset loading status before runtime load */
+  assetStatus?: AssetLoadingStatus;
   proceduralType: ProceduralDisplayType;
   featuredIn3D: boolean;
   isNewArrival: boolean;
   isFeaturedInAtrium: boolean;
   sizes: string[];
   variants: ProductVariant[];
+}
+
+export interface AssetRegisterEntry {
+  assetName: string;
+  filename: string;
+  lodFilename: string;
+  url: string;
+  lodUrl: string;
+  category: CategorySlug;
+  sourceUrl: string;
+  creator: string;
+  license: string;
+  spdxId: string;
+  attributionRequirements: string;
+  fileSizeBytes: number;
+  lodFileSizeBytes: number;
+  triangleCount: number;
+  lodTriangleCount: number;
+  meshCount: number;
+  modelVersion: string;
+  optimizationStatus: string;
 }
 
 export interface ShowroomDisplaySlot {

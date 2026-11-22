@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 import { startWith } from 'rxjs';
+import { ProductCard } from '../components/product-card';
 import { VendorCard } from '../components/vendor-card';
 import {
   CategorySlug,
@@ -10,12 +11,14 @@ import {
   ShowroomTemplateId,
 } from '../models/marketplace';
 import { CatalogRepository } from '../services/catalog';
+import { ShowroomStore } from '../services/showroom-store';
+import { UserActivityStore } from '../services/user-activity';
 
 type VendorSortOption = 'featured' | 'name-asc' | 'rating-desc' | 'newest' | 'most-products';
 
 @Component({
   selector: 'app-stores-directory',
-  imports: [ReactiveFormsModule, MatIconModule, VendorCard],
+  imports: [ReactiveFormsModule, MatIconModule, VendorCard, ProductCard],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="min-h-screen bg-[#F4F1EC] text-[#171513]">
@@ -42,7 +45,7 @@ type VendorSortOption = 'featured' | 'name-asc' | 'rating-desc' | 'newest' | 'mo
 
           <!-- Search, Template Filter & Sort Controls (Reactive Forms) -->
           <div class="mt-7 grid grid-cols-1 gap-3 md:grid-cols-12">
-            <div class="relative md:col-span-6">
+            <div class="relative md:col-span-5">
               <mat-icon
                 class="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 !text-[18px] !w-[18px] !h-[18px] !leading-[18px] text-[#686259]"
               >
@@ -70,18 +73,43 @@ type VendorSortOption = 'featured' | 'name-asc' | 'rating-desc' | 'newest' | 'mo
               </select>
             </div>
 
-            <div class="md:col-span-3">
+            <div class="md:col-span-2">
               <select
                 [formControl]="sortControl"
                 aria-label="Sort vendors"
                 class="h-11 w-full rounded-xl border border-[#171513]/15 bg-[#F4F1EC] px-3.5 text-xs font-medium text-[#171513] focus:border-[#B08948] focus:bg-[#FAF8F5]"
               >
-                <option value="featured">Sort: Featured First</option>
-                <option value="name-asc">Sort: Name (A – Z)</option>
-                <option value="rating-desc">Sort: Highest Rated</option>
-                <option value="newest">Sort: Newest Houses</option>
-                <option value="most-products">Sort: Largest Catalog</option>
+                <option value="featured">Sort: Featured</option>
+                <option value="name-asc">Name (A – Z)</option>
+                <option value="rating-desc">Highest Rated</option>
+                <option value="newest">Newest Houses</option>
+                <option value="most-products">Largest Catalog</option>
               </select>
+            </div>
+
+            <div class="md:col-span-2">
+              <button
+                type="button"
+                (click)="toggleVerifiedOnly()"
+                [attr.aria-pressed]="verifiedOnly()"
+                class="inline-flex h-11 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-medium transition-colors cursor-pointer"
+                [class.bg-[#171513]]="verifiedOnly()"
+                [class.text-[#FAF8F5]]="verifiedOnly()"
+                [class.border-[#171513]]="verifiedOnly()"
+                [class.bg-[#F4F1EC]]="!verifiedOnly()"
+                [class.text-[#524C44]]="!verifiedOnly()"
+                [class.border-[#171513]/15]="!verifiedOnly()"
+                title="Filter to mock verified demonstration houses"
+              >
+                <mat-icon
+                  class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px]"
+                  [class.text-[#E4C992]]="verifiedOnly()"
+                  [class.text-[#B08948]]="!verifiedOnly()"
+                >
+                  verified
+                </mat-icon>
+                <span>Verified Demo</span>
+              </button>
             </div>
           </div>
 
@@ -173,12 +201,40 @@ type VendorSortOption = 'featured' | 'name-asc' | 'rating-desc' | 'newest' | 'mo
             </div>
           }
         }
+
+        <!-- Recently Viewed Pieces Shelf -->
+        @if (recentlyViewed().length > 0) {
+          <section class="mt-14 border-t border-[#171513]/10 pt-10">
+            <p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#B08948]">
+              Continue Inspecting
+            </p>
+            <h2 class="mt-1 font-display text-3xl font-medium text-[#171513]">
+              Recently Viewed Pieces
+            </h2>
+            <div class="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              @for (item of recentlyViewed(); track item.id) {
+                <app-product-card
+                  [product]="item"
+                  [allowQuickInspect]="true"
+                  (quickInspect)="showroom.selectProduct($event)"
+                />
+              }
+            </div>
+          </section>
+        }
+
+        <p class="mt-12 border-t border-[#171513]/10 pt-4 text-[11px] text-[#7A7268]">
+          Demonstration Marketplace Notice: Vendor profiles, verification indicators, ratings, and
+          product listings are local mock showcase records.
+        </p>
       </section>
     </main>
   `,
 })
 export class StoresDirectoryPage {
   private readonly catalog = inject(CatalogRepository);
+  protected readonly showroom = inject(ShowroomStore);
+  private readonly activity = inject(UserActivityStore);
 
   protected readonly allVendors = this.catalog.getVendors();
   protected readonly categorySummaries = this.catalog.getCategorySummaries();
@@ -206,15 +262,24 @@ export class StoresDirectoryPage {
   );
 
   protected readonly selectedCategory = signal<CategorySlug | 'all'>('all');
+  protected readonly verifiedOnly = signal<boolean>(false);
   protected readonly pageLimit = signal<number>(18);
+
+  protected readonly recentlyViewed = computed(() =>
+    this.activity.recentlyViewedProducts().slice(0, 4),
+  );
 
   protected readonly filteredVendors = computed(() => {
     const query = this.searchQuery().trim().toLowerCase();
     const category = this.selectedCategory();
     const template = this.selectedTemplate();
+    const onlyVerified = this.verifiedOnly();
     const sort = this.sortOption();
 
     const list = this.allVendors.filter((vendor) => {
+      if (onlyVerified && !vendor.verified) {
+        return false;
+      }
       if (category !== 'all' && !vendor.categories.includes(category)) {
         return false;
       }
@@ -271,6 +336,11 @@ export class StoresDirectoryPage {
     this.pageLimit.set(18);
   }
 
+  protected toggleVerifiedOnly(): void {
+    this.verifiedOnly.update((v) => !v);
+    this.pageLimit.set(18);
+  }
+
   protected loadMore(): void {
     this.pageLimit.update((n) => n + 18);
   }
@@ -284,6 +354,7 @@ export class StoresDirectoryPage {
     this.templateControl.setValue('all');
     this.sortControl.setValue('featured');
     this.selectedCategory.set('all');
+    this.verifiedOnly.set(false);
     this.pageLimit.set(18);
   }
 }

@@ -8,15 +8,18 @@ import {
   Product,
   ProjectedGateway,
   ProjectedHotspot,
+  QualityProfile,
+  RenderMetrics,
   ShowroomDisplaySlot,
   Vec3Tuple,
   Vendor,
 } from '../../models/marketplace';
 import { AssetLoader } from '../../services/asset-loader';
 import { buildGrandAtriumArchitecture, GatewayRig } from './atrium-architecture';
-import { createShowroomMaterials, ShowroomMaterials } from './materials';
+import { ShowroomMaterials } from './materials';
 import { buildProductDisplayRig, ProductDisplayRig } from './product-displays';
-import { createProceduralTextureSet, ProceduralTextureSet } from './textures';
+import { sharedRenderResourceCache } from './resource-cache';
+import { ProceduralTextureSet } from './textures';
 import { buildVendorShowroomTemplate } from './vendor-templates';
 
 export type SceneDescriptor =
@@ -40,7 +43,77 @@ export interface ShowroomEngineCallbacks {
   onHotspotsUpdated: (hotspots: ProjectedHotspot[]) => void;
   onGatewaysUpdated?: (gateways: ProjectedGateway[]) => void;
   onLoadingProgress: (loading: boolean, progress: number, label: string) => void;
+  onMetricsUpdated?: (metrics: RenderMetrics) => void;
+  onContextLost?: () => void;
+  onContextRestored?: () => void;
   onWebglError: () => void;
+}
+
+export interface ResolvedQualitySettings {
+  profile: QualityProfile;
+  dpr: number;
+  shadowsEnabled: boolean;
+  shadowMapSize: number;
+  useRectAreaLight: boolean;
+  preferLodModels: boolean;
+  enableAntialias: boolean;
+}
+
+/**
+ * Pure quality profile resolver used by ShowroomEngine, ProductViewerEngine, and unit tests.
+ */
+export function resolveQualitySettings(
+  profile: QualityProfile,
+  isSoftwareGl: boolean,
+  devicePixelRatio: number,
+  isMobileViewport = false,
+): ResolvedQualitySettings {
+  const safeDpr = Math.max(1, devicePixelRatio || 1);
+  if (isSoftwareGl) {
+    return {
+      profile: 'lite',
+      dpr: 1,
+      shadowsEnabled: false,
+      shadowMapSize: 512,
+      useRectAreaLight: false,
+      preferLodModels: true,
+      enableAntialias: false,
+    };
+  }
+
+  switch (profile) {
+    case 'high':
+      return {
+        profile: 'high',
+        dpr: Math.min(safeDpr, isMobileViewport ? 1.5 : 2),
+        shadowsEnabled: true,
+        shadowMapSize: isMobileViewport ? 1024 : 2048,
+        useRectAreaLight: !isMobileViewport,
+        preferLodModels: false,
+        enableAntialias: true,
+      };
+    case 'lite':
+      return {
+        profile: 'lite',
+        dpr: 1,
+        shadowsEnabled: false,
+        shadowMapSize: 512,
+        useRectAreaLight: false,
+        preferLodModels: true,
+        enableAntialias: false,
+      };
+    case 'balanced':
+    default:
+      return {
+        profile: 'balanced',
+        dpr: Math.min(safeDpr, isMobileViewport ? 1.25 : 1.5),
+        shadowsEnabled: !isMobileViewport,
+        shadowMapSize: 1024,
+        useRectAreaLight: !isMobileViewport,
+        preferLodModels: isMobileViewport,
+        enableAntialias: true,
+      };
+  }
 }
 
 const _projVec = new THREE.Vector3();
@@ -79,10 +152,15 @@ export class ShowroomEngine {
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private controls: OrbitControls | null = null;
+  private keyLight: THREE.DirectionalLight | null = null;
+  private skySoftLight: THREE.RectAreaLight | null = null;
 
-  private textures: ProceduralTextureSet | null = null;
-  private materials: ShowroomMaterials | null = null;
-  private envTexture: THREE.Texture | null = null;
+  private sharedResourceHandle: {
+    textures: ProceduralTextureSet;
+    materials: ShowroomMaterials;
+    release: () => void;
+  } | null = null;
+  private envTarget: THREE.WebGLRenderTarget | null = null;
   private archDisposables: {
     geometries: THREE.BufferGeometry[];
     materials: THREE.Material[];
@@ -93,6 +171,7 @@ export class ShowroomEngine {
   private gatewayRigs: GatewayRig[] = [];
   private readonly hitProxies: THREE.Object3D[] = [];
   private readonly raycaster = new THREE.Raycaster();
+  private readonly loadAbortController = new AbortController();
 
   private defaultCameraPos: Vec3Tuple = { x: 0, y: 4.1, z: 12.2 };
   private defaultCameraTarget: Vec3Tuple = { x: 0, y: 1.5, z: -1.5 };
@@ -101,13 +180,25 @@ export class ShowroomEngine {
   private panLimitZMax = 10.5;
 
   private isSoftwareGl = false;
+  private qualityProfile: QualityProfile = 'balanced';
+  private activeQuality: ResolvedQualitySettings = resolveQualitySettings(
+    'balanced',
+    false,
+    1,
+  );
   private disposed = false;
+
+  private tabHidden = false;
+  private viewportVisible = true;
+  private contextLostActive = false;
 
   private frameId = 0;
   private renderBusy = false;
   private renderDirty = false;
   private inRenderFrame = false;
   private lastTickTime = 0;
+  private lastMetricsEmitAt = 0;
+  private lastFrameDurationMs = 0;
   private cameraTransitionActive = false;
 
   private pointerDownX = 0;
@@ -118,17 +209,20 @@ export class ShowroomEngine {
   private hotspotsEnabled = true;
 
   private resizeObserver: ResizeObserver | null = null;
+  private intersectionObserver: IntersectionObserver | null = null;
 
   constructor(
     container: HTMLElement,
     vendorNameLookup: (vendorId: string) => string,
     assetLoader: AssetLoader,
     callbacks: ShowroomEngineCallbacks,
+    initialQuality: QualityProfile = 'balanced',
   ) {
     this.container = container;
     this.vendorNameLookup = vendorNameLookup;
     this.assetLoader = assetLoader;
     this.callbacks = callbacks;
+    this.qualityProfile = initialQuality;
     this.raycaster.layers.set(1);
   }
 
@@ -140,6 +234,14 @@ export class ShowroomEngine {
     }
     this.isSoftwareGl = probe.isSoftwareGl;
 
+    const isMobileViewport = window.innerWidth < 768;
+    this.activeQuality = resolveQualitySettings(
+      this.qualityProfile,
+      this.isSoftwareGl,
+      window.devicePixelRatio || 1,
+      isMobileViewport,
+    );
+
     const sceneTitle =
       descriptor.mode === 'atrium'
         ? 'Building Gebeya Grand Atrium'
@@ -150,18 +252,20 @@ export class ShowroomEngine {
     const height = Math.max(this.container.clientHeight, 240);
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
-      powerPreference: 'high-performance',
+      antialias: this.activeQuality.enableAntialias,
+      powerPreference: this.qualityProfile === 'lite' ? 'low-power' : 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
-    renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2),
-    );
+    renderer.setPixelRatio(this.activeQuality.dpr);
     renderer.setSize(width, height);
-    renderer.shadowMap.enabled = !this.isSoftwareGl;
+
+    // Static showroom shadow optimization: bake shadows on demand instead of every frame
+    renderer.shadowMap.enabled = this.activeQuality.shadowsEnabled;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -180,17 +284,21 @@ export class ShowroomEngine {
     scene.fog = new THREE.Fog(bgColor, 17, 42);
     this.scene = scene;
 
-    // Studio PMREM reflection environment
+    // Studio PMREM reflection environment (created once per renderer context)
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
-    this.envTexture = envTarget.texture;
-    scene.environment = this.envTexture;
+    const roomEnv = new RoomEnvironment();
+    this.envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+    roomEnv.dispose();
+    scene.environment = this.envTarget.texture;
     scene.environmentIntensity = 0.78;
     pmremGenerator.dispose();
 
+    // Acquire cached reusable procedural textures & base materials (shared across navigations)
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    this.textures = createProceduralTextureSet(maxAniso);
-    this.materials = createShowroomMaterials(this.textures, this.isSoftwareGl);
+    this.sharedResourceHandle = sharedRenderResourceCache.acquire(
+      maxAniso,
+      this.isSoftwareGl,
+    );
 
     this.setupLighting(scene, descriptor.mode);
 
@@ -210,7 +318,7 @@ export class ShowroomEngine {
         descriptor.categories,
         descriptor.countsByCategory,
         descriptor.totalVendorCount,
-        this.materials,
+        this.sharedResourceHandle.materials,
         maxAniso,
       );
       scene.add(atrium.group);
@@ -229,8 +337,8 @@ export class ShowroomEngine {
 
       const vendorArch = buildVendorShowroomTemplate(
         descriptor.vendor,
-        this.materials,
-        this.textures,
+        this.sharedResourceHandle.materials,
+        this.sharedResourceHandle.textures,
         maxAniso,
       );
       scene.add(vendorArch.group);
@@ -268,7 +376,7 @@ export class ShowroomEngine {
     controls.update();
     this.controls = controls;
 
-    // Instantiate ONLY the curated featured 3D products for this specific scene
+    // Instantiate ONLY the curated featured 3D products for this scene
     this.callbacks.onLoadingProgress(true, 84, 'Placing featured 3D pieces');
     const itemsToDisplay = descriptor.featuredProducts.slice(0, slots.length);
     itemsToDisplay.forEach((product, idx) => {
@@ -276,25 +384,28 @@ export class ShowroomEngine {
       const rig = buildProductDisplayRig(
         product,
         slot,
-        this.materials!,
-        this.textures!,
+        this.sharedResourceHandle!.materials,
+        this.sharedResourceHandle!.textures,
         accentHex,
       );
       scene.add(rig.root);
       this.displayRigs.set(product.id, rig);
       this.hitProxies.push(rig.hitProxy);
 
-      if (product.modelUrl) {
-        this.lazyLoadProductGlb(product.id, product.modelUrl);
-      }
+      this.loadProductModelForRig(rig);
     });
 
     this.bindEvents(renderer.domElement);
+
+    if (renderer.shadowMap.enabled) {
+      renderer.shadowMap.needsUpdate = true;
+    }
 
     if (!this.isSoftwareGl) {
       renderer.compile(scene, camera);
     }
 
+    this.tabHidden = typeof document !== 'undefined' && document.hidden;
     this.callbacks.onLoadingProgress(false, 100, 'Showroom ready');
     this.lastTickTime = performance.now();
     this.requestRender();
@@ -308,8 +419,11 @@ export class ShowroomEngine {
 
     const keyLight = new THREE.DirectionalLight(0xfff1dc, 1.85);
     keyLight.position.set(5.5, 12.5, 6.8);
-    keyLight.castShadow = !this.isSoftwareGl;
-    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.castShadow = this.activeQuality.shadowsEnabled;
+    keyLight.shadow.mapSize.set(
+      this.activeQuality.shadowMapSize,
+      this.activeQuality.shadowMapSize,
+    );
     keyLight.shadow.camera.near = 2;
     keyLight.shadow.camera.far = 32;
     const d = mode === 'atrium' ? 12.5 : 8.5;
@@ -320,6 +434,7 @@ export class ShowroomEngine {
     keyLight.shadow.bias = -0.0005;
     keyLight.shadow.normalBias = 0.025;
     scene.add(keyLight);
+    this.keyLight = keyLight;
 
     const rimLight = new THREE.DirectionalLight(0xdfe8f7, 0.56);
     rimLight.position.set(-7, 6.5, -8);
@@ -334,23 +449,96 @@ export class ShowroomEngine {
       const skySoft = new THREE.RectAreaLight(0xfff8ec, 1.7, 7.5, 4.5);
       skySoft.position.set(0, mode === 'atrium' ? 7.2 : 5.3, -0.8);
       skySoft.lookAt(0, 0, -0.8);
+      skySoft.visible = this.activeQuality.useRectAreaLight;
       scene.add(skySoft);
+      this.skySoftLight = skySoft;
     }
   }
 
-  private lazyLoadProductGlb(productId: string, modelUrl: string): void {
+  /**
+   * Dynamically switches adaptive rendering quality without tearing down the scene.
+   */
+  setQualityProfile(profile: QualityProfile): void {
+    this.qualityProfile = profile;
+    if (!this.renderer || this.disposed) return;
+
+    const isMobileViewport = window.innerWidth < 768;
+    const prevPreferLod = this.activeQuality.preferLodModels;
+    const next = resolveQualitySettings(
+      profile,
+      this.isSoftwareGl,
+      window.devicePixelRatio || 1,
+      isMobileViewport,
+    );
+    this.activeQuality = next;
+
+    this.renderer.setPixelRatio(next.dpr);
+    this.renderer.shadowMap.enabled = next.shadowsEnabled;
+
+    if (this.keyLight) {
+      this.keyLight.castShadow = next.shadowsEnabled;
+      if (
+        next.shadowsEnabled &&
+        this.keyLight.shadow.mapSize.x !== next.shadowMapSize
+      ) {
+        this.keyLight.shadow.mapSize.set(next.shadowMapSize, next.shadowMapSize);
+        this.keyLight.shadow.map?.dispose();
+        this.keyLight.shadow.map = null;
+      }
+    }
+
+    if (this.skySoftLight) {
+      this.skySoftLight.visible = next.useRectAreaLight;
+    }
+
+    if (next.shadowsEnabled) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    if (prevPreferLod !== next.preferLodModels) {
+      for (const rig of this.displayRigs.values()) {
+        this.loadProductModelForRig(rig);
+      }
+    }
+
+    this.requestRender();
+  }
+
+  private loadProductModelForRig(rig: ProductDisplayRig): void {
+    const product = rig.product;
+    const isLod = this.activeQuality.preferLodModels && Boolean(product.lodModelUrl);
+    const targetUrl = isLod ? product.lodModelUrl : product.modelUrl;
+    if (!targetUrl) return;
+    if (rig.getLoadedGlbUrl() === targetUrl) return;
+
     this.assetLoader
-      .loadGltfModel(modelUrl)
-      .then((result) => {
-        if (this.disposed) return;
-        const rig = this.displayRigs.get(productId);
-        if (rig) {
-          rig.setGlbModel(result.scene);
-          this.requestRender();
+      .acquireModel(targetUrl, {
+        signal: this.loadAbortController.signal,
+        renderer: this.renderer ?? undefined,
+        isLod,
+        modelScale: product.modelScale,
+        targetDimensionsM: product.targetDimensionsM,
+        modelPivot: product.modelPivot,
+        modelRotationY: product.modelRotationY,
+      })
+      .then((handle) => {
+        if (this.disposed || this.loadAbortController.signal.aborted) {
+          handle.release();
+          return;
         }
+        const activeRig = this.displayRigs.get(product.id);
+        if (!activeRig) {
+          handle.release();
+          return;
+        }
+        activeRig.setGlbModel(handle);
+        if (this.renderer && this.renderer.shadowMap.enabled) {
+          this.renderer.shadowMap.needsUpdate = true;
+        }
+        this.requestRender();
       })
       .catch(() => {
-        // Gracefully keep procedural display when GLB is unavailable
+        // Gracefully preserve procedural display on abort or load failure
       });
   }
 
@@ -390,6 +578,10 @@ export class ShowroomEngine {
     this.emitProjections();
   }
 
+  private isPaused(): boolean {
+    return this.tabHidden || !this.viewportVisible || this.contextLostActive;
+  }
+
   private updatePlinthHighlights(): void {
     for (const [id, rig] of this.displayRigs) {
       const isSelected = id === this.selectedId;
@@ -415,11 +607,48 @@ export class ShowroomEngine {
     canvas.addEventListener('webglcontextlost', this.onContextLost);
     canvas.addEventListener('webglcontextrestored', this.onContextRestored);
 
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+
     this.resizeObserver = new ResizeObserver(() => {
       this.handleResize();
     });
     this.resizeObserver.observe(this.container);
+
+    if (typeof IntersectionObserver !== 'undefined') {
+      this.intersectionObserver = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (!entry) return;
+          const nextVisible = entry.isIntersecting;
+          if (nextVisible !== this.viewportVisible) {
+            this.viewportVisible = nextVisible;
+            if (nextVisible) {
+              this.lastTickTime = performance.now();
+              this.requestRender();
+            } else {
+              this.cancelScheduledFrame();
+              this.renderBusy = false;
+              this.emitMetrics(true);
+            }
+          }
+        },
+        { threshold: 0.02 },
+      );
+      this.intersectionObserver.observe(this.container);
+    }
   }
+
+  private readonly onVisibilityChange = (): void => {
+    this.tabHidden = document.hidden;
+    if (this.tabHidden) {
+      this.cancelScheduledFrame();
+      this.renderBusy = false;
+      this.emitMetrics(true);
+    } else {
+      this.lastTickTime = performance.now();
+      this.requestRender();
+    }
+  };
 
   private readonly onControlsStart = (): void => {
     this.cameraTransitionActive = false;
@@ -494,11 +723,22 @@ export class ShowroomEngine {
 
   private readonly onContextLost = (event: Event): void => {
     event.preventDefault();
+    this.contextLostActive = true;
     this.cancelScheduledFrame();
-    this.callbacks.onWebglError();
+    this.renderBusy = false;
+    if (this.callbacks.onContextLost) {
+      this.callbacks.onContextLost();
+    } else {
+      this.callbacks.onWebglError();
+    }
   };
 
   private readonly onContextRestored = (): void => {
+    this.contextLostActive = false;
+    if (this.renderer && this.renderer.shadowMap.enabled) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    this.callbacks.onContextRestored?.();
     this.requestRender();
   };
 
@@ -539,6 +779,7 @@ export class ShowroomEngine {
 
   private requestRender(): void {
     if (this.disposed || !this.renderer || !this.scene || !this.camera) return;
+    if (this.isPaused()) return;
     if (this.renderBusy) {
       this.renderDirty = true;
       return;
@@ -550,6 +791,7 @@ export class ShowroomEngine {
   private readonly renderFrame = (now: number): void => {
     if (
       this.disposed ||
+      this.isPaused() ||
       !this.renderer ||
       !this.scene ||
       !this.camera ||
@@ -630,12 +872,16 @@ export class ShowroomEngine {
       keepAnimating = true;
     }
 
+    const renderStart = performance.now();
     this.renderer.render(this.scene, this.camera);
+    this.lastFrameDurationMs = Math.round((performance.now() - renderStart) * 100) / 100;
+
     this.emitProjections();
+    this.emitMetrics(false);
 
     const finish = () => {
       this.renderBusy = false;
-      if (this.renderDirty || keepAnimating) {
+      if (!this.isPaused() && (this.renderDirty || keepAnimating)) {
         this.requestRender();
       }
     };
@@ -646,6 +892,27 @@ export class ShowroomEngine {
       finish();
     }
   };
+
+  private emitMetrics(force: boolean): void {
+    if (!this.renderer || !this.callbacks.onMetricsUpdated) return;
+    const now = performance.now();
+    if (!force && now - this.lastMetricsEmitAt < 250) return;
+    this.lastMetricsEmitAt = now;
+
+    const info = this.renderer.info;
+    this.callbacks.onMetricsUpdated({
+      profile: this.activeQuality.profile,
+      dpr: this.renderer.getPixelRatio(),
+      frameTimeMs: this.lastFrameDurationMs,
+      drawCalls: info.render.calls,
+      triangles: info.render.triangles,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      shadowsEnabled: this.renderer.shadowMap.enabled,
+      paused: this.isPaused(),
+      isSoftwareGl: this.isSoftwareGl,
+    });
+  }
 
   private afterDraw(cb: () => void): void {
     if (!this.renderer || this.disposed) return;
@@ -741,16 +1008,23 @@ export class ShowroomEngine {
   }
 
   /**
-   * Completely disposes of the active Three.js scene, geometries, materials,
-   * textures, PMREM environment, OrbitControls, listeners, and WebGLRenderer.
+   * Completely disposes of scene-owned geometries, vendor materials, PMREM target,
+   * GLB handles, OrbitControls, observers, and WebGLRenderer while releasing
+   * shared reusable textures back to SharedRenderResourceCache safely.
    */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.loadAbortController.abort();
     this.cancelScheduledFrame();
+
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
 
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+
+    this.intersectionObserver?.disconnect();
+    this.intersectionObserver = null;
 
     if (this.controls) {
       this.controls.removeEventListener('start', this.onControlsStart);
@@ -783,16 +1057,11 @@ export class ShowroomEngine {
       this.archDisposables = null;
     }
 
-    this.materials?.dispose();
-    this.materials = null;
+    this.sharedResourceHandle?.release();
+    this.sharedResourceHandle = null;
 
-    if (this.textures) {
-      for (const t of this.textures.all) t.dispose();
-      this.textures = null;
-    }
-
-    this.envTexture?.dispose();
-    this.envTexture = null;
+    this.envTarget?.dispose();
+    this.envTarget = null;
 
     if (this.renderer) {
       this.renderer.dispose();
@@ -800,6 +1069,8 @@ export class ShowroomEngine {
       this.renderer = null;
     }
 
+    this.keyLight = null;
+    this.skySoftLight = null;
     this.scene = null;
     this.camera = null;
   }

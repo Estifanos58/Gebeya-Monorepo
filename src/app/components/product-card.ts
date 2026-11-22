@@ -3,6 +3,8 @@ import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
 import { Product } from '../models/marketplace';
 import { CatalogRepository } from '../services/catalog';
+import { ShowroomStore } from '../services/showroom-store';
+import { UserActivityStore } from '../services/user-activity';
 
 @Component({
   selector: 'app-product-card',
@@ -12,29 +14,50 @@ import { CatalogRepository } from '../services/catalog';
     <article
       class="group flex flex-col overflow-hidden rounded-2xl border border-[#171513]/10 bg-[#FAF8F5] transition-all duration-300 hover:border-[#B08948]/50 hover:shadow-md"
     >
-      <a
-        [routerLink]="['/products', product().slug]"
-        class="relative block aspect-[4/3] w-full overflow-hidden bg-[#EAE5DD]"
+      <div
+        class="relative aspect-[4/3] w-full overflow-hidden bg-[#EAE5DD]"
         [style.backgroundColor]="product().fallbackTone"
       >
-        @if (!imgFailed()) {
-          <img
-            [src]="product().imageUrl"
-            [alt]="product().name"
-            referrerpolicy="no-referrer"
-            loading="lazy"
-            (error)="imgFailed.set(true)"
-            class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-          />
-        } @else {
-          <div class="flex h-full w-full flex-col items-center justify-center p-6 text-center text-[#FAF8F5]">
-            <span class="font-display text-xl tracking-[0.06em]">{{ product().name }}</span>
-            <span class="mt-1 text-[10px] uppercase tracking-[0.2em] opacity-75">
-              {{ vendorName() }}
-            </span>
-          </div>
-        }
-      </a>
+        <a
+          [routerLink]="['/products', product().slug]"
+          class="block h-full w-full"
+        >
+          @if (!imgFailed()) {
+            <img
+              [src]="product().imageUrl"
+              [alt]="product().name"
+              referrerpolicy="no-referrer"
+              loading="lazy"
+              (error)="imgFailed.set(true)"
+              class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+            />
+          } @else {
+            <div class="flex h-full w-full flex-col items-center justify-center p-6 text-center text-[#FAF8F5]">
+              <span class="font-display text-xl tracking-[0.06em]">{{ product().name }}</span>
+              <span class="mt-1 text-[10px] uppercase tracking-[0.2em] opacity-75">
+                {{ vendorName() }}
+              </span>
+            </div>
+          }
+        </a>
+
+        <!-- Wishlist Heart Toggle -->
+        <button
+          type="button"
+          (click)="toggleSave($event)"
+          class="absolute top-2.5 right-2.5 inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#171513]/12 bg-[#FAF8F5]/95 text-[#171513] shadow-xs transition-colors hover:border-[#B08948] cursor-pointer"
+          [attr.aria-label]="isWishlisted() ? 'Remove from wishlist' : 'Save to wishlist'"
+          [attr.aria-pressed]="isWishlisted()"
+        >
+          <mat-icon
+            class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]"
+            [class.text-[#B08948]]="isWishlisted()"
+            [class.text-[#524C44]]="!isWishlisted()"
+          >
+            {{ isWishlisted() ? 'favorite' : 'favorite_border' }}
+          </mat-icon>
+        </button>
+      </div>
 
       <div class="flex flex-1 flex-col justify-between p-4 sm:p-5">
         <div>
@@ -46,7 +69,9 @@ import { CatalogRepository } from '../services/catalog';
             >
               {{ vendorName() }}
             </a>
-            <span class="shrink-0 text-[#B08948]">{{ categoryShortLabel() }}</span>
+            <span class="shrink-0 text-[#B08948]">
+              {{ categoryShortLabel() }}@if (product().modelUrl) { · 3D }
+            </span>
           </div>
 
           <a
@@ -87,7 +112,7 @@ import { CatalogRepository } from '../services/catalog';
               [routerLink]="['/products', product().slug]"
               class="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg bg-[#171513] px-3 py-1.5 text-[11px] font-medium uppercase tracking-[0.1em] text-[#FAF8F5] hover:bg-[#2E2A26] transition-colors"
             >
-              <span>Details</span>
+              <span>Inspect</span>
             </a>
           </div>
         </div>
@@ -97,6 +122,8 @@ import { CatalogRepository } from '../services/catalog';
 })
 export class ProductCard {
   private readonly catalog = inject(CatalogRepository);
+  private readonly activity = inject(UserActivityStore);
+  private readonly showroom = inject(ShowroomStore);
 
   readonly product = input.required<Product>();
   readonly allowQuickInspect = input<boolean>(false);
@@ -110,9 +137,21 @@ export class ProductCard {
 
   protected readonly vendorName = computed(() => this.vendor()?.name ?? 'Gebeya House');
   protected readonly vendorSlug = computed(() => this.vendor()?.slug ?? '');
+  protected readonly isWishlisted = computed(() =>
+    this.activity.wishlistIds().includes(this.product().id),
+  );
 
   protected readonly categoryShortLabel = computed(() => {
     const cat = this.catalog.getCategoryBySlug(this.product().categorySlug);
     return cat?.shortLabel ?? this.product().categorySlug;
   });
+
+  protected toggleSave(event: Event): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const added = this.activity.toggleWishlist(this.product().id);
+    this.showroom.showToast(
+      added ? `Saved ${this.product().name} to wishlist` : `Removed from wishlist`,
+    );
+  }
 }

@@ -1,16 +1,24 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { map } from 'rxjs';
+import { map, startWith } from 'rxjs';
 import { ProductCard } from '../components/product-card';
-import { CategorySlug, SHOWROOM_TEMPLATE_LABELS } from '../models/marketplace';
+import {
+  CategorySlug,
+  COLOR_FAMILY_LABELS,
+  MATERIAL_LABELS,
+  ProductColorFamily,
+  ProductMaterialCategory,
+  SHOWROOM_TEMPLATE_LABELS,
+} from '../models/marketplace';
 import { CatalogRepository } from '../services/catalog';
 import { ShowroomStore } from '../services/showroom-store';
 
 @Component({
   selector: 'app-vendor-profile',
-  imports: [MatIconModule, RouterLink, ProductCard],
+  imports: [ReactiveFormsModule, MatIconModule, RouterLink, ProductCard],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="min-h-screen bg-[#F4F1EC] text-[#171513]">
@@ -52,12 +60,23 @@ import { ShowroomStore } from '../services/showroom-store';
                   <div class="flex flex-wrap items-center gap-3 text-[11px] font-medium uppercase tracking-[0.18em] text-[#E4C992]">
                     <span>{{ house.origin }} · Est. {{ house.founded }}</span>
                     <span>·</span>
-                    <span class="tabular-nums">★ {{ house.rating.toFixed(1) }}</span>
+                    <span class="tabular-nums" title="Mock demonstration rating">
+                      ★ {{ house.rating.toFixed(1) }} (Demo)
+                    </span>
                     <span>·</span>
                     <span>{{ templateLabel() }}</span>
                   </div>
-                  <h1 class="mt-2 font-display text-4xl sm:text-5xl font-medium text-[#FAF8F5]">
-                    {{ house.name }}
+                  <h1 class="mt-2 flex flex-wrap items-center gap-2.5 font-display text-4xl sm:text-5xl font-medium text-[#FAF8F5]">
+                    <span>{{ house.name }}</span>
+                    @if (house.verified) {
+                      <span
+                        class="inline-flex items-center gap-1 text-xs font-sans font-medium uppercase tracking-[0.14em] text-[#E4C992]"
+                        [title]="house.verificationNote"
+                      >
+                        <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px]">verified</mat-icon>
+                        <span>Verified Demo</span>
+                      </span>
+                    }
                   </h1>
                   <p class="mt-3 text-sm leading-relaxed text-[#E7DFD3]">
                     {{ house.description }}
@@ -80,14 +99,13 @@ import { ShowroomStore } from '../services/showroom-store';
                 <div class="flex flex-col items-start lg:items-end gap-2 shrink-0">
                   <a
                     [routerLink]="['/stores', house.slug, 'showroom']"
-                    class="inline-flex items-center gap-2.5 whitespace-nowrap rounded-2xl px-6 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#171513] shadow-lg transition-transform hover:scale-[1.02]"
-                    [style.backgroundColor]="house.secondaryColor"
+                    class="inline-flex items-center gap-2.5 whitespace-nowrap rounded-2xl px-6 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#FAF8F5] border border-[#E4C992]/60 bg-[#171513] shadow-lg transition-colors hover:bg-[#B08948] hover:text-[#171513]"
                   >
                     <mat-icon class="!text-[20px] !w-[20px] !h-[20px] !leading-[20px]">view_in_ar</mat-icon>
                     <span>Enter 3D Showroom</span>
                   </a>
                   <p class="text-[11px] text-[#D7CEBF]">
-                    Displays {{ featured3DCount() }} curated pieces in interactive 3D
+                    Displays {{ featured3DCount() }} curated GLB pieces in interactive 3D
                   </p>
                 </div>
               }
@@ -95,9 +113,9 @@ import { ShowroomStore } from '../services/showroom-store';
           </div>
         </section>
 
-        <!-- Full Conventional Product Catalog -->
+        <!-- Full Conventional Product Catalog with Material/Color Facets -->
         <section class="mx-auto max-w-[1440px] px-4 py-12 sm:px-6 lg:px-8">
-          <div class="flex flex-wrap items-center justify-between gap-4 border-b border-[#171513]/10 pb-5">
+          <div class="flex flex-wrap items-end justify-between gap-4 border-b border-[#171513]/10 pb-5">
             <div>
               <p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#B08948]">
                 Complete House Catalog
@@ -107,8 +125,8 @@ import { ShowroomStore } from '../services/showroom-store';
               </h2>
             </div>
 
-            @if (house.categories.length > 1) {
-              <div class="flex flex-wrap gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              @if (house.categories.length > 1) {
                 <button
                   type="button"
                   (click)="activeCategoryFilter.set('all')"
@@ -133,19 +151,62 @@ import { ShowroomStore } from '../services/showroom-store';
                     {{ categoryLabel(catSlug) }}
                   </button>
                 }
-              </div>
-            }
+              }
+
+              @if (availableMaterials().length > 1) {
+                <select
+                  [formControl]="materialControl"
+                  aria-label="Filter house products by material"
+                  class="h-9 rounded-xl border border-[#171513]/15 bg-[#FAF8F5] px-2.5 text-xs font-medium text-[#171513]"
+                >
+                  <option value="all">All Materials</option>
+                  @for (mat of availableMaterials(); track mat) {
+                    <option [value]="mat">{{ materialLabel(mat) }}</option>
+                  }
+                </select>
+              }
+
+              @if (availableColors().length > 1) {
+                <select
+                  [formControl]="colorControl"
+                  aria-label="Filter house products by color"
+                  class="h-9 rounded-xl border border-[#171513]/15 bg-[#FAF8F5] px-2.5 text-xs font-medium text-[#171513]"
+                >
+                  <option value="all">All Palettes</option>
+                  @for (col of availableColors(); track col) {
+                    <option [value]="col">{{ colorLabel(col) }}</option>
+                  }
+                </select>
+              }
+            </div>
           </div>
 
-          <div class="mt-7 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            @for (item of filteredProducts(); track item.id) {
-              <app-product-card
-                [product]="item"
-                [allowQuickInspect]="true"
-                (quickInspect)="showroom.selectProduct($event)"
-              />
-            }
-          </div>
+          @if (filteredProducts().length === 0) {
+            <div class="mt-7 rounded-2xl border border-[#171513]/10 bg-[#FAF8F5] p-10 text-center">
+              <p class="font-display text-2xl text-[#171513]">No matching pieces in this house</p>
+              <button
+                type="button"
+                (click)="resetFilters()"
+                class="mt-4 rounded-xl bg-[#171513] px-4 py-2 text-xs font-medium uppercase tracking-[0.12em] text-[#FAF8F5] cursor-pointer"
+              >
+                Reset Filters
+              </button>
+            </div>
+          } @else {
+            <div class="mt-7 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              @for (item of filteredProducts(); track item.id) {
+                <app-product-card
+                  [product]="item"
+                  [allowQuickInspect]="true"
+                  (quickInspect)="showroom.selectProduct($event)"
+                />
+              }
+            </div>
+          }
+
+          <p class="mt-10 border-t border-[#171513]/10 pt-4 text-[11px] text-[#7A7268]">
+            {{ house.verificationNote }} · Ratings, listings, and pricing represent local demonstration marketplace data.
+          </p>
         </section>
       } @else {
         <!-- Vendor Not Found Fallback -->
@@ -182,6 +243,17 @@ export class VendorProfilePage {
   );
 
   protected readonly activeCategoryFilter = signal<CategorySlug | 'all'>('all');
+  protected readonly materialControl = new FormControl<string>('all', { nonNullable: true });
+  protected readonly colorControl = new FormControl<string>('all', { nonNullable: true });
+
+  private readonly selectedMaterial = toSignal(
+    this.materialControl.valueChanges.pipe(startWith('all')),
+    { initialValue: 'all' },
+  );
+  private readonly selectedColor = toSignal(
+    this.colorControl.valueChanges.pipe(startWith('all')),
+    { initialValue: 'all' },
+  );
 
   protected readonly vendor = computed(() =>
     this.catalog.getVendorBySlug(this.vendorSlug()) ?? null,
@@ -192,6 +264,14 @@ export class VendorProfilePage {
     return house ? this.catalog.getProductsByVendor(house.id) : [];
   });
 
+  protected readonly availableMaterials = computed(() =>
+    this.catalog.getAvailableMaterials(this.vendorProducts()),
+  );
+
+  protected readonly availableColors = computed(() =>
+    this.catalog.getAvailableColorFamilies(this.vendorProducts()),
+  );
+
   protected readonly featured3DCount = computed(() => {
     const house = this.vendor();
     return house ? this.catalog.getFeatured3DProductsForVendor(house).length : 0;
@@ -199,8 +279,14 @@ export class VendorProfilePage {
 
   protected readonly filteredProducts = computed(() => {
     const filter = this.activeCategoryFilter();
-    const list = this.vendorProducts();
-    return filter === 'all' ? list : list.filter((p) => p.categorySlug === filter);
+    const mat = this.selectedMaterial();
+    const col = this.selectedColor();
+    return this.vendorProducts().filter((p) => {
+      if (filter !== 'all' && p.categorySlug !== filter) return false;
+      if (mat !== 'all' && p.primaryMaterial !== mat) return false;
+      if (col !== 'all' && p.colorFamily !== col) return false;
+      return true;
+    });
   });
 
   protected readonly templateLabel = computed(() => {
@@ -210,5 +296,19 @@ export class VendorProfilePage {
 
   protected categoryLabel(slug: CategorySlug): string {
     return this.catalog.getCategoryBySlug(slug)?.name ?? slug;
+  }
+
+  protected materialLabel(m: ProductMaterialCategory): string {
+    return MATERIAL_LABELS[m];
+  }
+
+  protected colorLabel(c: ProductColorFamily): string {
+    return COLOR_FAMILY_LABELS[c];
+  }
+
+  protected resetFilters(): void {
+    this.activeCategoryFilter.set('all');
+    this.materialControl.setValue('all');
+    this.colorControl.setValue('all');
   }
 }

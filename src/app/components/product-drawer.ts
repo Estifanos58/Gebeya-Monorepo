@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
 import { CartStore } from '../services/cart-store';
 import { CatalogRepository } from '../services/catalog';
 import { ShowroomStore } from '../services/showroom-store';
+import { UserActivityStore } from '../services/user-activity';
 
 @Component({
   selector: 'app-product-drawer',
@@ -34,14 +35,30 @@ import { ShowroomStore } from '../services/showroom-store';
               {{ categoryName() }} · {{ item.editionNote }}
             </p>
           </div>
-          <button
-            type="button"
-            (click)="showroom.closeProductDetail()"
-            class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#171513]/12 text-[#171513] hover:bg-[#171513]/5 transition-colors cursor-pointer"
-            aria-label="Close product panel"
-          >
-            <mat-icon class="!text-[19px] !w-[19px] !h-[19px] !leading-[19px]">close</mat-icon>
-          </button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              (click)="toggleWishlist(item.id, item.name)"
+              class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#171513]/12 text-[#171513] hover:border-[#B08948] transition-colors cursor-pointer"
+              [attr.aria-label]="isWishlisted() ? 'Remove from wishlist' : 'Save to wishlist'"
+              [attr.aria-pressed]="isWishlisted()"
+            >
+              <mat-icon
+                class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px]"
+                [class.text-[#B08948]]="isWishlisted()"
+              >
+                {{ isWishlisted() ? 'favorite' : 'favorite_border' }}
+              </mat-icon>
+            </button>
+            <button
+              type="button"
+              (click)="showroom.closeProductDetail()"
+              class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#171513]/12 text-[#171513] hover:bg-[#171513]/5 transition-colors cursor-pointer"
+              aria-label="Close product panel"
+            >
+              <mat-icon class="!text-[19px] !w-[19px] !h-[19px] !leading-[19px]">close</mat-icon>
+            </button>
+          </div>
         </div>
 
         <!-- Scrollable Body -->
@@ -188,6 +205,9 @@ import { ShowroomStore } from '../services/showroom-store';
                 <span class="font-semibold uppercase tracking-[0.12em] text-[#171513]">Dimensions: </span>
                 <span>{{ item.dimensions }}</span>
               </div>
+              <p class="pt-1 text-[10px] text-[#7A7268]">
+                Local demonstration catalog · Swatch selection updates the live 3D GLB material.
+              </p>
             </div>
           </div>
         </div>
@@ -221,11 +241,17 @@ export class ProductDrawer {
   protected readonly showroom = inject(ShowroomStore);
   private readonly catalog = inject(CatalogRepository);
   private readonly cart = inject(CartStore);
+  private readonly activity = inject(UserActivityStore);
 
   protected readonly product = this.showroom.selectedProduct;
   protected readonly selectedSize = signal<string>('One Size');
   protected readonly quantity = signal<number>(1);
   protected readonly imageFailed = signal<boolean>(false);
+
+  protected readonly isWishlisted = computed(() => {
+    const p = this.product();
+    return p ? this.activity.wishlistIds().includes(p.id) : false;
+  });
 
   protected readonly vendor = computed(() => {
     const p = this.product();
@@ -259,8 +285,16 @@ export class ProductDrawer {
         this.selectedSize.set(p.sizes[0] ?? 'One Size');
         this.quantity.set(1);
         this.imageFailed.set(false);
+        untracked(() => this.activity.recordViewed(p.id));
       }
     });
+  }
+
+  protected toggleWishlist(productId: string, name: string): void {
+    const added = this.activity.toggleWishlist(productId);
+    this.showroom.showToast(
+      added ? `Saved ${name} to wishlist` : `Removed ${name} from wishlist`,
+    );
   }
 
   protected selectVariant(productId: string, variantId: string): void {

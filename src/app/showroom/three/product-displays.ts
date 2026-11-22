@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Product, ShowroomDisplaySlot } from '../../models/marketplace';
+import { ModelInstanceHandle } from '../../services/asset-loader';
 import { ShowroomMaterials } from './materials';
 import { ProceduralTextureSet } from './textures';
 
@@ -15,8 +16,10 @@ export interface ProductDisplayRig {
   tintableMaterials: THREE.MeshStandardMaterial[];
   hotspotWorldPos: THREE.Vector3;
   baseY: number;
-  setGlbModel: (glbScene: THREE.Group) => void;
+  setGlbModel: (handle: ModelInstanceHandle) => void;
   setTintHex: (hex: string) => void;
+  hasGlbLoaded: () => boolean;
+  getLoadedGlbUrl: () => string | null;
   dispose: () => void;
 }
 
@@ -283,7 +286,14 @@ export function buildProductDisplayRig(
     slot.position.z,
   );
 
-  let loadedGlb: THREE.Group | null = null;
+  let loadedGlbHandle: ModelInstanceHandle | null = null;
+  let currentTintHex = initialHex;
+
+  const applyTintToHandle = (handle: ModelInstanceHandle, hex: string): void => {
+    for (const mat of handle.tintMaterials) {
+      mat.color.set(hex);
+    }
+  };
 
   return {
     product,
@@ -297,22 +307,38 @@ export function buildProductDisplayRig(
     tintableMaterials,
     hotspotWorldPos,
     baseY: plinthTopY,
-    setGlbModel: (glbScene: THREE.Group) => {
-      if (loadedGlb) {
-        modelAnchor.remove(loadedGlb);
+    setGlbModel: (handle: ModelInstanceHandle) => {
+      if (loadedGlbHandle) {
+        modelAnchor.remove(loadedGlbHandle.scene);
+        loadedGlbHandle.release();
       }
       proceduralGroup.visible = false;
-      loadedGlb = glbScene;
-      modelAnchor.add(glbScene);
+      loadedGlbHandle = handle;
+      applyTintToHandle(handle, currentTintHex);
+      modelAnchor.add(handle.scene);
     },
     setTintHex: (hex: string) => {
+      currentTintHex = hex;
       for (const mat of tintableMaterials) {
         mat.color.set(hex);
       }
+      if (loadedGlbHandle) {
+        applyTintToHandle(loadedGlbHandle, hex);
+      }
     },
+    hasGlbLoaded: () => loadedGlbHandle !== null,
+    getLoadedGlbUrl: () => loadedGlbHandle?.sourceUrl ?? null,
     dispose: () => {
+      if (loadedGlbHandle) {
+        modelAnchor.remove(loadedGlbHandle.scene);
+        loadedGlbHandle.release();
+        loadedGlbHandle = null;
+      }
       for (const g of localGeometries) g.dispose();
       for (const m of localMaterials) m.dispose();
+      localGeometries.length = 0;
+      localMaterials.length = 0;
+      tintableMaterials.length = 0;
     },
   };
 }

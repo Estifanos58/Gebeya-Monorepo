@@ -38,12 +38,16 @@ function createTravertineCanvases(): {
   const albedo = document.createElement('canvas');
   albedo.width = size;
   albedo.height = size;
-  const ctx = albedo.getContext('2d')!;
+  const ctx = albedo.getContext('2d');
 
   const bump = document.createElement('canvas');
   bump.width = size;
   bump.height = size;
-  const bCtx = bump.getContext('2d')!;
+  const bCtx = bump.getContext('2d');
+
+  if (!ctx || !bCtx) {
+    return { albedo, bump };
+  }
 
   // Base warm limestone tone
   ctx.fillStyle = '#ECE6DC';
@@ -108,13 +112,16 @@ function createFloorTileCanvases(baseTravertine: HTMLCanvasElement): {
   const albedo = document.createElement('canvas');
   albedo.width = size;
   albedo.height = size;
-  const ctx = albedo.getContext('2d')!;
-  ctx.drawImage(baseTravertine, 0, 0);
+  const ctx = albedo.getContext('2d');
 
   const roughness = document.createElement('canvas');
   roughness.width = size;
   roughness.height = size;
-  const rCtx = roughness.getContext('2d')!;
+  const rCtx = roughness.getContext('2d');
+  if (!ctx || !rCtx) {
+    return { albedo, roughness };
+  }
+  ctx.drawImage(baseTravertine, 0, 0);
   // Honed semi-matte limestone (~0.34 roughness = #575757)
   rCtx.fillStyle = '#5C5C5C';
   rCtx.fillRect(0, 0, size, size);
@@ -171,12 +178,16 @@ function createOakCanvases(): {
   const albedo = document.createElement('canvas');
   albedo.width = size;
   albedo.height = size;
-  const ctx = albedo.getContext('2d')!;
+  const ctx = albedo.getContext('2d');
 
   const bump = document.createElement('canvas');
   bump.width = size;
   bump.height = size;
-  const bCtx = bump.getContext('2d')!;
+  const bCtx = bump.getContext('2d');
+
+  if (!ctx || !bCtx) {
+    return { albedo, bump };
+  }
 
   ctx.fillStyle = '#8A6748';
   ctx.fillRect(0, 0, size, size);
@@ -220,7 +231,8 @@ function createBrushedBrassRoughness(): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
   ctx.fillStyle = '#3E3E3E';
   ctx.fillRect(0, 0, size, size);
 
@@ -244,7 +256,8 @@ function createMicroGrainCanvas(mode: 'leather' | 'fabric'): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
   ctx.fillStyle = '#808080';
   ctx.fillRect(0, 0, size, size);
 
@@ -284,7 +297,8 @@ function createContactShadowCanvas(): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
   const half = size / 2;
   const grad = ctx.createRadialGradient(half, half, 12, half, half, half);
   grad.addColorStop(0, 'rgba(28, 22, 16, 0.42)');
@@ -306,9 +320,9 @@ export function createSignageTexture(
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d')!;
-
-  if (variant === 'dark') {
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    if (variant === 'dark') {
     ctx.fillStyle = '#1B1917';
     ctx.fillRect(0, 0, width, height);
     ctx.strokeStyle = '#C49F5B';
@@ -331,7 +345,8 @@ export function createSignageTexture(
 
   ctx.fillStyle = variant === 'dark' ? '#C7A25D' : '#7A6136';
   ctx.font = '500 24px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText(subtitle, width / 2, height * 0.74);
+    ctx.fillText(subtitle, width / 2, height * 0.74);
+  }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

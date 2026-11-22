@@ -5,13 +5,49 @@ import {
   Product,
   ProjectedGateway,
   ProjectedHotspot,
+  QualityProfile,
+  RenderMetrics,
 } from '../models/marketplace';
 import { CatalogRepository } from './catalog';
 
-const PREFS_STORAGE_KEY = 'gebeya3d_showroom_prefs_v2';
+const PREFS_STORAGE_KEY = 'gebeya3d_showroom_prefs_v3';
 
 interface ShowroomPrefs {
   showHotspots: boolean;
+  qualityProfile: QualityProfile;
+  showPerfOverlay: boolean;
+}
+
+const INITIAL_METRICS: RenderMetrics = {
+  profile: 'balanced',
+  dpr: 1,
+  frameTimeMs: 0,
+  drawCalls: 0,
+  triangles: 0,
+  geometries: 0,
+  textures: 0,
+  shadowsEnabled: true,
+  paused: false,
+  isSoftwareGl: false,
+};
+
+function detectRecommendedQualityProfile(): QualityProfile {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return 'balanced';
+  }
+  const isTouchMobile =
+    window.innerWidth < 768 ||
+    /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const cores = navigator.hardwareConcurrency ?? 4;
+  const memGb = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4;
+
+  if (isTouchMobile || cores <= 2 || memGb <= 2) {
+    return 'lite';
+  }
+  if (cores >= 8 && memGb >= 8 && (window.devicePixelRatio || 1) >= 1.5) {
+    return 'high';
+  }
+  return 'balanced';
 }
 
 @Injectable({ providedIn: 'root' })
@@ -28,11 +64,22 @@ export class ShowroomStore {
   readonly showHotspots = signal<boolean>(true);
   readonly dockCollapsed = signal<boolean>(false);
   readonly cartOpen = signal<boolean>(false);
+  readonly searchOpen = signal<boolean>(false);
+
+  /** Adaptive 3D quality profile: high | balanced | lite */
+  readonly qualityProfile = signal<QualityProfile>('balanced');
+  readonly showPerfOverlay = signal<boolean>(false);
+  readonly renderMetrics = signal<RenderMetrics>(INITIAL_METRICS);
+
+  /** Explicit 2D browsing toggle + WebGL error / recoverable context-loss states */
+  readonly browse2DMode = signal<boolean>(false);
+  readonly webglUnavailable = signal<boolean>(false);
+  readonly contextLost = signal<boolean>(false);
+  readonly retryNonce = signal<number>(0);
 
   readonly isLoadingScene = signal<boolean>(false);
   readonly loadingProgress = signal<number>(0);
   readonly loadingLabel = signal<string>('Preparing 3D showroom');
-  readonly webglUnavailable = signal<boolean>(false);
 
   readonly cameraResetNonce = signal<number>(0);
   readonly hotspots = signal<ProjectedHotspot[]>([]);
@@ -56,7 +103,11 @@ export class ShowroomStore {
   });
 
   constructor() {
+    if (isPlatformBrowser(this.platformId)) {
+      this.qualityProfile.set(detectRecommendedQualityProfile());
+    }
     this.hydratePreferences();
+
     const initialVariants: Record<string, string> = {};
     for (const product of this.catalog.getProducts()) {
       if (product.variants.length > 0) {
@@ -70,6 +121,7 @@ export class ShowroomStore {
     const product = this.catalog.getProductById(productId);
     if (!product) return;
     this.cartOpen.set(false);
+    this.searchOpen.set(false);
     this.selectedProductId.set(productId);
   }
 
@@ -102,10 +154,34 @@ export class ShowroomStore {
     }));
   }
 
+  setQualityProfile(profile: QualityProfile): void {
+    this.qualityProfile.set(profile);
+    this.persistPreferences();
+  }
+
+  togglePerfOverlay(): void {
+    this.showPerfOverlay.update((v) => !v);
+    this.persistPreferences();
+  }
+
+  updateRenderMetrics(metrics: RenderMetrics): void {
+    this.renderMetrics.set(metrics);
+  }
+
+  setBrowse2DMode(enabled: boolean): void {
+    this.browse2DMode.set(enabled);
+    if (!enabled && this.contextLost()) {
+      this.retryWebgl();
+    }
+  }
+
+  toggleBrowse2DMode(): void {
+    this.setBrowse2DMode(!this.browse2DMode());
+  }
+
   toggleHotspots(): void {
-    const next = !this.showHotspots();
-    this.showHotspots.set(next);
-    this.persistPreferences({ showHotspots: next });
+    this.showHotspots.update((v) => !v);
+    this.persistPreferences();
   }
 
   toggleDockCollapsed(): void {
@@ -113,6 +189,7 @@ export class ShowroomStore {
   }
 
   openCart(): void {
+    this.searchOpen.set(false);
     this.cartOpen.set(true);
   }
 
@@ -128,6 +205,23 @@ export class ShowroomStore {
     }
   }
 
+  openSearch(): void {
+    this.cartOpen.set(false);
+    this.searchOpen.set(true);
+  }
+
+  closeSearch(): void {
+    this.searchOpen.set(false);
+  }
+
+  toggleSearch(): void {
+    if (this.searchOpen()) {
+      this.closeSearch();
+    } else {
+      this.openSearch();
+    }
+  }
+
   setLoadingState(loading: boolean, progress: number, label: string): void {
     this.isLoadingScene.set(loading);
     this.loadingProgress.set(progress);
@@ -137,6 +231,22 @@ export class ShowroomStore {
   markWebglUnavailable(): void {
     this.webglUnavailable.set(true);
     this.isLoadingScene.set(false);
+  }
+
+  markContextLost(): void {
+    this.contextLost.set(true);
+    this.isLoadingScene.set(false);
+  }
+
+  clearContextLost(): void {
+    this.contextLost.set(false);
+  }
+
+  retryWebgl(): void {
+    this.webglUnavailable.set(false);
+    this.contextLost.set(false);
+    this.browse2DMode.set(false);
+    this.retryNonce.update((n) => n + 1);
   }
 
   updateProjectedHotspots(list: ProjectedHotspot[]): void {
@@ -178,14 +288,29 @@ export class ShowroomStore {
       if (typeof parsed.showHotspots === 'boolean') {
         this.showHotspots.set(parsed.showHotspots);
       }
+      if (
+        parsed.qualityProfile === 'high' ||
+        parsed.qualityProfile === 'balanced' ||
+        parsed.qualityProfile === 'lite'
+      ) {
+        this.qualityProfile.set(parsed.qualityProfile);
+      }
+      if (typeof parsed.showPerfOverlay === 'boolean') {
+        this.showPerfOverlay.set(parsed.showPerfOverlay);
+      }
     } catch {
       // Ignore storage access errors
     }
   }
 
-  private persistPreferences(prefs: ShowroomPrefs): void {
+  private persistPreferences(): void {
     if (!isPlatformBrowser(this.platformId)) return;
     try {
+      const prefs: ShowroomPrefs = {
+        showHotspots: this.showHotspots(),
+        qualityProfile: this.qualityProfile(),
+        showPerfOverlay: this.showPerfOverlay(),
+      };
       window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
     } catch {
       // Ignore storage write errors

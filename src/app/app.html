@@ -5,9 +5,11 @@
     <router-outlet />
   </div>
 
-  <!-- Global Slide-Over Inspection & Cart Drawers -->
+  <!-- Global Slide-Over Inspection, Wishlist, Search & Cart Overlays -->
   <app-product-drawer />
+  <app-wishlist-drawer />
   <app-cart-drawer />
+  <app-global-search />
 
   <!-- Subtle Confirmation Toast -->
   @if (showroom.toastMessage(); as toast) {
