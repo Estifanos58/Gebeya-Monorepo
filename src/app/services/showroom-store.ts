@@ -1,9 +1,14 @@
 import { isPlatformBrowser } from '@angular/common';
 import { computed, inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
-import { Product, ProjectedHotspot, ShowroomZone, ZoneId } from '../models/marketplace';
+import {
+  CategorySlug,
+  Product,
+  ProjectedGateway,
+  ProjectedHotspot,
+} from '../models/marketplace';
 import { CatalogRepository } from './catalog';
 
-const PREFS_STORAGE_KEY = 'gebeya3d_showroom_prefs_v1';
+const PREFS_STORAGE_KEY = 'gebeya3d_showroom_prefs_v2';
 
 interface ShowroomPrefs {
   showHotspots: boolean;
@@ -16,30 +21,29 @@ export class ShowroomStore {
 
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
 
-  readonly activeZoneId = signal<ZoneId>('atrium');
   readonly selectedProductId = signal<string | null>(null);
   readonly hoveredProductId = signal<string | null>(null);
+  readonly activeAtriumCategory = signal<CategorySlug | null>(null);
 
   readonly showHotspots = signal<boolean>(true);
   readonly dockCollapsed = signal<boolean>(false);
-  readonly directoryOpen = signal<boolean>(false);
   readonly cartOpen = signal<boolean>(false);
 
-  readonly isLoadingScene = signal<boolean>(true);
-  readonly loadingProgress = signal<number>(15);
-  readonly loadingLabel = signal<string>('Preparing travertine atrium');
+  readonly isLoadingScene = signal<boolean>(false);
+  readonly loadingProgress = signal<number>(0);
+  readonly loadingLabel = signal<string>('Preparing 3D showroom');
   readonly webglUnavailable = signal<boolean>(false);
 
   readonly cameraResetNonce = signal<number>(0);
   readonly hotspots = signal<ProjectedHotspot[]>([]);
+  readonly gateways = signal<ProjectedGateway[]>([]);
   readonly toastMessage = signal<string | null>(null);
 
   /** Tracks active colorway variant per product for live 3D material tinting */
   readonly selectedVariantByProduct = signal<Record<string, string>>({});
 
-  readonly activeZone = computed<ShowroomZone>(() =>
-    this.catalog.getZoneById(this.activeZoneId()),
-  );
+  /** Tracks disposed 3D scenes for clean lifecycle verification */
+  readonly disposedSceneCount = signal<number>(0);
 
   readonly selectedProduct = computed<Product | null>(() => {
     const id = this.selectedProductId();
@@ -62,25 +66,10 @@ export class ShowroomStore {
     this.selectedVariantByProduct.set(initialVariants);
   }
 
-  navigateToZone(zoneId: ZoneId): void {
-    this.selectedProductId.set(null);
-    this.directoryOpen.set(false);
-    this.activeZoneId.set(zoneId);
-    this.cameraResetNonce.update((n) => n + 1);
-  }
-
-  resetCameraView(): void {
-    this.selectedProductId.set(null);
-    this.activeZoneId.set('atrium');
-    this.cameraResetNonce.update((n) => n + 1);
-  }
-
   selectProduct(productId: string): void {
     const product = this.catalog.getProductById(productId);
     if (!product) return;
-    this.directoryOpen.set(false);
     this.cartOpen.set(false);
-    this.activeZoneId.set(product.zoneId);
     this.selectedProductId.set(productId);
   }
 
@@ -92,6 +81,18 @@ export class ShowroomStore {
     if (this.hoveredProductId() !== productId) {
       this.hoveredProductId.set(productId);
     }
+  }
+
+  focusAtriumCategory(slug: CategorySlug | null): void {
+    this.selectedProductId.set(null);
+    this.activeAtriumCategory.set(slug);
+    this.cameraResetNonce.update((n) => n + 1);
+  }
+
+  resetCameraView(): void {
+    this.selectedProductId.set(null);
+    this.activeAtriumCategory.set(null);
+    this.cameraResetNonce.update((n) => n + 1);
   }
 
   setProductVariant(productId: string, variantId: string): void {
@@ -111,26 +112,7 @@ export class ShowroomStore {
     this.dockCollapsed.update((v) => !v);
   }
 
-  openDirectory(): void {
-    this.cartOpen.set(false);
-    this.selectedProductId.set(null);
-    this.directoryOpen.set(true);
-  }
-
-  closeDirectory(): void {
-    this.directoryOpen.set(false);
-  }
-
-  toggleDirectory(): void {
-    if (this.directoryOpen()) {
-      this.closeDirectory();
-    } else {
-      this.openDirectory();
-    }
-  }
-
   openCart(): void {
-    this.directoryOpen.set(false);
     this.cartOpen.set(true);
   }
 
@@ -161,6 +143,21 @@ export class ShowroomStore {
     this.hotspots.set(list);
   }
 
+  updateProjectedGateways(list: ProjectedGateway[]): void {
+    this.gateways.set(list);
+  }
+
+  clearSceneOverlays(): void {
+    this.selectedProductId.set(null);
+    this.hoveredProductId.set(null);
+    this.hotspots.set([]);
+    this.gateways.set([]);
+  }
+
+  recordSceneDisposed(): void {
+    this.disposedSceneCount.update((n) => n + 1);
+  }
+
   showToast(message: string): void {
     this.toastMessage.set(message);
     if (this.toastTimer) {
@@ -182,7 +179,7 @@ export class ShowroomStore {
         this.showHotspots.set(parsed.showHotspots);
       }
     } catch {
-      // Ignore storage access errors in private browsing contexts
+      // Ignore storage access errors
     }
   }
 
@@ -191,7 +188,7 @@ export class ShowroomStore {
     try {
       window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
     } catch {
-      // Ignore storage write failures
+      // Ignore storage write errors
     }
   }
 }

@@ -23,6 +23,23 @@
       href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        var extRe = /(?:chrome|moz|safari)-extension:\/\//i;
+        window.addEventListener(
+          'error',
+          function (event) {
+            var file = (event && event.filename) || '';
+            var stack = (event && event.error && event.error.stack) || '';
+            if (extRe.test(file) || extRe.test(stack)) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          },
+          true,
+        );
+      })();
+    </script>
   </head>
   <body>
     <app-root></app-root>

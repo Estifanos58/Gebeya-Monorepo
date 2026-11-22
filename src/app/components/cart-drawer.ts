@@ -1,232 +1,214 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
+import { RouterLink } from '@angular/router';
 import { CartStore } from '../services/cart-store';
 import { ShowroomStore } from '../services/showroom-store';
 
 @Component({
   selector: 'app-cart-drawer',
-  imports: [MatIconModule],
+  imports: [MatIconModule, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '(document:keydown.escape)': 'onEscape()',
+  },
   template: `
     @if (showroom.cartOpen()) {
-      <!-- Subtle Click-Outside Scrim -->
       <div
-        (click)="showroom.closeCart()"
-        class="fixed inset-0 top-16 z-30 bg-[#171513]/35"
-        aria-hidden="true"
-      ></div>
-
-      <aside
-        aria-label="Shopping bag"
-        class="fixed top-16 right-0 bottom-0 z-40 w-full sm:w-[430px] max-w-[100vw] bg-[#faf8f5] border-l border-[#171513]/10 shadow-md flex flex-col"
+        class="fixed inset-0 z-50 flex justify-end bg-[#171513]/35"
       >
-        <!-- Header -->
-        <div
-          class="px-6 py-4 border-b border-[#171513]/10 flex items-center justify-between gap-4 shrink-0"
+        <button
+          type="button"
+          (click)="showroom.closeCart()"
+          class="flex-1 bg-transparent border-0 p-0 cursor-default"
+          aria-label="Close shopping bag"
+        ></button>
+        <aside
+          class="flex h-full w-full max-w-[430px] flex-col bg-[#FAF8F5] border-l border-[#171513]/12 shadow-2xl"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Shopping bag"
         >
-          <div class="flex items-baseline gap-2.5">
-            <h2 class="font-display text-2xl font-semibold text-[#171513]">
-              Shopping Bag
-            </h2>
-            <span class="text-xs text-[#686259] tabular-nums">
-              {{ cart.totalCount() }} {{ cart.totalCount() === 1 ? 'piece' : 'pieces' }}
-            </span>
-          </div>
-          <button
-            type="button"
-            (click)="showroom.closeCart()"
-            class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium text-[#171513] hover:bg-[#171513]/5 transition-colors cursor-pointer"
-            aria-label="Close shopping bag"
-          >
-            <mat-icon class="!text-[16px] !w-[16px] !h-[16px]">close</mat-icon>
-            <span>Close</span>
-          </button>
-        </div>
-
-        <!-- Body -->
-        <div class="flex-1 overflow-y-auto gebeya-scroll px-6 py-5">
-          @if (cart.lastOrder(); as order) {
-            <!-- Demo Reservation Confirmation Receipt -->
-            <div
-              class="rounded-xl border border-[#b08948]/40 bg-[#f4f1ec] p-6 text-center space-y-3"
-            >
-              <mat-icon class="!text-[34px] !w-[34px] !h-[34px] text-[#947034]">
-                check_circle
-              </mat-icon>
-              <h3 class="font-display text-2xl font-semibold text-[#171513]">
-                Reservation Confirmed
-              </h3>
-              <p class="text-xs text-[#686259] leading-relaxed">
-                Order <span class="font-semibold text-[#171513] tabular-nums">{{ order.orderNumber }}</span>
-                for {{ order.recipient }} recorded locally at {{ order.placedAt }}.
+          <!-- Header -->
+          <div class="flex items-center justify-between border-b border-[#171513]/10 px-6 py-4">
+            <div>
+              <h2 class="font-display text-2xl font-medium text-[#171513]">
+                Shopping Bag
+              </h2>
+              <p class="text-[11px] uppercase tracking-[0.16em] text-[#686259] tabular-nums">
+                {{ cart.totalCount() }} items · {{ cart.groupedByVendor().length }} vendors
               </p>
-              <div
-                class="pt-3 border-t border-[#171513]/10 flex items-center justify-between text-sm"
-              >
-                <span class="text-[#686259]">{{ order.itemCount }} items reserved</span>
-                <span class="font-semibold text-[#171513] tabular-nums">
-                  \${{ order.total }}
-                </span>
-              </div>
-              <button
-                type="button"
-                (click)="continueExploring()"
-                class="w-full mt-2 py-2.5 px-4 rounded-lg bg-[#171513] text-[#faf8f5] hover:bg-[#2d2925] text-xs font-medium transition-colors cursor-pointer"
-              >
-                Continue Exploring Showroom
-              </button>
             </div>
-          } @else if (cart.groupedByVendor().length === 0) {
-            <!-- Empty Bag State -->
-            <div class="h-full flex flex-col items-center justify-center text-center py-12 px-4">
-              <mat-icon class="!text-[38px] !w-[38px] !h-[38px] text-[#a69f95] mb-3">
-                shopping_bag
-              </mat-icon>
-              <h3 class="font-display text-2xl font-semibold text-[#171513]">
-                Your bag is empty
-              </h3>
-              <p class="text-sm text-[#686259] mt-2 max-w-[260px] leading-relaxed">
-                Click any sculpted display inside the 3D showroom or browse the directory to
-                select pieces.
-              </p>
-              <button
-                type="button"
-                (click)="openDirectory()"
-                class="mt-6 inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#171513] text-[#faf8f5] hover:bg-[#2c2824] text-xs font-medium transition-colors cursor-pointer"
-              >
-                <mat-icon class="!text-[16px] !w-[16px] !h-[16px]">storefront</mat-icon>
-                <span>Open Showroom Directory</span>
-              </button>
-            </div>
-          } @else {
-            <!-- Multi-Vendor Itemized List -->
-            <div class="space-y-6">
-              @for (group of cart.groupedByVendor(); track group.vendor.id) {
-                <section class="space-y-3">
-                  <div
-                    class="flex items-center justify-between pb-1.5 border-b border-[#171513]/10 text-xs"
-                  >
-                    <span class="font-semibold text-[#171513]">{{ group.vendor.name }}</span>
-                    <span class="text-[#686259]">{{ group.vendor.origin }}</span>
-                  </div>
-
-                  @for (item of group.items; track item.key) {
-                    <div class="flex gap-3.5 items-start">
-                      <button
-                        type="button"
-                        (click)="inspectProduct(item.productId)"
-                        class="w-20 h-16 rounded-lg overflow-hidden border border-[#171513]/10 shrink-0 cursor-pointer"
-                        [style.background-color]="item.product.fallbackTone"
-                        [attr.aria-label]="'Inspect ' + item.product.name"
-                      >
-                        <img
-                          [src]="item.product.imageUrl"
-                          [alt]="item.product.name"
-                          referrerpolicy="no-referrer"
-                          class="w-full h-full object-cover"
-                        />
-                      </button>
-
-                      <div class="flex-1 min-w-0">
-                        <div class="flex items-start justify-between gap-2">
-                          <button
-                            type="button"
-                            (click)="inspectProduct(item.productId)"
-                            class="text-sm font-semibold text-[#171513] hover:text-[#947034] text-left truncate cursor-pointer"
-                          >
-                            {{ item.product.name }}
-                          </button>
-                          <span class="text-sm font-semibold text-[#171513] tabular-nums shrink-0">
-                            \${{ item.lineTotal }}
-                          </span>
-                        </div>
-
-                        <p class="text-xs text-[#686259] mt-0.5">
-                          {{ item.variant.name }} · {{ item.size }}
-                        </p>
-
-                        <div class="flex items-center justify-between mt-2.5">
-                          <div
-                            class="inline-flex items-center rounded-md border border-[#171513]/15 bg-white"
-                          >
-                            <button
-                              type="button"
-                              (click)="cart.updateQuantity(item.key, -1)"
-                              class="w-7 h-7 flex items-center justify-center text-[#171513] hover:bg-[#171513]/5 cursor-pointer"
-                              aria-label="Decrease item quantity"
-                            >
-                              <mat-icon class="!text-[14px] !w-[14px] !h-[14px]">remove</mat-icon>
-                            </button>
-                            <span class="w-7 text-center text-xs font-semibold tabular-nums">
-                              {{ item.quantity }}
-                            </span>
-                            <button
-                              type="button"
-                              (click)="cart.updateQuantity(item.key, 1)"
-                              class="w-7 h-7 flex items-center justify-center text-[#171513] hover:bg-[#171513]/5 cursor-pointer"
-                              aria-label="Increase item quantity"
-                            >
-                              <mat-icon class="!text-[14px] !w-[14px] !h-[14px]">add</mat-icon>
-                            </button>
-                          </div>
-
-                          <button
-                            type="button"
-                            (click)="cart.removeItem(item.key)"
-                            class="inline-flex items-center gap-1 text-xs text-[#686259] hover:text-[#171513] transition-colors cursor-pointer"
-                          >
-                            <mat-icon class="!text-[14px] !w-[14px] !h-[14px]">delete_outline</mat-icon>
-                            <span>Remove</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  }
-                </section>
-              }
-            </div>
-          }
-        </div>
-
-        <!-- Cart Summary Footer -->
-        @if (cart.totalCount() > 0) {
-          <div class="px-6 py-4 border-t border-[#171513]/10 bg-[#f4f1ec] space-y-3 shrink-0">
-            <div class="space-y-1.5 text-xs">
-              <div class="flex justify-between text-[#686259]">
-                <span>Subtotal</span>
-                <span class="tabular-nums text-[#171513] font-medium">
-                  \${{ cart.subtotal() }}
-                </span>
-              </div>
-              <div class="flex justify-between text-[#686259]">
-                <span>Gallery Courier Delivery</span>
-                <span class="tabular-nums text-[#171513] font-medium">
-                  {{ cart.shippingFee() === 0 ? 'Complimentary' : '$' + cart.shippingFee() }}
-                </span>
-              </div>
-              <div
-                class="flex justify-between text-sm font-semibold text-[#171513] pt-2 border-t border-[#171513]/10"
-              >
-                <span>Estimated Total</span>
-                <span class="tabular-nums">\${{ cart.grandTotal() }}</span>
-              </div>
-            </div>
-
             <button
               type="button"
-              (click)="completeReservation()"
-              class="w-full h-11 px-5 rounded-lg bg-[#171513] hover:bg-[#2c2824] text-[#faf8f5] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              (click)="showroom.closeCart()"
+              class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#171513]/12 text-[#171513] hover:bg-[#171513]/5 cursor-pointer"
+              aria-label="Close shopping bag"
             >
-              <mat-icon class="!text-[18px] !w-[18px] !h-[18px]">lock_outline</mat-icon>
-              <span>Complete Demo Reservation</span>
+              <mat-icon class="!text-[19px] !w-[19px] !h-[19px] !leading-[19px]">close</mat-icon>
             </button>
-
-            <p class="text-[11px] text-[#686259] text-center">
-              Local browser demo bag · Saved automatically on this device
-            </p>
           </div>
-        }
-      </aside>
+
+          <!-- Body -->
+          <div class="gebeya-scroll flex-1 overflow-y-auto px-6 py-5">
+            @if (cart.groupedByVendor().length === 0) {
+              <div class="flex h-full flex-col items-center justify-center text-center py-12">
+                <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#F4F1EC] text-[#B08948]">
+                  <mat-icon class="!text-[28px] !w-[28px] !h-[28px] !leading-[28px]">shopping_bag</mat-icon>
+                </div>
+                <h3 class="mt-4 font-display text-2xl text-[#171513]">Your bag is empty</h3>
+                <p class="mt-1.5 max-w-xs text-xs leading-relaxed text-[#686259]">
+                  Explore the Grand Atrium or enter any vendor showroom to add curated pieces to your multi-vendor bag.
+                </p>
+                <a
+                  routerLink="/stores"
+                  (click)="showroom.closeCart()"
+                  class="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#171513] px-5 py-2.5 text-xs font-medium uppercase tracking-[0.14em] text-[#FAF8F5] hover:bg-[#2F2B27]"
+                >
+                  <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">storefront</mat-icon>
+                  <span>Browse Vendors</span>
+                </a>
+              </div>
+            } @else {
+              <div class="space-y-6">
+                @for (group of cart.groupedByVendor(); track group.vendor.id) {
+                  <section class="rounded-2xl border border-[#171513]/10 bg-[#F4F1EC]/65 p-4">
+                    <div class="flex items-center justify-between border-b border-[#171513]/8 pb-2.5">
+                      <a
+                        [routerLink]="['/stores', group.vendor.slug]"
+                        (click)="showroom.closeCart()"
+                        class="flex items-center gap-2 min-w-0 hover:text-[#947034]"
+                      >
+                        <img
+                          [src]="group.vendor.logoUrl"
+                          [alt]="group.vendor.name"
+                          referrerpolicy="no-referrer"
+                          class="h-6 w-6 rounded-md shrink-0"
+                        />
+                        <span class="truncate text-xs font-semibold uppercase tracking-[0.12em] text-[#171513]">
+                          {{ group.vendor.name }}
+                        </span>
+                      </a>
+                      <span class="tabular-nums text-xs font-medium text-[#686259]">
+                        \${{ group.vendorSubtotal.toLocaleString() }}
+                      </span>
+                    </div>
+
+                    <div class="mt-3 space-y-3">
+                      @for (entry of group.items; track entry.key) {
+                        <div class="flex gap-3">
+                          <a
+                            [routerLink]="['/products', entry.product.slug]"
+                            (click)="showroom.closeCart()"
+                            class="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-[#171513]/10 bg-[#E6E0D6]"
+                          >
+                            <img
+                              [src]="entry.product.imageUrl"
+                              [alt]="entry.product.name"
+                              referrerpolicy="no-referrer"
+                              class="h-full w-full object-cover"
+                            />
+                          </a>
+                          <div class="min-w-0 flex-1">
+                            <div class="flex items-start justify-between gap-2">
+                              <a
+                                [routerLink]="['/products', entry.product.slug]"
+                                (click)="showroom.closeCart()"
+                                class="truncate text-sm font-medium text-[#171513] hover:text-[#947034]"
+                              >
+                                {{ entry.product.name }}
+                              </a>
+                              <button
+                                type="button"
+                                (click)="cart.removeItem(entry.key)"
+                                class="text-[#686259] hover:text-[#171513] cursor-pointer"
+                                aria-label="Remove item"
+                              >
+                                <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">delete_outline</mat-icon>
+                              </button>
+                            </div>
+                            <p class="text-[11px] text-[#686259]">
+                              {{ entry.variant.name }} · {{ entry.size }}
+                            </p>
+                            <div class="mt-2 flex items-center justify-between">
+                              <div class="inline-flex items-center rounded-lg border border-[#171513]/12 bg-[#FAF8F5]">
+                                <button
+                                  type="button"
+                                  (click)="cart.updateQuantity(entry.key, -1)"
+                                  class="px-2 py-0.5 text-xs text-[#171513] hover:bg-[#171513]/5 cursor-pointer"
+                                  aria-label="Decrease quantity"
+                                >
+                                  −
+                                </button>
+                                <span class="px-2 tabular-nums text-xs font-medium text-[#171513]">
+                                  {{ entry.quantity }}
+                                </span>
+                                <button
+                                  type="button"
+                                  (click)="cart.updateQuantity(entry.key, 1)"
+                                  class="px-2 py-0.5 text-xs text-[#171513] hover:bg-[#171513]/5 cursor-pointer"
+                                  aria-label="Increase quantity"
+                                >
+                                  +
+                                </button>
+                              </div>
+                              <span class="tabular-nums text-xs font-semibold text-[#171513]">
+                                \${{ entry.lineTotal.toLocaleString() }}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      }
+                    </div>
+                  </section>
+                }
+              </div>
+            }
+          </div>
+
+          <!-- Footer Summary & Route Actions -->
+          @if (cart.totalCount() > 0) {
+            <div class="border-t border-[#171513]/10 bg-[#F4F1EC] px-6 py-4 space-y-3">
+              <div class="space-y-1.5 text-xs">
+                <div class="flex justify-between text-[#686259]">
+                  <span>Subtotal</span>
+                  <span class="tabular-nums font-medium text-[#171513]">
+                    \${{ cart.subtotal().toLocaleString() }}
+                  </span>
+                </div>
+                <div class="flex justify-between text-[#686259]">
+                  <span>Courier Shipping</span>
+                  <span class="tabular-nums font-medium text-[#171513]">
+                    {{ cart.shippingFee() === 0 ? 'Complimentary' : '$' + cart.shippingFee() }}
+                  </span>
+                </div>
+                <div class="flex justify-between border-t border-[#171513]/10 pt-2 text-sm font-semibold text-[#171513]">
+                  <span>Total</span>
+                  <span class="tabular-nums">\${{ cart.grandTotal().toLocaleString() }}</span>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2">
+                <a
+                  routerLink="/cart"
+                  (click)="showroom.closeCart()"
+                  class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#171513]/15 bg-[#FAF8F5] px-3 py-2.5 text-xs font-medium uppercase tracking-[0.1em] text-[#171513] hover:border-[#171513] transition-colors"
+                >
+                  <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">shopping_cart</mat-icon>
+                  <span>Full Cart</span>
+                </a>
+                <a
+                  routerLink="/checkout"
+                  (click)="showroom.closeCart()"
+                  class="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#171513] px-3 py-2.5 text-xs font-semibold uppercase tracking-[0.1em] text-[#FAF8F5] hover:bg-[#2F2B27] transition-colors"
+                >
+                  <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px] text-[#E4C992]">lock</mat-icon>
+                  <span>Checkout</span>
+                </a>
+              </div>
+            </div>
+          }
+        </aside>
+      </div>
     }
   `,
 })
@@ -234,23 +216,9 @@ export class CartDrawer {
   protected readonly showroom = inject(ShowroomStore);
   protected readonly cart = inject(CartStore);
 
-  protected inspectProduct(productId: string): void {
-    this.showroom.selectProduct(productId);
-  }
-
-  protected openDirectory(): void {
-    this.showroom.openDirectory();
-  }
-
-  protected completeReservation(): void {
-    const order = this.cart.placeMockOrder();
-    if (order) {
-      this.showroom.showToast(`Reservation ${order.orderNumber} saved locally`);
+  protected onEscape(): void {
+    if (this.showroom.cartOpen()) {
+      this.showroom.closeCart();
     }
-  }
-
-  protected continueExploring(): void {
-    this.cart.dismissOrderReceipt();
-    this.showroom.closeCart();
   }
 }

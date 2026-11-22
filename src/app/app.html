@@ -1,33 +1,25 @@
-<div class="relative w-screen h-screen overflow-hidden bg-[#f4f1ec] text-[#171513]">
-  <!-- 3-Zone Top Navigation Bar -->
+<div class="min-h-screen w-full bg-[#F4F1EC] text-[#171513] flex flex-col">
   <app-top-bar />
 
-  <!-- Full-Bleed 3D Showroom Viewport (or 2D WebGL Fallback) -->
-  <main class="w-full h-full">
-    <app-showroom-viewport />
-  </main>
+  <div class="flex-1">
+    <router-outlet />
+  </div>
 
-  <!-- Collapsible Bottom Control Dock (Hidden in 2D WebGL Fallback or while loading) -->
-  @if (!showroom.webglUnavailable() && !showroom.isLoadingScene()) {
-    <app-bottom-dock />
-  }
-
-  <!-- Slide-Over Commerce & Navigation Drawers -->
-  <app-directory-drawer />
+  <!-- Global Slide-Over Inspection & Cart Drawers -->
   <app-product-drawer />
   <app-cart-drawer />
 
-  <!-- Subtle Action Confirmation Toast -->
+  <!-- Subtle Confirmation Toast -->
   @if (showroom.toastMessage(); as toast) {
     <div
+      class="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 rounded-2xl border border-[#C9A259]/50 bg-[#171513] px-4 py-3 text-xs font-medium text-[#FAF8F5] shadow-xl"
       role="status"
       aria-live="polite"
-      class="fixed top-20 right-5 sm:right-8 z-50 px-4 py-2.5 rounded-lg bg-[#171513] text-[#faf8f5] border border-[#b08948]/40 shadow-md flex items-center gap-2.5 text-xs font-medium max-w-sm"
     >
-      <mat-icon class="!text-[16px] !w-[16px] !h-[16px] text-[#e2be79] shrink-0">
+      <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px] text-[#E4C992]">
         check_circle
       </mat-icon>
-      <span class="truncate">{{ toast }}</span>
+      <span>{{ toast }}</span>
     </div>
   }
 </div>

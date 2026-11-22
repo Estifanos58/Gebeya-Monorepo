@@ -2,6 +2,7 @@ import { isPlatformBrowser } from '@angular/common';
 import { computed, inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
 import {
   CartItem,
+  CheckoutShippingDetails,
   HydratedCartItem,
   MockOrder,
   MockUser,
@@ -33,6 +34,7 @@ export class CartStore {
       const product = this.catalog.getProductById(item.productId);
       if (!product) continue;
       const vendor = this.catalog.getVendorById(product.vendorId);
+      if (!vendor) continue;
       const variant =
         product.variants.find((v) => v.id === item.variantId) ?? product.variants[0];
       if (!variant) continue;
@@ -139,10 +141,22 @@ export class CartStore {
     this.persistCart();
   }
 
-  placeMockOrder(): MockOrder | null {
+  placeMockOrder(details?: CheckoutShippingDetails): MockOrder | null {
     const count = this.totalCount();
+    const vendorCount = this.groupedByVendor().length;
+    const subtotal = this.subtotal();
+    const shippingFee = this.shippingFee();
     const total = this.grandTotal();
     if (count === 0) return null;
+
+    const currentUser = this.user();
+    const recipient = details?.fullName.trim() || currentUser.name;
+    const email = details?.email.trim() || currentUser.email;
+    const city = details?.city.trim() || currentUser.city;
+    const address = details?.address.trim() || currentUser.address;
+
+    this.user.set({ name: recipient, email, city, address });
+    this.persistUser();
 
     const suffix = Math.floor(1000 + Math.random() * 9000);
     const order: MockOrder = {
@@ -152,8 +166,14 @@ export class CartStore {
         minute: '2-digit',
       }),
       itemCount: count,
+      vendorCount,
+      subtotal,
+      shippingFee,
       total,
-      recipient: this.user().name,
+      recipient,
+      email,
+      city,
+      address,
     };
 
     this.lastOrder.set(order);
@@ -191,10 +211,12 @@ export class CartStore {
       if (rawUser) {
         const parsedUser = JSON.parse(rawUser) as Partial<MockUser>;
         if (parsedUser.name && parsedUser.email) {
+          const fallback = this.catalog.getDefaultUser();
           this.user.set({
             name: parsedUser.name,
             email: parsedUser.email,
-            city: parsedUser.city ?? 'Addis Ababa',
+            city: parsedUser.city ?? fallback.city,
+            address: parsedUser.address ?? fallback.address,
           });
         }
       }
@@ -207,6 +229,15 @@ export class CartStore {
     if (!isPlatformBrowser(this.platformId)) return;
     try {
       window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(this.rawItems()));
+    } catch {
+      // Ignore storage write errors
+    }
+  }
+
+  private persistUser(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    try {
+      window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(this.user()));
     } catch {
       // Ignore storage write errors
     }

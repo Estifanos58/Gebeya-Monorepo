@@ -1,43 +1,77 @@
 import { Injectable } from '@angular/core';
 import {
   DEFAULT_MOCK_USER,
+  MARKETPLACE_CATEGORIES,
   MOCK_PRODUCTS,
   MOCK_VENDORS,
-  SHOWROOM_ZONES,
 } from '../data/mock-catalog';
 import {
+  CategoryDefinition,
+  CategorySlug,
   MockUser,
   Product,
-  ProductCategory,
-  ShowroomZone,
   Vendor,
-  ZoneId,
 } from '../models/marketplace';
+
+export interface CategorySummary {
+  category: CategoryDefinition;
+  vendorCount: number;
+  productCount: number;
+}
 
 /**
  * Frontend repository layer designed for clean future swap to real HTTP APIs.
- * Currently serves curated local mock data with zero external dependencies.
+ * Dynamically derives all counts, groupings, and relationships from mock records
+ * with zero hardcoded vendor counts or fixed zone mappings.
  */
 @Injectable({ providedIn: 'root' })
 export class CatalogRepository {
-  private readonly zones = SHOWROOM_ZONES;
+  private readonly categories = MARKETPLACE_CATEGORIES;
   private readonly vendors = MOCK_VENDORS;
   private readonly products = MOCK_PRODUCTS;
 
-  getZones(): readonly ShowroomZone[] {
-    return this.zones;
+  getCategories(): readonly CategoryDefinition[] {
+    return this.categories;
   }
 
-  getZoneById(id: ZoneId): ShowroomZone {
-    return this.zones.find((z) => z.id === id) ?? this.zones[0];
+  getCategoryBySlug(slug: string): CategoryDefinition | undefined {
+    return this.categories.find((c) => c.slug === slug);
+  }
+
+  getCategorySummaries(): CategorySummary[] {
+    return this.categories.map((category) => ({
+      category,
+      vendorCount: this.getVendorsByCategory(category.slug).length,
+      productCount: this.getProductsByCategory(category.slug).length,
+    }));
   }
 
   getVendors(): readonly Vendor[] {
     return this.vendors;
   }
 
-  getVendorById(id: string): Vendor {
-    return this.vendors.find((v) => v.id === id) ?? this.vendors[0];
+  getVendorCount(): number {
+    return this.vendors.length;
+  }
+
+  getProductCount(): number {
+    return this.products.length;
+  }
+
+  getVendorById(id: string): Vendor | undefined {
+    return this.vendors.find((v) => v.id === id);
+  }
+
+  getVendorBySlug(slug: string): Vendor | undefined {
+    return this.vendors.find((v) => v.slug === slug);
+  }
+
+  getFeaturedAtriumVendors(): readonly Vendor[] {
+    return this.vendors.filter((v) => v.isFeaturedInAtrium);
+  }
+
+  getVendorsByCategory(categorySlug: CategorySlug): readonly Vendor[] {
+    return this.vendors.filter((v) => v.categories.includes(categorySlug));
   }
 
   getProducts(): readonly Product[] {
@@ -48,15 +82,49 @@ export class CatalogRepository {
     return this.products.find((p) => p.id === id);
   }
 
-  getProductsByZone(zoneId: ZoneId): readonly Product[] {
-    if (zoneId === 'atrium') {
-      return this.products;
-    }
-    return this.products.filter((p) => p.zoneId === zoneId);
+  getProductBySlug(slug: string): Product | undefined {
+    return this.products.find((p) => p.slug === slug);
   }
 
-  getCategories(): readonly ProductCategory[] {
-    return ['Apparel', 'Leather Goods', 'Footwear', 'Fine Jewelry'];
+  getProductsByVendor(vendorId: string): readonly Product[] {
+    return this.products.filter((p) => p.vendorId === vendorId);
+  }
+
+  getFeatured3DProductsForVendor(vendor: Vendor): Product[] {
+    const byId = new Map(this.products.map((p) => [p.id, p]));
+    const featured: Product[] = [];
+    for (const pid of vendor.featuredProductIds) {
+      const found = byId.get(pid);
+      if (found) {
+        featured.push(found);
+      }
+    }
+    if (featured.length > 0) {
+      return featured.slice(0, 4);
+    }
+    return this.getProductsByVendor(vendor.id).slice(0, 4);
+  }
+
+  getProductsByCategory(categorySlug: CategorySlug): readonly Product[] {
+    return this.products.filter((p) => p.categorySlug === categorySlug);
+  }
+
+  getFeaturedAtriumProducts(): readonly Product[] {
+    return this.products.filter((p) => p.isFeaturedInAtrium);
+  }
+
+  getNewArrivals(limit = 8): readonly Product[] {
+    return this.products.filter((p) => p.isNewArrival).slice(0, limit);
+  }
+
+  getRelatedProducts(product: Product, limit = 4): readonly Product[] {
+    return this.products
+      .filter(
+        (p) =>
+          p.id !== product.id &&
+          (p.vendorId === product.vendorId || p.categorySlug === product.categorySlug),
+      )
+      .slice(0, limit);
   }
 
   getDefaultUser(): MockUser {

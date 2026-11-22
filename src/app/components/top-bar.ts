@@ -1,78 +1,155 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
-import { ZoneId } from '../models/marketplace';
+import { RouterLink, RouterLinkActive } from '@angular/router';
 import { CartStore } from '../services/cart-store';
 import { CatalogRepository } from '../services/catalog';
 import { ShowroomStore } from '../services/showroom-store';
 
 @Component({
   selector: 'app-top-bar',
-  imports: [MatIconModule],
+  imports: [MatIconModule, RouterLink, RouterLinkActive],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header
-      class="fixed top-0 left-0 right-0 z-30 h-16 bg-[#faf8f5]/95 border-b border-[#171513]/10 px-4 sm:px-8 flex items-center justify-between gap-8"
+      class="sticky top-0 z-40 h-16 w-full bg-[#FAF8F5] border-b border-[#171513]/10"
+      aria-label="Primary marketplace navigation"
     >
-      <!-- Zone 1: Single-line serif wordmark -->
-      <button
-        type="button"
-        (click)="selectZone('atrium')"
-        class="font-display text-2xl sm:text-[26px] font-semibold tracking-tight text-[#171513] hover:text-[#947034] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        aria-label="Gebeya 3D — Return to Grand Atrium"
-      >
-        Gebeya 3D
-      </button>
+      <div class="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+        <!-- Zone 1: Brand Wordmark -->
+        <a
+          routerLink="/"
+          class="flex items-baseline gap-2.5 text-[#171513] no-underline shrink-0"
+          aria-label="Gebeya 3D Grand Atrium Home"
+        >
+          <span class="font-display text-2xl sm:text-[26px] font-medium tracking-[0.14em] uppercase leading-none">
+            Gebeya
+          </span>
+          <span class="text-[10px] font-semibold tracking-[0.26em] uppercase text-[#B08948]">
+            3D
+          </span>
+        </a>
 
-      <!-- Zone 2: 5 concise single-line showroom zone links -->
-      <nav
-        aria-label="Showroom zones"
-        class="hidden md:flex items-center gap-7 text-sm font-medium text-[#686259]"
-      >
-        @for (zone of zones; track zone.id) {
+        <!-- Zone 2: Clean Single-Line Navigation (Desktop) -->
+        <nav
+          class="hidden md:flex items-center gap-1 lg:gap-2"
+          aria-label="Marketplace sections"
+        >
+          <a
+            routerLink="/"
+            routerLinkActive="text-[#171513] border-[#B08948]"
+            [routerLinkActiveOptions]="{ exact: true }"
+            class="whitespace-nowrap shrink-0 border-b-2 border-transparent px-3 py-1.5 text-[12px] font-medium tracking-[0.12em] uppercase text-[#686259] hover:text-[#171513] transition-colors"
+          >
+            Grand Atrium
+          </a>
+          <a
+            routerLink="/stores"
+            routerLinkActive="text-[#171513] border-[#B08948]"
+            class="whitespace-nowrap shrink-0 border-b-2 border-transparent px-3 py-1.5 text-[12px] font-medium tracking-[0.12em] uppercase text-[#686259] hover:text-[#171513] transition-colors"
+          >
+            Vendors ({{ vendorCount }})
+          </a>
+          <a
+            routerLink="/categories/fashion"
+            routerLinkActive="text-[#171513] border-[#B08948]"
+            class="whitespace-nowrap shrink-0 border-b-2 border-transparent px-3 py-1.5 text-[12px] font-medium tracking-[0.12em] uppercase text-[#686259] hover:text-[#171513] transition-colors"
+          >
+            Fashion
+          </a>
+          <a
+            routerLink="/categories/leather-goods"
+            routerLinkActive="text-[#171513] border-[#B08948]"
+            class="whitespace-nowrap shrink-0 border-b-2 border-transparent px-3 py-1.5 text-[12px] font-medium tracking-[0.12em] uppercase text-[#686259] hover:text-[#171513] transition-colors"
+          >
+            Leather
+          </a>
+          <a
+            routerLink="/categories/fine-jewelry"
+            routerLinkActive="text-[#171513] border-[#B08948]"
+            class="whitespace-nowrap shrink-0 border-b-2 border-transparent px-3 py-1.5 text-[12px] font-medium tracking-[0.12em] uppercase text-[#686259] hover:text-[#171513] transition-colors"
+          >
+            Jewelry
+          </a>
+        </nav>
+
+        <!-- Zone 3: Single Primary Action + Mobile Menu Toggle -->
+        <div class="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            (click)="selectZone(zone.id)"
-            class="relative py-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer hover:text-[#171513]"
-            [class.text-[#171513]]="showroom.activeZoneId() === zone.id"
-            [class.font-semibold]="showroom.activeZoneId() === zone.id"
+            (click)="showroom.toggleCart()"
+            class="inline-flex items-center gap-2 whitespace-nowrap shrink-0 rounded-xl bg-[#171513] px-4 py-2 text-[12px] font-medium tracking-[0.1em] uppercase text-[#FAF8F5] hover:bg-[#2C2824] transition-colors cursor-pointer"
+            aria-label="Open shopping bag"
           >
-            {{ zone.shortLabel }}
-            @if (showroom.activeZoneId() === zone.id) {
-              <span
-                class="absolute left-0 right-0 -bottom-[1px] h-[2px] bg-[#b08948]"
-                aria-hidden="true"
-              ></span>
-            }
+            <mat-icon class="!text-[17px] !w-[17px] !h-[17px] !leading-[17px]">shopping_bag</mat-icon>
+            <span>Bag</span>
+            <span class="tabular-nums text-[#E4C992]">({{ cart.totalCount() }})</span>
           </button>
-        }
-      </nav>
 
-      <!-- Zone 3: Single primary action (Shopping Bag) -->
-      <div class="flex items-center shrink-0">
-        <button
-          type="button"
-          (click)="showroom.toggleCart()"
-          class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#171513] text-[#faf8f5] hover:bg-[#2c2824] transition-colors text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer"
-          aria-label="Open shopping bag"
-        >
-          <mat-icon class="!text-[18px] !w-[18px] !h-[18px]">shopping_bag</mat-icon>
-          <span>Bag</span>
-          <span class="tabular-nums text-[#d8b46d] font-semibold">
-            ({{ cart.totalCount() }})
-          </span>
-        </button>
+          <button
+            type="button"
+            (click)="mobileMenuOpen.set(!mobileMenuOpen())"
+            class="inline-flex md:hidden items-center justify-center rounded-xl border border-[#171513]/15 p-2 text-[#171513] hover:bg-[#171513]/5 transition-colors cursor-pointer"
+            [attr.aria-expanded]="mobileMenuOpen()"
+            aria-label="Toggle navigation menu"
+          >
+            <mat-icon class="!text-[20px] !w-[20px] !h-[20px] !leading-[20px]">
+              {{ mobileMenuOpen() ? 'close' : 'menu' }}
+            </mat-icon>
+          </button>
+        </div>
       </div>
+
+      <!-- Mobile Navigation Panel -->
+      @if (mobileMenuOpen()) {
+        <nav
+          class="md:hidden border-b border-[#171513]/10 bg-[#FAF8F5] px-4 py-3 shadow-md"
+          aria-label="Mobile marketplace navigation"
+        >
+          <div class="flex flex-col gap-1">
+            <a
+              routerLink="/"
+              (click)="mobileMenuOpen.set(false)"
+              class="rounded-lg px-3 py-2.5 text-xs font-medium uppercase tracking-[0.12em] text-[#171513] hover:bg-[#171513]/5"
+            >
+              Grand Atrium
+            </a>
+            <a
+              routerLink="/stores"
+              (click)="mobileMenuOpen.set(false)"
+              class="rounded-lg px-3 py-2.5 text-xs font-medium uppercase tracking-[0.12em] text-[#171513] hover:bg-[#171513]/5"
+            >
+              Vendor Directory ({{ vendorCount }})
+            </a>
+            <div class="my-1 border-t border-[#171513]/10"></div>
+            @for (cat of categories; track cat.slug) {
+              <a
+                [routerLink]="['/categories', cat.slug]"
+                (click)="mobileMenuOpen.set(false)"
+                class="rounded-lg px-3 py-2 text-xs font-medium uppercase tracking-[0.1em] text-[#686259] hover:text-[#171513] hover:bg-[#171513]/5"
+              >
+                {{ cat.name }}
+              </a>
+            }
+            <div class="my-1 border-t border-[#171513]/10"></div>
+            <a
+              routerLink="/cart"
+              (click)="mobileMenuOpen.set(false)"
+              class="rounded-lg px-3 py-2.5 text-xs font-medium uppercase tracking-[0.12em] text-[#171513] hover:bg-[#171513]/5"
+            >
+              Full Shopping Cart ({{ cart.totalCount() }})
+            </a>
+          </div>
+        </nav>
+      }
     </header>
   `,
 })
 export class TopBar {
-  protected readonly showroom = inject(ShowroomStore);
+  protected readonly catalog = inject(CatalogRepository);
   protected readonly cart = inject(CartStore);
-  private readonly catalog = inject(CatalogRepository);
+  protected readonly showroom = inject(ShowroomStore);
 
-  protected readonly zones = this.catalog.getZones();
-
-  protected selectZone(zoneId: ZoneId): void {
-    this.showroom.navigateToZone(zoneId);
-  }
+  protected readonly categories = this.catalog.getCategories();
+  protected readonly vendorCount = this.catalog.getVendorCount();
+  protected readonly mobileMenuOpen = signal(false);
 }

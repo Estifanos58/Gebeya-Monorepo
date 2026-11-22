@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { Product } from '../../models/marketplace';
+import { Product, ShowroomDisplaySlot } from '../../models/marketplace';
 import { ShowroomMaterials } from './materials';
 import { ProceduralTextureSet } from './textures';
 
 export interface ProductDisplayRig {
   product: Product;
+  slot: ShowroomDisplaySlot;
   root: THREE.Group;
   modelAnchor: THREE.Group;
   proceduralGroup: THREE.Group;
@@ -21,17 +22,15 @@ export interface ProductDisplayRig {
 
 export function buildProductDisplayRig(
   product: Product,
+  slot: ShowroomDisplaySlot,
   materials: ShowroomMaterials,
   textures: ProceduralTextureSet,
+  accentHex = '#C9A259',
 ): ProductDisplayRig {
   const root = new THREE.Group();
   root.name = `Display_${product.slug}`;
-  root.position.set(
-    product.displayPosition.x,
-    product.displayPosition.y,
-    product.displayPosition.z,
-  );
-  root.rotation.y = product.displayRotationY;
+  root.position.set(slot.position.x, slot.position.y, slot.position.z);
+  root.rotation.y = slot.rotationY;
 
   const localGeometries: THREE.BufferGeometry[] = [];
   const localMaterials: THREE.Material[] = [];
@@ -46,28 +45,28 @@ export function buildProductDisplayRig(
     return m;
   };
 
-  // Interactive Highlight Ring around Plinth Base (glows softly on hover/select)
   const highlightMaterial = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xc9a259,
+      color: accentHex,
       emissive: 0x000000,
       emissiveIntensity: 0.0,
-      metalness: 0.88,
+      metalness: 0.86,
       roughness: 0.25,
     }),
   );
 
-  let plinthTopY = 0.88;
+  let plinthTopY = 0.86;
   let plinthRadius = 0.56;
-  let hitHeight = 2.0;
-  let hitRadius = 0.65;
+  let hitHeight = 1.85;
+  let hitRadius = 0.68;
 
   const isMannequin =
     product.proceduralType === 'overcoat-mannequin' ||
     product.proceduralType === 'blazer-mannequin';
   const isJewelry =
     product.proceduralType === 'sculpted-cuff' ||
-    product.proceduralType === 'onyx-signet';
+    product.proceduralType === 'onyx-signet' ||
+    product.proceduralType === 'atelier-timepiece';
 
   if (isMannequin) {
     plinthTopY = 0.24;
@@ -83,11 +82,11 @@ export function buildProductDisplayRig(
     baseDisc.castShadow = true;
     baseDisc.receiveShadow = true;
     root.add(baseDisc);
-  } else if (isJewelry) {
+  } else if (isJewelry || slot.plinthStyle === 'vitrine') {
     plinthTopY = 1.04;
     plinthRadius = 0.46;
     hitHeight = 1.82;
-    hitRadius = 0.56;
+    hitRadius = 0.58;
 
     const column = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(0.42, 0.45, 1.02, 32)),
@@ -98,7 +97,6 @@ export function buildProductDisplayRig(
     column.receiveShadow = true;
     root.add(column);
 
-    // Recessed Obsidian Velvet Deck
     const deck = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(0.37, 0.37, 0.04, 32)),
       materials.velvetObsidian,
@@ -106,10 +104,9 @@ export function buildProductDisplayRig(
     deck.position.y = 1.03;
     root.add(deck);
   } else {
-    // Leather & Footwear Architectural Monolith Plinth
     plinthTopY = 0.86;
     plinthRadius = 0.58;
-    hitHeight = 1.65;
+    hitHeight = 1.68;
     hitRadius = 0.68;
 
     const monolith = new THREE.Mesh(
@@ -129,7 +126,7 @@ export function buildProductDisplayRig(
     root.add(brassReveal);
   }
 
-  // Contact Shadow beneath plinth
+  // Contact shadow beneath plinth
   const shadowGeo = trackGeo(
     new THREE.PlaneGeometry(plinthRadius * 3.1, plinthRadius * 3.1),
   );
@@ -138,7 +135,7 @@ export function buildProductDisplayRig(
   shadowPlane.position.y = 0.005;
   root.add(shadowPlane);
 
-  // Brass Interactive Ring at Floor Perimeter of Plinth
+  // Interactive highlight ring at floor perimeter
   const ringGeo = trackGeo(
     new THREE.TorusGeometry(plinthRadius + 0.08, 0.018, 12, 48),
   );
@@ -147,7 +144,6 @@ export function buildProductDisplayRig(
   highlightRing.position.y = 0.025;
   root.add(highlightRing);
 
-  // Model Anchor sits flush on top of the plinth (y = plinthTopY)
   const modelAnchor = new THREE.Group();
   modelAnchor.position.y = plinthTopY;
   root.add(modelAnchor);
@@ -157,7 +153,6 @@ export function buildProductDisplayRig(
 
   const initialHex = product.variants[0]?.threeTintHex ?? '#EAE3D4';
 
-  // Assemble Composite 3–12 Part Procedural Sculpture by product type
   switch (product.proceduralType) {
     case 'overcoat-mannequin':
       buildMannequinGarment(
@@ -247,15 +242,35 @@ export function buildProductDisplayRig(
         tintableMaterials,
       );
       break;
+    case 'ceramic-vessel':
+      buildCeramicVessel(
+        proceduralGroup,
+        initialHex,
+        materials,
+        textures,
+        trackGeo,
+        trackMat,
+        tintableMaterials,
+      );
+      break;
+    case 'atelier-timepiece':
+      buildAtelierTimepieceVitrine(
+        proceduralGroup,
+        initialHex,
+        materials,
+        textures,
+        trackGeo,
+        trackMat,
+        tintableMaterials,
+      );
+      break;
   }
 
-  // Dedicated Layer-1 Invisible Hit Proxy for Fast Raycasting
+  // Dedicated Layer-1 invisible hit proxy for fast raycasting
   const hitProxyGeo = trackGeo(
     new THREE.CylinderGeometry(hitRadius, hitRadius, hitHeight, 12),
   );
-  const hitProxyMat = trackMat(
-    new THREE.MeshBasicMaterial({ visible: false }),
-  );
+  const hitProxyMat = trackMat(new THREE.MeshBasicMaterial({ visible: false }));
   const hitProxy = new THREE.Mesh(hitProxyGeo, hitProxyMat);
   hitProxy.position.y = hitHeight / 2;
   hitProxy.layers.set(1);
@@ -263,15 +278,16 @@ export function buildProductDisplayRig(
   root.add(hitProxy);
 
   const hotspotWorldPos = new THREE.Vector3(
-    product.displayPosition.x,
-    product.displayPosition.y + product.hotspotOffsetY,
-    product.displayPosition.z,
+    slot.position.x,
+    slot.position.y + (isMannequin ? 2.34 : slot.hotspotOffsetY),
+    slot.position.z,
   );
 
   let loadedGlb: THREE.Group | null = null;
 
   return {
     product,
+    slot,
     root,
     modelAnchor,
     proceduralGroup,
@@ -311,7 +327,6 @@ function buildMannequinGarment(
   trackMat: <T extends THREE.Material>(m: T) => T,
   tintable: THREE.MeshStandardMaterial[],
 ): void {
-  // 1. Turned Brushed-Brass Tripod & Pole
   const pole = new THREE.Mesh(
     trackGeo(new THREE.CylinderGeometry(0.022, 0.026, 1.12, 16)),
     materials.brushedBrass,
@@ -327,7 +342,6 @@ function buildMannequinGarment(
   flange.position.y = 0.02;
   parent.add(flange);
 
-  // 2. Sculpted Atelier Torso (LatheGeometry)
   const torsoPts = [
     new THREE.Vector2(0.0, 0.0),
     new THREE.Vector2(0.16, 0.02),
@@ -349,7 +363,6 @@ function buildMannequinGarment(
   torso.receiveShadow = true;
   parent.add(torso);
 
-  // 3. Turned Wood & Brass Neck Finial
   const finial = new THREE.Mesh(
     trackGeo(new THREE.SphereGeometry(0.052, 20, 16)),
     materials.warmOak,
@@ -366,7 +379,6 @@ function buildMannequinGarment(
   collarRing.position.y = 1.74;
   parent.add(collarRing);
 
-  // 4. Primary Draped Garment Shell (Tintable)
   const fabricMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: tintHex,
@@ -407,7 +419,6 @@ function buildMannequinGarment(
   coatMesh.receiveShadow = true;
   parent.add(coatMesh);
 
-  // 5. Structured Shoulder Caps & Sculpted Sleeves
   const sleeveGeo = trackGeo(
     new THREE.CylinderGeometry(0.068, 0.056, style === 'overcoat' ? 0.68 : 0.62, 16),
   );
@@ -419,7 +430,6 @@ function buildMannequinGarment(
     parent.add(sleeve);
   }
 
-  // 6. Sculpted Tailored Lapels
   const lapelGeo = trackGeo(new THREE.BoxGeometry(0.085, 0.34, 0.03));
   for (const side of [-1, 1]) {
     const lapel = new THREE.Mesh(lapelGeo, fabricMat);
@@ -429,7 +439,6 @@ function buildMannequinGarment(
     parent.add(lapel);
   }
 
-  // 7. Accent Details (Gold Tibeb Hem Trim for Overcoat / 6 Brass Buttons for Blazer)
   if (style === 'overcoat') {
     const hemTrim = new THREE.Mesh(
       trackGeo(new THREE.TorusGeometry(0.295, 0.014, 10, 40)),
@@ -482,7 +491,6 @@ function buildStructuredTote(
   );
   tintable.push(leatherMat);
 
-  // 1. Beveled Trapezoid Architectural Tote Body
   const shape = new THREE.Shape();
   shape.moveTo(-0.24, 0);
   shape.lineTo(0.24, 0);
@@ -505,7 +513,6 @@ function buildStructuredTote(
   body.receiveShadow = true;
   parent.add(body);
 
-  // 2. Contrast Top Collar Band
   const collar = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(0.55, 0.045, 0.195)),
     leatherMat,
@@ -514,7 +521,6 @@ function buildStructuredTote(
   collar.castShadow = true;
   parent.add(collar);
 
-  // 3. Dual Tubular Arched Handles (TubeGeometry)
   for (const zOff of [-0.075, 0.075]) {
     const curve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(-0.12, 0.38, zOff),
@@ -531,7 +537,6 @@ function buildStructuredTote(
     parent.add(handle);
   }
 
-  // 4. Brushed-Brass Geometric Turn-Lock Clasp & Strap Anchor Rings
   const claspPlate = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(0.095, 0.058, 0.018)),
     materials.brushedBrass,
@@ -546,7 +551,6 @@ function buildStructuredTote(
   turnKnob.position.set(0, 0.31, 0.118);
   parent.add(turnKnob);
 
-  // 5. Four Brass Protective Base Feet
   const footGeo = trackGeo(new THREE.CylinderGeometry(0.012, 0.014, 0.02, 12));
   for (const fx of [-0.19, 0.19]) {
     for (const fz of [-0.06, 0.06]) {
@@ -578,7 +582,6 @@ function buildTravelWeekender(
   );
   tintable.push(leatherMat);
 
-  // 1. Contoured Barrel Duffle Body (Capsule rotated horizontally + flattened bottom)
   const mainBody = new THREE.Mesh(
     trackGeo(new THREE.CapsuleGeometry(0.175, 0.38, 12, 24)),
     leatherMat,
@@ -590,7 +593,6 @@ function buildTravelWeekender(
   mainBody.receiveShadow = true;
   parent.add(mainBody);
 
-  // 2. Reinforced Base Sole Pad
   const basePad = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(0.64, 0.036, 0.27)),
     materials.darkBasalt,
@@ -599,7 +601,6 @@ function buildTravelWeekender(
   basePad.castShadow = true;
   parent.add(basePad);
 
-  // 3. Twin Wraparound Harness Straps with Brass Buckles
   const strapGeo = trackGeo(new THREE.TorusGeometry(0.18, 0.014, 8, 32));
   const buckleGeo = trackGeo(new THREE.BoxGeometry(0.038, 0.044, 0.022));
   for (const sx of [-0.15, 0.15]) {
@@ -614,7 +615,6 @@ function buildTravelWeekender(
     parent.add(buckle);
   }
 
-  // 4. Rolled Leather Top Handles
   for (const zOff of [-0.07, 0.07]) {
     const curve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(-0.14, 0.34, zOff),
@@ -631,7 +631,6 @@ function buildTravelWeekender(
     parent.add(handle);
   }
 
-  // 5. Brushed Brass Zipper Rail & End D-Rings
   const zipRail = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(0.56, 0.014, 0.022)),
     materials.brushedBrass,
@@ -655,7 +654,6 @@ function buildSingleChelseaBoot(
 ): THREE.Group {
   const boot = new THREE.Group();
 
-  // 1. Stacked Leather Heel
   const heel = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(0.088, 0.042, 0.092)),
     materials.warmOak,
@@ -664,7 +662,6 @@ function buildSingleChelseaBoot(
   heel.castShadow = true;
   boot.add(heel);
 
-  // 2. Goodyear Welted Outsole
   const sole = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(0.098, 0.018, 0.29)),
     materials.darkBasalt,
@@ -673,7 +670,6 @@ function buildSingleChelseaBoot(
   sole.castShadow = true;
   boot.add(sole);
 
-  // 3. Sculpted Foot Vamp & Almond Toe Box
   const vamp = new THREE.Mesh(
     trackGeo(new THREE.CapsuleGeometry(0.048, 0.14, 10, 16)),
     leatherMat,
@@ -684,7 +680,6 @@ function buildSingleChelseaBoot(
   vamp.castShadow = true;
   boot.add(vamp);
 
-  // 4. Ankle Shaft Collar
   const shaft = new THREE.Mesh(
     trackGeo(new THREE.CylinderGeometry(0.056, 0.052, 0.21, 20)),
     leatherMat,
@@ -694,7 +689,6 @@ function buildSingleChelseaBoot(
   shaft.castShadow = true;
   boot.add(shaft);
 
-  // 5. Woven Elastic Side Gore Panels
   const goreGeo = trackGeo(new THREE.BoxGeometry(0.012, 0.13, 0.055));
   for (const side of [-1, 1]) {
     const gore = new THREE.Mesh(goreGeo, materials.darkBasalt);
@@ -702,7 +696,6 @@ function buildSingleChelseaBoot(
     boot.add(gore);
   }
 
-  // 6. Rear Pull Tab
   const pullTab = new THREE.Mesh(
     trackGeo(new THREE.TorusGeometry(0.016, 0.004, 6, 12, Math.PI)),
     leatherMat,
@@ -735,7 +728,6 @@ function buildChelseaBoots(
   );
   tintable.push(leatherMat);
 
-  // Small stepped limestone block for elevated right boot
   const stepBlock = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(0.24, 0.09, 0.36)),
     materials.wallTravertine,
@@ -764,7 +756,6 @@ function buildSingleSneaker(
 ): THREE.Group {
   const shoe = new THREE.Group();
 
-  // 1. Gum-Ochre Cupsole
   const sole = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(0.104, 0.032, 0.285)),
     soleMat,
@@ -773,7 +764,6 @@ function buildSingleSneaker(
   sole.castShadow = true;
   shoe.add(sole);
 
-  // 2. Smooth Calfskin Upper Body
   const upper = new THREE.Mesh(
     trackGeo(new THREE.CapsuleGeometry(0.048, 0.145, 10, 16)),
     upperMat,
@@ -784,7 +774,6 @@ function buildSingleSneaker(
   upper.castShadow = true;
   shoe.add(upper);
 
-  // 3. Padded Ankle Collar & Tongue
   const collar = new THREE.Mesh(
     trackGeo(new THREE.CylinderGeometry(0.05, 0.052, 0.075, 18)),
     upperMat,
@@ -801,7 +790,6 @@ function buildSingleSneaker(
   tongue.rotation.x = 0.42;
   shoe.add(tongue);
 
-  // 4. Contrasting Heel Tab
   const heelTab = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(0.056, 0.042, 0.018)),
     materials.warmOak,
@@ -809,7 +797,6 @@ function buildSingleSneaker(
   heelTab.position.set(0, 0.104, -0.12);
   shoe.add(heelTab);
 
-  // 5. Flat Waxed Laces (4 crossbars)
   const laceGeo = trackGeo(new THREE.BoxGeometry(0.062, 0.008, 0.012));
   for (let i = 0; i < 4; i++) {
     const lace = new THREE.Mesh(laceGeo, materials.linenMannequin);
@@ -849,7 +836,6 @@ function buildCourtSneakers(
     }),
   );
 
-  // Elevated Display Wedge
   const wedge = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(0.24, 0.08, 0.34)),
     materials.wallTravertine,
@@ -888,7 +874,6 @@ function buildSculptedCuffVitrine(
   );
   tintable.push(goldMat);
 
-  // 1. Honed Travertine Jewelry Riser Cylinder
   const riser = new THREE.Mesh(
     trackGeo(new THREE.CylinderGeometry(0.13, 0.145, 0.16, 28)),
     materials.plinthTravertine,
@@ -897,7 +882,6 @@ function buildSculptedCuffVitrine(
   riser.castShadow = true;
   parent.add(riser);
 
-  // 2. Velvet Cushion Bar
   const cushion = new THREE.Mesh(
     trackGeo(new THREE.CylinderGeometry(0.062, 0.062, 0.19, 24)),
     materials.velvetObsidian,
@@ -906,7 +890,6 @@ function buildSculptedCuffVitrine(
   cushion.position.y = 0.21;
   parent.add(cushion);
 
-  // 3. Sculpted Open Architectural Gold Cuff (Torus arc + beveled end caps)
   const cuffGroup = new THREE.Group();
   cuffGroup.position.set(0, 0.23, 0);
   cuffGroup.rotation.set(0.32, 0.4, 0.12);
@@ -931,7 +914,6 @@ function buildSculptedCuffVitrine(
 
   parent.add(cuffGroup);
 
-  // 4. Museum Glass Bell Vitrine with Brass Base Collar
   const vitrineCollar = new THREE.Mesh(
     trackGeo(new THREE.TorusGeometry(0.32, 0.014, 10, 48)),
     materials.brushedBrass,
@@ -988,7 +970,6 @@ function buildSignetRingVitrine(
     }),
   );
 
-  // 1. Stepped Travertine Ring Block & Velvet Cone
   const block = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(0.24, 0.14, 0.24)),
     materials.plinthTravertine,
@@ -1004,7 +985,6 @@ function buildSignetRingVitrine(
   cone.position.y = 0.19;
   parent.add(cone);
 
-  // 2. Sculptural Signet Ring (Scaled slightly for gallery visibility)
   const ringGroup = new THREE.Group();
   ringGroup.position.set(0, 0.27, 0);
   ringGroup.rotation.set(-0.35, 0.45, 0);
@@ -1033,7 +1013,227 @@ function buildSignetRingVitrine(
 
   parent.add(ringGroup);
 
-  // 3. Brass-Framed Glass Museum Vitrine Cube
+  const vitrineRing = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.32, 0.014, 10, 48)),
+    materials.brushedBrass,
+  );
+  vitrineRing.rotation.x = Math.PI / 2;
+  vitrineRing.position.y = 0.015;
+  parent.add(vitrineRing);
+
+  const glassCase = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.31, 0.31, 0.56, 36, 1, true)),
+    materials.vitrineGlass,
+  );
+  glassCase.position.y = 0.295;
+  glassCase.renderOrder = 5;
+  parent.add(glassCase);
+
+  const glassCap = new THREE.Mesh(
+    trackGeo(new THREE.CircleGeometry(0.31, 36)),
+    materials.vitrineGlass,
+  );
+  glassCap.rotation.x = -Math.PI / 2;
+  glassCap.position.y = 0.575;
+  glassCap.renderOrder = 5;
+  parent.add(glassCap);
+}
+
+function buildCeramicVessel(
+  parent: THREE.Group,
+  tintHex: string,
+  materials: ShowroomMaterials,
+  textures: ProceduralTextureSet,
+  trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
+  trackMat: <T extends THREE.Material>(m: T) => T,
+  tintable: THREE.MeshStandardMaterial[],
+): void {
+  const clayMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: tintHex,
+      bumpMap: textures.travertineBump,
+      bumpScale: 0.018,
+      roughness: 0.82,
+      metalness: 0.02,
+      envMapIntensity: 0.4,
+    }),
+  );
+  tintable.push(clayMat);
+
+  // 1. Stoneware Exhibition Tray
+  const tray = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.32, 0.3, 0.032, 32)),
+    materials.wallTravertine,
+  );
+  tray.position.y = 0.016;
+  tray.receiveShadow = true;
+  parent.add(tray);
+
+  // 2. Sculpted Lathed Amphora Body
+  const profile = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.11, 0.0),
+    new THREE.Vector2(0.18, 0.12),
+    new THREE.Vector2(0.21, 0.28),
+    new THREE.Vector2(0.16, 0.42),
+    new THREE.Vector2(0.085, 0.52),
+    new THREE.Vector2(0.105, 0.58),
+    new THREE.Vector2(0.082, 0.58),
+  ];
+  const amphora = new THREE.Mesh(
+    trackGeo(new THREE.LatheGeometry(profile, 36)),
+    clayMat,
+  );
+  amphora.position.set(-0.04, 0.032, 0);
+  amphora.castShadow = true;
+  amphora.receiveShadow = true;
+  parent.add(amphora);
+
+  // 3. Pale Limestone Dipped Neck Collar
+  const neckSlip = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.095, 0.13, 0.12, 28)),
+    materials.ceramicUrn,
+  );
+  neckSlip.position.set(-0.04, 0.5, 0);
+  parent.add(neckSlip);
+
+  // 4. Dual Sculpted Curved Handles
+  for (const side of [-1, 1]) {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.04 + side * 0.1, 0.5, 0),
+      new THREE.Vector3(-0.04 + side * 0.22, 0.44, 0),
+      new THREE.Vector3(-0.04 + side * 0.2, 0.3, 0),
+    ]);
+    const handle = new THREE.Mesh(
+      trackGeo(new THREE.TubeGeometry(curve, 16, 0.015, 8, false)),
+      clayMat,
+    );
+    handle.castShadow = true;
+    parent.add(handle);
+  }
+
+  // 5. Companion Accent Ceramic Orb
+  const orb = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(0.075, 22, 18)),
+    materials.ceramicUrn,
+  );
+  orb.position.set(0.19, 0.105, 0.09);
+  orb.castShadow = true;
+  parent.add(orb);
+}
+
+function buildAtelierTimepieceVitrine(
+  parent: THREE.Group,
+  tintHex: string,
+  materials: ShowroomMaterials,
+  textures: ProceduralTextureSet,
+  trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
+  trackMat: <T extends THREE.Material>(m: T) => T,
+  tintable: THREE.MeshStandardMaterial[],
+): void {
+  const caseMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: tintHex,
+      metalness: 0.92,
+      roughness: 0.22,
+      clearcoat: 0.3,
+      envMapIntensity: 1.4,
+    }),
+  );
+  tintable.push(caseMat);
+
+  const dialMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xf4eee2,
+      roughness: 0.45,
+      metalness: 0.05,
+    }),
+  );
+
+  const strapMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x6b3e22,
+      bumpMap: textures.leatherBump,
+      bumpScale: 0.012,
+      roughness: 0.48,
+      metalness: 0.02,
+    }),
+  );
+
+  // 1. Stepped Velvet Watch Stand
+  const standBase = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.22, 0.1, 0.22)),
+    materials.plinthTravertine,
+  );
+  standBase.position.y = 0.05;
+  parent.add(standBase);
+
+  const cushion = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.075, 0.075, 0.09, 24)),
+    materials.velvetObsidian,
+  );
+  cushion.rotation.z = Math.PI / 2;
+  cushion.position.set(0, 0.2, 0);
+  parent.add(cushion);
+
+  // 2. Saddle Leather Strap Ring
+  const strap = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.082, 0.016, 10, 32)),
+    strapMat,
+  );
+  strap.rotation.y = Math.PI / 2;
+  strap.scale.set(1, 1.04, 1.9);
+  strap.position.set(0, 0.2, 0);
+  parent.add(strap);
+
+  // 3. Watch Case, Bezel, Ivory Dial & Crown
+  const watchGroup = new THREE.Group();
+  watchGroup.position.set(0, 0.235, 0.075);
+  watchGroup.rotation.x = -0.35;
+
+  const caseBody = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.068, 0.068, 0.024, 32)),
+    caseMat,
+  );
+  caseBody.rotation.x = Math.PI / 2;
+  caseBody.castShadow = true;
+  watchGroup.add(caseBody);
+
+  const dial = new THREE.Mesh(
+    trackGeo(new THREE.CircleGeometry(0.058, 32)),
+    dialMat,
+  );
+  dial.position.z = 0.013;
+  watchGroup.add(dial);
+
+  const crown = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.01, 0.01, 0.018, 12)),
+    caseMat,
+  );
+  crown.rotation.z = Math.PI / 2;
+  crown.position.set(0.074, 0, 0);
+  watchGroup.add(crown);
+
+  // Minute & Hour Hands
+  const handA = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.005, 0.036, 0.002)),
+    materials.darkBasalt,
+  );
+  handA.position.set(0.008, 0.012, 0.016);
+  handA.rotation.z = -0.5;
+  watchGroup.add(handA);
+
+  const handB = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.004, 0.044, 0.002)),
+    caseMat,
+  );
+  handB.position.set(-0.014, 0.01, 0.017);
+  handB.rotation.z = 0.85;
+  watchGroup.add(handB);
+
+  parent.add(watchGroup);
+
+  // 4. Museum Glass Bell Vitrine
   const vitrineRing = new THREE.Mesh(
     trackGeo(new THREE.TorusGeometry(0.32, 0.014, 10, 48)),
     materials.brushedBrass,

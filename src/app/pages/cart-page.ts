@@ -1,0 +1,240 @@
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { MatIconModule } from '@angular/material/icon';
+import { RouterLink } from '@angular/router';
+import { CartStore } from '../services/cart-store';
+
+@Component({
+  selector: 'app-cart-page',
+  imports: [MatIconModule, RouterLink],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <main class="min-h-screen bg-[#F4F1EC] text-[#171513]">
+      <section class="mx-auto max-w-[1280px] px-4 py-10 sm:px-6 lg:px-8">
+        <div class="flex flex-wrap items-end justify-between gap-4 border-b border-[#171513]/10 pb-5">
+          <div>
+            <p class="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#B08948]">
+              Multi-Vendor Bag
+            </p>
+            <h1 class="mt-1 font-display text-4xl sm:text-5xl font-medium text-[#171513]">
+              Shopping Cart
+            </h1>
+          </div>
+          <a
+            routerLink="/stores"
+            class="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-[0.14em] text-[#686259] hover:text-[#171513]"
+          >
+            <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">arrow_back</mat-icon>
+            <span>Continue Exploring Vendors</span>
+          </a>
+        </div>
+
+        @if (cart.groupedByVendor().length === 0) {
+          <div class="mt-10 rounded-3xl border border-[#171513]/10 bg-[#FAF8F5] p-12 text-center">
+            <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#F4F1EC] text-[#B08948]">
+              <mat-icon class="!text-[32px] !w-[32px] !h-[32px] !leading-[32px]">shopping_bag</mat-icon>
+            </div>
+            <h2 class="mt-4 font-display text-3xl text-[#171513]">Your shopping cart is empty</h2>
+            <p class="mx-auto mt-2 max-w-md text-sm text-[#686259]">
+              Add works from any independent house across the Grand Atrium or individual 3D vendor showrooms. Your selections persist automatically across houses.
+            </p>
+            <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <a
+                routerLink="/"
+                class="inline-flex items-center gap-2 rounded-xl bg-[#171513] px-6 py-3 text-xs font-medium uppercase tracking-[0.14em] text-[#FAF8F5]"
+              >
+                <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px] text-[#E4C992]">account_balance</mat-icon>
+                <span>Grand Atrium</span>
+              </a>
+              <a
+                routerLink="/stores"
+                class="inline-flex items-center gap-2 rounded-xl border border-[#171513]/15 bg-[#FAF8F5] px-6 py-3 text-xs font-medium uppercase tracking-[0.14em] text-[#171513]"
+              >
+                <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">storefront</mat-icon>
+                <span>Vendor Directory</span>
+              </a>
+            </div>
+          </div>
+        } @else {
+          <div class="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
+            <!-- Left: Vendor-Grouped Cart Items -->
+            <div class="space-y-6 lg:col-span-8">
+              @for (group of cart.groupedByVendor(); track group.vendor.id) {
+                <section class="overflow-hidden rounded-2xl border border-[#171513]/10 bg-[#FAF8F5]">
+                  <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#171513]/10 bg-[#F4F1EC]/70 px-5 py-3.5">
+                    <div class="flex items-center gap-3">
+                      <img
+                        [src]="group.vendor.logoUrl"
+                        [alt]="group.vendor.name"
+                        referrerpolicy="no-referrer"
+                        class="h-8 w-8 rounded-lg border border-[#171513]/10"
+                      />
+                      <div>
+                        <a
+                          [routerLink]="['/stores', group.vendor.slug]"
+                          class="text-xs font-semibold uppercase tracking-[0.14em] text-[#171513] hover:text-[#947034]"
+                        >
+                          {{ group.vendor.name }}
+                        </a>
+                        <p class="text-[11px] text-[#686259]">{{ group.vendor.origin }}</p>
+                      </div>
+                    </div>
+
+                    <div class="flex items-center gap-3">
+                      @if (group.vendor.showroomEnabled) {
+                        <a
+                          [routerLink]="['/stores', group.vendor.slug, 'showroom']"
+                          class="inline-flex items-center gap-1 text-[11px] font-medium text-[#947034] hover:underline"
+                        >
+                          <mat-icon class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px]">view_in_ar</mat-icon>
+                          <span>3D Showroom</span>
+                        </a>
+                      }
+                      <span class="tabular-nums text-xs font-semibold text-[#171513]">
+                        House Subtotal: \${{ group.vendorSubtotal.toLocaleString() }}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div class="divide-y divide-[#171513]/8 px-5">
+                    @for (entry of group.items; track entry.key) {
+                      <div class="flex flex-col gap-4 py-5 sm:flex-row sm:items-center">
+                        <a
+                          [routerLink]="['/products', entry.product.slug]"
+                          class="h-24 w-28 shrink-0 overflow-hidden rounded-xl border border-[#171513]/10 bg-[#EAE4DA]"
+                        >
+                          <img
+                            [src]="entry.product.imageUrl"
+                            [alt]="entry.product.name"
+                            referrerpolicy="no-referrer"
+                            class="h-full w-full object-cover"
+                          />
+                        </a>
+
+                        <div class="min-w-0 flex-1">
+                          <a
+                            [routerLink]="['/products', entry.product.slug]"
+                            class="font-display text-xl font-medium text-[#171513] hover:text-[#947034]"
+                          >
+                            {{ entry.product.name }}
+                          </a>
+                          <p class="mt-0.5 text-xs text-[#686259]">
+                            Finish: {{ entry.variant.name }} · Size: {{ entry.size }}
+                          </p>
+                          <p class="mt-1 tabular-nums text-xs text-[#686259]">
+                            \${{ entry.unitPrice.toLocaleString() }} each
+                          </p>
+                        </div>
+
+                        <div class="flex items-center justify-between gap-4 sm:justify-end">
+                          <div class="inline-flex items-center rounded-xl border border-[#171513]/15 bg-[#F4F1EC]">
+                            <button
+                              type="button"
+                              (click)="cart.updateQuantity(entry.key, -1)"
+                              class="flex h-9 w-9 items-center justify-center text-[#171513] hover:bg-[#171513]/5 rounded-l-xl cursor-pointer"
+                              aria-label="Decrease quantity"
+                            >
+                              <mat-icon class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px]">remove</mat-icon>
+                            </button>
+                            <span class="w-8 text-center tabular-nums text-xs font-semibold text-[#171513]">
+                              {{ entry.quantity }}
+                            </span>
+                            <button
+                              type="button"
+                              (click)="cart.updateQuantity(entry.key, 1)"
+                              class="flex h-9 w-9 items-center justify-center text-[#171513] hover:bg-[#171513]/5 rounded-r-xl cursor-pointer"
+                              aria-label="Increase quantity"
+                            >
+                              <mat-icon class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px]">add</mat-icon>
+                            </button>
+                          </div>
+
+                          <div class="w-20 text-right tabular-nums text-sm font-semibold text-[#171513]">
+                            \${{ entry.lineTotal.toLocaleString() }}
+                          </div>
+
+                          <button
+                            type="button"
+                            (click)="cart.removeItem(entry.key)"
+                            class="text-[#686259] hover:text-[#171513] cursor-pointer"
+                            aria-label="Remove item"
+                          >
+                            <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px]">delete_outline</mat-icon>
+                          </button>
+                        </div>
+                      </div>
+                    }
+                  </div>
+                </section>
+              }
+            </div>
+
+            <!-- Right: Order Summary -->
+            <aside class="rounded-3xl border border-[#171513]/10 bg-[#FAF8F5] p-6 sm:p-7 lg:col-span-4 shadow-sm">
+              <h2 class="font-display text-2xl font-medium text-[#171513]">
+                Order Summary
+              </h2>
+              <p class="mt-1 text-xs text-[#686259] tabular-nums">
+                {{ cart.totalCount() }} pieces from {{ cart.groupedByVendor().length }} independent houses
+              </p>
+
+              <!-- Complimentary Shipping Progress -->
+              <div class="mt-4 rounded-xl bg-[#F4F1EC] p-3.5 text-xs">
+                @if (remainingForFreeShipping() === 0) {
+                  <p class="font-medium text-[#171513]">
+                    Your order qualifies for complimentary insured courier shipping.
+                  </p>
+                } @else {
+                  <p class="text-[#524C44] tabular-nums">
+                    Add <span class="font-semibold text-[#171513]">\${{ remainingForFreeShipping().toLocaleString() }}</span> more for complimentary courier shipping.
+                  </p>
+                }
+              </div>
+
+              <div class="mt-5 space-y-2.5 border-t border-[#171513]/10 pt-4 text-sm">
+                <div class="flex justify-between text-[#686259]">
+                  <span>Subtotal</span>
+                  <span class="tabular-nums font-medium text-[#171513]">
+                    \${{ cart.subtotal().toLocaleString() }}
+                  </span>
+                </div>
+                <div class="flex justify-between text-[#686259]">
+                  <span>Courier Shipping</span>
+                  <span class="tabular-nums font-medium text-[#171513]">
+                    {{ cart.shippingFee() === 0 ? 'Complimentary' : '$' + cart.shippingFee() }}
+                  </span>
+                </div>
+                <div class="flex justify-between border-t border-[#171513]/10 pt-3 text-base font-semibold text-[#171513]">
+                  <span>Estimated Total</span>
+                  <span class="tabular-nums">\${{ cart.grandTotal().toLocaleString() }}</span>
+                </div>
+              </div>
+
+              <a
+                routerLink="/checkout"
+                class="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#171513] px-5 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#FAF8F5] hover:bg-[#2F2B27] transition-colors"
+              >
+                <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px] text-[#E4C992]">lock</mat-icon>
+                <span>Proceed to Checkout</span>
+              </a>
+
+              <button
+                type="button"
+                (click)="cart.clearCart()"
+                class="mt-3 w-full rounded-xl border border-[#171513]/12 py-2.5 text-xs font-medium text-[#686259] hover:border-[#171513]/30 hover:text-[#171513] transition-colors cursor-pointer"
+              >
+                Clear Shopping Bag
+              </button>
+            </aside>
+          </div>
+        }
+      </section>
+    </main>
+  `,
+})
+export class CartPage {
+  protected readonly cart = inject(CartStore);
+
+  protected readonly remainingForFreeShipping = computed(() =>
+    Math.max(0, this.cart.complimentaryShippingThreshold - this.cart.subtotal()),
+  );
+}
