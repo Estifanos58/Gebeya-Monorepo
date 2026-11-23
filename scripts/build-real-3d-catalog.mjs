@@ -232,17 +232,16 @@ const REAL_DISPLAY_SPECS = [
     filename: 'shemma-overcoat.glb',
     lodFilename: 'shemma-overcoat.lod.glb',
     category: 'fashion',
-    title: 'Sculpted Tailored Overcoat (3dinktober2019-coat)',
+    title: 'Double-Breasted Tailored Cream Overcoat',
     sourceType: 'glb',
-    url: `${OBJ_BASE}/objects/3dinktober2019-coat-e73809c9/3dinktober2019-coat-e73809c9.glb`,
-    sourceUrl: 'https://sketchfab.com/3d-models/e73809c9197546f7b5d0fb2830829e31',
-    creator: 'Manun (Sketchfab / Objaverse Clean)',
+    url: `${OBJ_BASE}/objects/tan-woman-s-coat-e31287fe/tan-woman-s-coat-e31287fe.glb`,
+    sourceUrl: 'https://sketchfab.com/3d-models/e31287fefdfb444aaae36ce68fa5ce16',
+    creator: 'nicoletabb (Sketchfab / Objaverse Clean)',
     license: 'CC-BY-4.0',
     licenseUrl: CC_BY_4_URL,
-    targetHeightM: 1.24,
+    targetHeightM: 1.18,
     rotY: 0,
-    applyWoolPbrIfMissingUv: true,
-    lodRatio: 0.35,
+    lodRatio: 0.5,
   },
   {
     key: 'obsidian-blazer',
@@ -1768,14 +1767,14 @@ function getWearableConfigs(specByKey) {
       lodFilename: 'wearable-shemma-overcoat.lod.glb',
       sourceSpec: specByKey.get('shemma-overcoat'),
       mode: 'apparel',
-      targetBottomY: 0.44,
+      targetBottomY: 0.56,
       targetTopY: 1.48,
-      targetWidthX: 0.56,
+      targetWidthX: 1.18,
       targetDepthZ: 0.34,
       centerZ: -0.005,
-      sleeveLift: { shoulderX: 0.18, shoulderY: 1.38, liftAngleRad: 1.05 },
+      sleeveLift: { shoulderX: 0.175, shoulderY: 1.39, liftAngleRad: 0.58 },
       weightFn: (x, y, z) => computeTorsoArmWeights(x, y, z, true),
-      lodRatio: 0.4,
+      lodRatio: 0.5,
     },
     {
       id: 'garment-obsidian-blazer',
@@ -1881,11 +1880,14 @@ function getWearableConfigs(specByKey) {
 }
 
 async function main() {
-  const args = new Set(process.argv.slice(2));
+  const rawArgs = process.argv.slice(2);
+  const args = new Set(rawArgs);
   const avatarsOnly = args.has('--avatars-only');
   const catalogOnly = args.has('--catalog-only');
   const syncManifests = args.has('--sync-manifests');
   const redownloadAvatars = args.has('--redownload-avatars');
+  const onlyArg = rawArgs.find((a) => a.startsWith('--only='));
+  const onlyKey = onlyArg ? onlyArg.slice('--only='.length) : null;
 
   await MeshoptDecoder.ready;
   await MeshoptEncoder.ready;
@@ -1904,7 +1906,26 @@ async function main() {
   let displayAssets;
   let garmentAssets;
 
-  if (avatarsOnly) {
+  if (onlyKey) {
+    const spec = specByKey.get(onlyKey);
+    if (!spec) throw new Error(`Unknown asset key for --only: ${onlyKey}`);
+    console.log(`=== Rebuilding targeted asset: ${onlyKey} ===`);
+    await fs.rm(path.join(CACHE_DIR, `${onlyKey}.glb`), { force: true });
+    const rebuiltDisplay = await buildDisplayAsset(io, spec);
+    const prevDisplay = JSON.parse(await fs.readFile(DISPLAY_REGISTER_PATH, 'utf8'));
+    displayAssets = prevDisplay.assets.map((a) =>
+      a.filename === spec.filename ? rebuiltDisplay : a,
+    );
+
+    const prevTryOn = JSON.parse(await fs.readFile(TRYON_REGISTER_PATH, 'utf8'));
+    avatarAssets = prevTryOn.avatars;
+    garmentAssets = [...prevTryOn.garments];
+    const matchingWearable = wearableConfigs.find((c) => c.sourceSpec?.key === onlyKey);
+    if (matchingWearable) {
+      const rebuiltWearable = await buildWearableAsset(io, matchingWearable);
+      garmentAssets = garmentAssets.map((g) => (g.id === matchingWearable.id ? rebuiltWearable : g));
+    }
+  } else if (avatarsOnly) {
     console.log('=== Building Genuine Skin-Aware LODs for 6 VALID Avatars ===');
     avatarAssets = [];
     for (const spec of VALID_AVATAR_SPECS) {

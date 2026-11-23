@@ -267,6 +267,12 @@ async function main() {
     }
     const fullPath = path.join(ROOT, 'public', entry.url);
     const lodPath = path.join(ROOT, 'public', entry.lodUrl);
+    const photoSlug = entry.filename.replace(/\.glb$/i, '');
+    const photoPath = path.join(ROOT, 'public/assets/products', `${photoSlug}.jpg`);
+    if (!existsSync(photoPath) || statSync(photoPath).size < 2048) {
+      console.error(`MISSING OR EMPTY 1-TO-1 STUDIO PRODUCT PHOTO: ${photoPath}`);
+      failures++;
+    }
 
     const fullCheck = checkGlbHeader(fullPath);
     const lodCheck = checkGlbHeader(lodPath);

@@ -1252,4 +1252,17 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
 
     fixture.destroy();
   });
+
+  it('should map every catalog product 2D studio image 1-to-1 with its 3D GLB model slug', () => {
+    const catalog = TestBed.inject(CatalogRepository);
+    const allProducts = catalog.getProducts();
+    expect(allProducts.length).toBeGreaterThan(0);
+
+    for (const product of allProducts) {
+      expect(product.modelUrl).toMatch(/^\/assets\/models\/[a-z0-9-]+\.glb$/);
+      const slug = product.modelUrl!.slice('/assets/models/'.length, -'.glb'.length);
+      expect(product.imageUrl).toBe(`/assets/products/${slug}.jpg`);
+      expect(product.modelRepresentation).toBe('illustrative');
+    }
+  });
 });

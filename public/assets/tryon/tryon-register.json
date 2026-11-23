@@ -1,5 +1,6 @@
 {
-  "schemaVersion": "3.0.0",
+  "schemaVersion": "4.0.0",
+  "pipeline": "scripts/build-real-3d-catalog.mjs",
   "canonicalSkeletonId": "valid-humanoid-v2",
   "canonicalRigVersion": "2.0.0",
   "coreBones": [
@@ -26,7 +27,8 @@
     "RightFoot",
     "RightToeBase"
   ],
-  "generatedAt": "2026-11-23T09:15:06.857Z",
+  "generatedAt": "2026-11-23T13:25:50.100Z",
+  "description": "6 MIT-licensed VALID digital human avatars (with genuine skin-aware simplified LODs) + 8 real-world open-licensed 3D garments, footwear, and eyewear re-rigged to valid-humanoid-v2 with WebP textures, Meshopt compression, companion LODs, and SHA-256 integrity hashes.",
   "avatars": [
     {
       "id": "avatar-selam",
@@ -38,18 +40,34 @@
       "skinTone": "Warm Espresso",
       "file": "avatar-selam.glb",
       "lodFile": "avatar-selam.lod.glb",
+      "url": "/assets/tryon/avatars/avatar-selam.glb",
+      "lodUrl": "/assets/tryon/avatars/avatar-selam.lod.glb",
+      "hasLod": true,
       "thumbnail": "avatar-selam.jpg",
+      "thumbnailUrl": "/assets/tryon/thumbnails/avatar-selam.jpg",
+      "fullBytes": 1816464,
+      "lodBytes": 880380,
       "fullKB": 1773.9,
-      "lodKB": 1773.9,
+      "lodKB": 859.7,
       "triangles": 58724,
+      "lodTriangles": 25410,
+      "sha256": "853584957eafad7b65406c8a3b407c212ae26bbbc2d547bb168203e0736797aa",
+      "lodSha256": "a9851b54a509acbae7815ff6e6fa6b266c96159f1c59efb6e145aa691fb99af9",
       "boneCount": 84,
       "skeletonId": "valid-humanoid-v2",
       "rigVersion": "2.0.0",
       "source": "VALID — Validated Avatar Library for Inclusion and Diversity (c-frame/valid-avatars-glb)",
-      "sourceUrl": "https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/avatars/Black/Black_F_1_Casual.glb",
+      "sourceUrl": "https://github.com/c-frame/valid-avatars-glb/blob/main/avatars/Black/Black_F_1_Casual.glb",
+      "downloadUrl": "https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/avatars/Black/Black_F_1_Casual.glb",
       "creator": "Tiffany Do / Google Research & UCF VALID Dataset",
       "license": "MIT",
       "licenseUrl": "https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/LICENSE",
+      "modelRepresentation": "digital-human",
+      "modifications": [
+        "Preserved original high-resolution VALID digital human GLB unmodified for full-detail studio mode",
+        "Generated companion LOD via skin-aware Meshopt simplification (ratio 0.42, border-locked) and 1024px WebP textures preserving all skeleton bones and skin weights"
+      ],
+      "version": "4.0.0",
       "verified": true
     },
     {
@@ -62,18 +80,34 @@
       "skinTone": "Rich Umber",
       "file": "avatar-dawit.glb",
       "lodFile": "avatar-dawit.lod.glb",
+      "url": "/assets/tryon/avatars/avatar-dawit.glb",
+      "lodUrl": "/assets/tryon/avatars/avatar-dawit.lod.glb",
+      "hasLod": true,
       "thumbnail": "avatar-dawit.jpg",
+      "thumbnailUrl": "/assets/tryon/thumbnails/avatar-dawit.jpg",
+      "fullBytes": 1936092,
+      "lodBytes": 893976,
       "fullKB": 1890.7,
-      "lodKB": 1890.7,
+      "lodKB": 873,
       "triangles": 58724,
+      "lodTriangles": 25460,
+      "sha256": "869bcbda2b6916cd06c55e1496641fb1fe978580153a54743be1163942bb76d0",
+      "lodSha256": "87a1d0e038a9737471f85c0dc221eb71adbbd3a468c10c401cbed7e2eedc170d",
       "boneCount": 84,
       "skeletonId": "valid-humanoid-v2",
       "rigVersion": "2.0.0",
       "source": "VALID — Validated Avatar Library for Inclusion and Diversity (c-frame/valid-avatars-glb)",
-      "sourceUrl": "https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/avatars/Black/Black_M_1_Casual.glb",
+      "sourceUrl": "https://github.com/c-frame/valid-avatars-glb/blob/main/avatars/Black/Black_M_1_Casual.glb",
+      "downloadUrl": "https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/avatars/Black/Black_M_1_Casual.glb",
       "creator": "Tiffany Do / Google Research & UCF VALID Dataset",
       "license": "MIT",
       "licenseUrl": "https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/LICENSE",
+      "modelRepresentation": "digital-human",
+      "modifications": [
+        "Preserved original high-resolution VALID digital human GLB unmodified for full-detail studio mode",
+        "Generated companion LOD via skin-aware Meshopt simplification (ratio 0.42, border-locked) and 1024px WebP textures preserving all skeleton bones and skin weights"
+      ],
+      "version": "4.0.0",
       "verified": true
     },
     {
@@ -86,18 +120,34 @@
       "skinTone": "Warm Ivory",
       "file": "avatar-hana.glb",
       "lodFile": "avatar-hana.lod.glb",
+      "url": "/assets/tryon/avatars/avatar-hana.glb",
+      "lodUrl": "/assets/tryon/avatars/avatar-hana.lod.glb",
+      "hasLod": true,
       "thumbnail": "avatar-hana.jpg",
+      "thumbnailUrl": "/assets/tryon/thumbnails/avatar-hana.jpg",
+      "fullBytes": 1751532,
+      "lodBytes": 861312,
       "fullKB": 1710.5,
-      "lodKB": 1710.5,
+      "lodKB": 841.1,
       "triangles": 58724,
+      "lodTriangles": 25412,
+      "sha256": "30f9ed4545f59686ab70bfab644724bfa6c64f226c48a8a5c063617a71147051",
+      "lodSha256": "1d2111cd701f14969154a0ac7575132bd34afce02803538c23e40c8911b0362d",
       "boneCount": 114,
       "skeletonId": "valid-humanoid-v2",
       "rigVersion": "2.0.0",
       "source": "VALID — Validated Avatar Library for Inclusion and Diversity (c-frame/valid-avatars-glb)",
-      "sourceUrl": "https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/avatars/Asian/Asian_F_1_Casual.glb",
+      "sourceUrl": "https://github.com/c-frame/valid-avatars-glb/blob/main/avatars/Asian/Asian_F_1_Casual.glb",
+      "downloadUrl": "https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/avatars/Asian/Asian_F_1_Casual.glb",
       "creator": "Tiffany Do / Google Research & UCF VALID Dataset",
       "license": "MIT",
       "licenseUrl": "https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/LICENSE",
+      "modelRepresentation": "digital-human",
+      "modifications": [
+        "Preserved original high-resolution VALID digital human GLB unmodified for full-detail studio mode",
+        "Generated companion LOD via skin-aware Meshopt simplification (ratio 0.42, border-locked) and 1024px WebP textures preserving all skeleton bones and skin weights"
+      ],
+      "version": "4.0.0",
       "verified": true
     },
     {
@@ -110,18 +160,34 @@
       "skinTone": "Golden Olive",
       "file": "avatar-tariq.glb",
       "lodFile": "avatar-tariq.lod.glb",
+      "url": "/assets/tryon/avatars/avatar-tariq.glb",
+      "lodUrl": "/assets/tryon/avatars/avatar-tariq.lod.glb",
+      "hasLod": true,
       "thumbnail": "avatar-tariq.jpg",
+      "thumbnailUrl": "/assets/tryon/thumbnails/avatar-tariq.jpg",
+      "fullBytes": 1985228,
+      "lodBytes": 932048,
       "fullKB": 1938.7,
-      "lodKB": 1938.7,
+      "lodKB": 910.2,
       "triangles": 58724,
+      "lodTriangles": 25514,
+      "sha256": "b2dae9c6c982deca9dc630d54cd5bb88b2dafb0bf748e65b9d95222908cb2bf7",
+      "lodSha256": "55d97451a67545bf8ffe3b7e0e282ffdca61b7dade7d424e5b46f23da4b8364f",
       "boneCount": 114,
       "skeletonId": "valid-humanoid-v2",
       "rigVersion": "2.0.0",
       "source": "VALID — Validated Avatar Library for Inclusion and Diversity (c-frame/valid-avatars-glb)",
-      "sourceUrl": "https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/avatars/MENA/MENA_M_1_Casual.glb",
+      "sourceUrl": "https://github.com/c-frame/valid-avatars-glb/blob/main/avatars/MENA/MENA_M_1_Casual.glb",
+      "downloadUrl": "https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/avatars/MENA/MENA_M_1_Casual.glb",
       "creator": "Tiffany Do / Google Research & UCF VALID Dataset",
       "license": "MIT",
       "licenseUrl": "https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/LICENSE",
+      "modelRepresentation": "digital-human",
+      "modifications": [
+        "Preserved original high-resolution VALID digital human GLB unmodified for full-detail studio mode",
+        "Generated companion LOD via skin-aware Meshopt simplification (ratio 0.42, border-locked) and 1024px WebP textures preserving all skeleton bones and skin weights"
+      ],
+      "version": "4.0.0",
       "verified": true
     },
     {
@@ -134,18 +200,34 @@
       "skinTone": "Warm Caramel",
       "file": "avatar-amara.glb",
       "lodFile": "avatar-amara.lod.glb",
+      "url": "/assets/tryon/avatars/avatar-amara.glb",
+      "lodUrl": "/assets/tryon/avatars/avatar-amara.lod.glb",
+      "hasLod": true,
       "thumbnail": "avatar-amara.jpg",
+      "thumbnailUrl": "/assets/tryon/thumbnails/avatar-amara.jpg",
+      "fullBytes": 1694028,
+      "lodBytes": 856548,
       "fullKB": 1654.3,
-      "lodKB": 1654.3,
+      "lodKB": 836.5,
       "triangles": 58724,
+      "lodTriangles": 25476,
+      "sha256": "0070fc758376f7bfbdb824ae4d85395ec81a7f0c88e3cc827964c6cfd208b874",
+      "lodSha256": "03834fe271ba59655a36387a36502153993015e9e974672cd53f378d0587de6e",
       "boneCount": 114,
       "skeletonId": "valid-humanoid-v2",
       "rigVersion": "2.0.0",
       "source": "VALID — Validated Avatar Library for Inclusion and Diversity (c-frame/valid-avatars-glb)",
-      "sourceUrl": "https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/avatars/Hispanic/Hispanic_F_2_Casual.glb",
+      "sourceUrl": "https://github.com/c-frame/valid-avatars-glb/blob/main/avatars/Hispanic/Hispanic_F_2_Casual.glb",
+      "downloadUrl": "https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/avatars/Hispanic/Hispanic_F_2_Casual.glb",
       "creator": "Tiffany Do / Google Research & UCF VALID Dataset",
       "license": "MIT",
       "licenseUrl": "https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/LICENSE",
+      "modelRepresentation": "digital-human",
+      "modifications": [
+        "Preserved original high-resolution VALID digital human GLB unmodified for full-detail studio mode",
+        "Generated companion LOD via skin-aware Meshopt simplification (ratio 0.42, border-locked) and 1024px WebP textures preserving all skeleton bones and skin weights"
+      ],
+      "version": "4.0.0",
       "verified": true
     },
     {
@@ -158,18 +240,34 @@
       "skinTone": "Fair Rose",
       "file": "avatar-noa.glb",
       "lodFile": "avatar-noa.lod.glb",
+      "url": "/assets/tryon/avatars/avatar-noa.glb",
+      "lodUrl": "/assets/tryon/avatars/avatar-noa.lod.glb",
+      "hasLod": true,
       "thumbnail": "avatar-noa.jpg",
+      "thumbnailUrl": "/assets/tryon/thumbnails/avatar-noa.jpg",
+      "fullBytes": 2031460,
+      "lodBytes": 925772,
       "fullKB": 1983.8,
-      "lodKB": 1983.8,
+      "lodKB": 904.1,
       "triangles": 58724,
+      "lodTriangles": 25448,
+      "sha256": "ece0275f5583f5021a71f3df57b3b5e2f142fdd56130a05e91b19085d5e8dc7f",
+      "lodSha256": "d4d24dde3fc1148c847a15d1ce298fe1d9529cedc3af4c62e853df769e4943c1",
       "boneCount": 84,
       "skeletonId": "valid-humanoid-v2",
       "rigVersion": "2.0.0",
       "source": "VALID — Validated Avatar Library for Inclusion and Diversity (c-frame/valid-avatars-glb)",
-      "sourceUrl": "https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/avatars/White/White_M_1_Casual.glb",
+      "sourceUrl": "https://github.com/c-frame/valid-avatars-glb/blob/main/avatars/White/White_M_1_Casual.glb",
+      "downloadUrl": "https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/avatars/White/White_M_1_Casual.glb",
       "creator": "Tiffany Do / Google Research & UCF VALID Dataset",
       "license": "MIT",
       "licenseUrl": "https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/LICENSE",
+      "modelRepresentation": "digital-human",
+      "modifications": [
+        "Preserved original high-resolution VALID digital human GLB unmodified for full-detail studio mode",
+        "Generated companion LOD via skin-aware Meshopt simplification (ratio 0.42, border-locked) and 1024px WebP textures preserving all skeleton bones and skin weights"
+      ],
+      "version": "4.0.0",
       "verified": true
     }
   ],
@@ -181,19 +279,30 @@
       "lodFilename": "wearable-shemma-overcoat.lod.glb",
       "url": "/assets/tryon/garments/wearable-shemma-overcoat.glb",
       "lodUrl": "/assets/tryon/garments/wearable-shemma-overcoat.lod.glb",
+      "hasLod": true,
       "skeletonId": "valid-humanoid-v2",
       "rigVersion": "2.0.0",
-      "title": "Sculpted Tailored Overcoat (3dinktober2019-coat)",
-      "creator": "Manun (Sketchfab / Objaverse Clean)",
-      "sourceUrl": "https://sketchfab.com/3d-models/e73809c9197546f7b5d0fb2830829e31",
+      "title": "Double-Breasted Tailored Cream Overcoat",
+      "creator": "nicoletabb (Sketchfab / Objaverse Clean)",
+      "sourceUrl": "https://sketchfab.com/3d-models/e31287fefdfb444aaae36ce68fa5ce16",
       "license": "CC-BY-4.0",
       "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Re-rigged onto canonical valid-humanoid-v2 (22 core humanoid bones) with smooth skin weights",
+        "WebP texture compression (max 1024px full, 512px LOD) + non-quantizing EXT_meshopt_compression",
+        "Simplified wearable LOD (ratio 0.5) preserving skin weights",
+        "Aligned garment sleeves into T-pose rest envelope for relaxed A-pose animation"
+      ],
+      "version": "4.0.0",
       "isRealWorldAsset": true,
       "proceduralFallback": false,
-      "triangles": 88402,
-      "lodTriangles": 35360,
-      "fullBytes": 1912328,
-      "lodBytes": 678344
+      "triangles": 9391,
+      "lodTriangles": 4695,
+      "fullBytes": 288812,
+      "lodBytes": 134012,
+      "sha256": "203dbe372ebfcf9b02a35689d9074ec9352a425af03fb82ed832ccd2cf701c62",
+      "lodSha256": "6bbdc307eb59a7439d33f8831dfbb97b9a5650cedd005c7147d51e04f2fdb592"
     },
     {
       "id": "garment-obsidian-blazer",
@@ -214,7 +323,18 @@
       "triangles": 17715,
       "lodTriangles": 9298,
       "fullBytes": 892784,
-      "lodBytes": 448460
+      "lodBytes": 448460,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Re-rigged onto canonical valid-humanoid-v2 (22 core humanoid bones) with smooth skin weights",
+        "WebP texture compression (max 1024px full, 512px LOD) + non-quantizing EXT_meshopt_compression",
+        "Simplified wearable LOD (ratio 0.5) preserving skin weights",
+        "Aligned garment sleeves into T-pose rest envelope for relaxed A-pose animation"
+      ],
+      "version": "4.0.0",
+      "sha256": "a75599f99232810fb102cb16955a7a84ffae7d881b194bd8f65b8efd7dad24c7",
+      "lodSha256": "2d67c9bfed3c6752b8ba3fbce88f6bfb1157aef4cd4e7e4c83d97d968063337d"
     },
     {
       "id": "garment-linen-tunic-shirt",
@@ -235,7 +355,18 @@
       "triangles": 68468,
       "lodTriangles": 28748,
       "fullBytes": 1198444,
-      "lodBytes": 566172
+      "lodBytes": 566172,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Re-rigged onto canonical valid-humanoid-v2 (22 core humanoid bones) with smooth skin weights",
+        "WebP texture compression (max 1024px full, 512px LOD) + non-quantizing EXT_meshopt_compression",
+        "Simplified wearable LOD (ratio 0.42) preserving skin weights",
+        "Aligned garment sleeves into T-pose rest envelope for relaxed A-pose animation"
+      ],
+      "version": "4.0.0",
+      "sha256": "9f601c1e482b47eddb61cceb922a2e7485dedbc00af13e8c1dd2149192096cab",
+      "lodSha256": "8b1d2553fe20d4878a78139e489e551729d00908fc90c3a54914f82532999e06"
     },
     {
       "id": "garment-pleated-trousers",
@@ -256,7 +387,17 @@
       "triangles": 4774,
       "lodTriangles": 2624,
       "fullBytes": 175416,
-      "lodBytes": 123712
+      "lodBytes": 123712,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Re-rigged onto canonical valid-humanoid-v2 (22 core humanoid bones) with smooth skin weights",
+        "WebP texture compression (max 1024px full, 512px LOD) + non-quantizing EXT_meshopt_compression",
+        "Simplified wearable LOD (ratio 0.55) preserving skin weights"
+      ],
+      "version": "4.0.0",
+      "sha256": "30fbcd0ca0888e2ca8e46ba35333d29e3bf8acbea2ddca929e0f6f4595711fb6",
+      "lodSha256": "ba8dc3b0cda3f04abdba0841a195ee6e09394a00d69082c778a07e89db92d441"
     },
     {
       "id": "garment-habesha-midi-dress",
@@ -277,7 +418,17 @@
       "triangles": 10382,
       "lodTriangles": 5189,
       "fullBytes": 1551576,
-      "lodBytes": 386256
+      "lodBytes": 386256,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Re-rigged onto canonical valid-humanoid-v2 (22 core humanoid bones) with smooth skin weights",
+        "WebP texture compression (max 1024px full, 512px LOD) + non-quantizing EXT_meshopt_compression",
+        "Simplified wearable LOD (ratio 0.5) preserving skin weights"
+      ],
+      "version": "4.0.0",
+      "sha256": "9dd35c57b5ed897a472aa32b1920f84288ae17663f16d2fc5721519a22922959",
+      "lodSha256": "217abc758d88a121fb5e954213b38a6c879227542bc2e85ba38f8b78afcc1370"
     },
     {
       "id": "garment-chelsea-boots",
@@ -298,7 +449,18 @@
       "triangles": 33952,
       "lodTriangles": 16296,
       "fullBytes": 546088,
-      "lodBytes": 312224
+      "lodBytes": 312224,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Re-rigged onto canonical valid-humanoid-v2 (22 core humanoid bones) with smooth skin weights",
+        "WebP texture compression (max 1024px full, 512px LOD) + non-quantizing EXT_meshopt_compression",
+        "Simplified wearable LOD (ratio 0.48) preserving skin weights",
+        "Mirrored into anatomical Left/Right pair bound to LeftFoot/RightFoot and toe bones"
+      ],
+      "version": "4.0.0",
+      "sha256": "4fc00caf6052251e7d670f44adb8bd69b6dcb43fee40161cdff4ddd53641b8d1",
+      "lodSha256": "849387b91cb8ccbaf572b63c7df133829656c74a7a5434a3e6cebe6f65c6295a"
     },
     {
       "id": "garment-court-sneakers",
@@ -319,7 +481,18 @@
       "triangles": 45400,
       "lodTriangles": 20429,
       "fullBytes": 1035964,
-      "lodBytes": 458500
+      "lodBytes": 458500,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Re-rigged onto canonical valid-humanoid-v2 (22 core humanoid bones) with smooth skin weights",
+        "WebP texture compression (max 1024px full, 512px LOD) + non-quantizing EXT_meshopt_compression",
+        "Simplified wearable LOD (ratio 0.45) preserving skin weights",
+        "Mirrored into anatomical Left/Right pair bound to LeftFoot/RightFoot and toe bones"
+      ],
+      "version": "4.0.0",
+      "sha256": "7fb4ab78a85a0c50e818e5b29becb3dc8d604e4453a1f39c48a4184255077a32",
+      "lodSha256": "3fafe0862d4f7d780ef5a88fadceebbf1981c8a75c23ccb70311fbc5dbbbc047"
     },
     {
       "id": "garment-horizon-sunglasses",
@@ -340,8 +513,17 @@
       "triangles": 13396,
       "lodTriangles": 6696,
       "fullBytes": 181492,
-      "lodBytes": 106816
+      "lodBytes": 106816,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Re-rigged onto canonical valid-humanoid-v2 (22 core humanoid bones) with smooth skin weights",
+        "WebP texture compression (max 1024px full, 512px LOD) + non-quantizing EXT_meshopt_compression",
+        "Simplified wearable LOD (ratio 0.5) preserving skin weights"
+      ],
+      "version": "4.0.0",
+      "sha256": "99531fe1922b73452aebf2c4f4226ae7d1b68f55458691e70b8c14669300d322",
+      "lodSha256": "223d39a2d32db197fba6179f8791f66154a98f188a007558b159e36ef3bdb16d"
     }
-  ],
-  "description": "6 MIT-licensed VALID digital human avatars + 8 real-world open-licensed 3D garments, footwear, and eyewear re-rigged to valid-humanoid-v2 with 1K WebP textures, Meshopt compression, and companion LODs."
+  ]
 }

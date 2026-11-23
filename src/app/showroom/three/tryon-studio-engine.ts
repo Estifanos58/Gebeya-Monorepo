@@ -1306,20 +1306,26 @@ export class TryOnStudioEngine {
     avatarId: string | null;
     avatarReady: boolean;
     avatarBoneCount: number;
+    loadingSlots: number;
     mountedSlots: string[];
     turntableYawRad: number;
     autoRotate: boolean;
     soleInspectionActive: boolean;
+    triangles: number;
+    drawCalls: number;
     cameraPosition: [number, number, number];
   } {
     return {
       avatarId: this.activeAvatarDef?.id ?? null,
       avatarReady: this.avatarHandle !== null,
       avatarBoneCount: this.avatarSkeleton?.bones.length ?? 0,
+      loadingSlots: this.pendingSlotLoads,
       mountedSlots: Array.from(this.mountedGarments.keys()).sort(),
       turntableYawRad: Number(this.turntableGroup.rotation.y.toFixed(4)),
       autoRotate: this.autoRotate,
       soleInspectionActive: this.soleInspectionActive,
+      triangles: this.renderer.info.render.triangles,
+      drawCalls: this.renderer.info.render.calls,
       cameraPosition: [
         Number(this.camera.position.x.toFixed(3)),
         Number(this.camera.position.y.toFixed(3)),

@@ -12,6 +12,7 @@
     "assets:build": "node scripts/build-real-3d-catalog.mjs",
     "assets:build:avatars": "node scripts/build-real-3d-catalog.mjs --avatars-only",
     "assets:verify": "node scripts/verify-assets.mjs",
+    "assets:render-photos": "node scripts/render-product-photos.mjs",
     "test:e2e": "playwright test",
     "serve:ssr:app": "node dist/app/server/server.mjs"
   },

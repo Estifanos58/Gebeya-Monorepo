@@ -99,10 +99,18 @@ test.describe('Gebeya 3D Marketplace — Real Browser 3D & UX Verification', () 
     });
 
     await page.goto('/categories/fashion', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('app-product-card').first()).toBeVisible();
+    const firstCard = page.locator('app-product-card').first();
+    await expect(firstCard).toBeAttached();
 
     const totalCards = await page.locator('app-product-card').count();
     expect(totalCards).toBeGreaterThanOrEqual(8);
+
+    // Cards begin below the Resident Houses grid — verify ZERO offscreen GLBs download eagerly!
+    await page.waitForTimeout(500);
+    expect(requestedGlbs.length).toBe(0);
+
+    // Scroll first product card row into the viewport so IntersectionObserver triggers lazy LOD loading
+    await firstCard.scrollIntoViewIfNeeded();
 
     // Wait for visible top-row 3D card preview canvases to paint actual model pixels
     await expect
@@ -213,7 +221,9 @@ test.describe('Gebeya 3D Marketplace — Real Browser 3D & UX Verification', () 
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
     await page.goto('/categories/footwear', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('app-product-card-3d-preview').first()).toBeVisible();
+    const firstFootwearPreview = page.locator('app-product-card-3d-preview').first();
+    await firstFootwearPreview.scrollIntoViewIfNeeded();
+    await expect(firstFootwearPreview).toBeVisible();
 
     await expect
       .poll(
@@ -265,7 +275,9 @@ test.describe('Gebeya 3D Marketplace — Real Browser 3D & UX Verification', () 
     });
 
     await page.goto('/categories/footwear', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('app-product-card').first()).toBeVisible();
+    const firstCard = page.locator('app-product-card').first();
+    await firstCard.scrollIntoViewIfNeeded();
+    await expect(firstCard).toBeVisible();
     // Interactive UI remains responsive while GLBs stream in
     await expect(page.locator('a[href*="/try-on/"]').first()).toBeEnabled();
     await expect
@@ -299,10 +311,17 @@ test.describe('Gebeya 3D Marketplace — Real Browser 3D & UX Verification', () 
     });
 
     await page.goto('/categories/fashion', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('app-product-card img').first()).toBeVisible();
+    const fallbackImg = page.locator('app-product-card img').first();
+    await fallbackImg.scrollIntoViewIfNeeded();
+    await expect(fallbackImg).toBeVisible();
+    // Confirm the 1-to-1 rendered studio JPEG loaded cleanly
+    const imgLoaded = await fallbackImg.evaluate(
+      (el: HTMLImageElement) => el.complete && el.naturalWidth > 0 && el.src.includes('/assets/products/'),
+    );
+    expect(imgLoaded).toBe(true);
 
     await page.goto('/try-on', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('2D Studio Lookbook Fallback')).toBeVisible();
+    await expect(page.getByText('2D Studio Lookbook Fallback').first()).toBeVisible();
     expect(pageErrors).toEqual([]);
   });
 

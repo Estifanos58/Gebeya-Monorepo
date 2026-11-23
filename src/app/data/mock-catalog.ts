@@ -21,7 +21,7 @@ export const MARKETPLACE_CATEGORIES: readonly CategoryDefinition[] = [
     description:
       'Independent tailoring houses blending artisanal highland textiles with refined architectural drapery.',
     accentHex: '#B08948',
-    bannerImage: '/assets/products/shemma-coat.jpg',
+    bannerImage: '/assets/products/shemma-overcoat.jpg',
     gatewayPosition: { x: -7.2, y: 0, z: -2.6 },
     gatewayRotationY: 0.72,
     gatewayCameraPosition: { x: -3.2, y: 2.4, z: 2.2 },
@@ -81,7 +81,7 @@ export const MARKETPLACE_CATEGORIES: readonly CategoryDefinition[] = [
     description:
       'Tactile domestic sculptures fired in small kilns and carved from natural quarry stone.',
     accentHex: '#9A6C4E',
-    bannerImage: '/assets/products/ceramic-vessel.jpg',
+    bannerImage: '/assets/products/ceramic-amphora.jpg',
     gatewayPosition: { x: 7.2, y: 0, z: -2.6 },
     gatewayRotationY: -0.72,
     gatewayCameraPosition: { x: 3.2, y: 2.4, z: 2.2 },
@@ -96,7 +96,7 @@ export const MARKETPLACE_CATEGORIES: readonly CategoryDefinition[] = [
     description:
       'Refined finishing instruments and horological objects crafted for quiet daily permanence.',
     accentHex: '#6A5B47',
-    bannerImage: '/assets/products/atelier-watch.jpg',
+    bannerImage: '/assets/products/atelier-timepiece.jpg',
     gatewayPosition: { x: 7.2, y: 0, z: 2.5 },
     gatewayRotationY: -1.35,
     gatewayCameraPosition: { x: 2.8, y: 2.3, z: 3.6 },
@@ -111,12 +111,12 @@ function createMonogramLogo(initials: string, bgHex: string, fgHex: string): str
 }
 
 const BANNER_BY_CATEGORY: Record<CategorySlug, string> = {
-  fashion: '/assets/products/shemma-coat.jpg',
+  fashion: '/assets/products/shemma-overcoat.jpg',
   'leather-goods': '/assets/products/saddle-tote.jpg',
   footwear: '/assets/products/chelsea-boot.jpg',
   'fine-jewelry': '/assets/products/solstice-cuff.jpg',
-  'home-objects': '/assets/products/ceramic-vessel.jpg',
-  accessories: '/assets/products/atelier-watch.jpg',
+  'home-objects': '/assets/products/ceramic-amphora.jpg',
+  accessories: '/assets/products/atelier-timepiece.jpg',
 };
 
 interface VendorSeed {
@@ -151,7 +151,7 @@ const VENDOR_SEEDS: readonly VendorSeed[] = [
     featuredInAtrium: true,
     rating: 4.9,
     createdAt: '2026-09-12',
-    bannerOverride: '/assets/products/shemma-coat.jpg',
+    bannerOverride: '/assets/products/shemma-overcoat.jpg',
   },
   {
     slug: 'lalibela-leatherworks',
@@ -215,7 +215,7 @@ const VENDOR_SEEDS: readonly VendorSeed[] = [
     featuredInAtrium: true,
     rating: 4.9,
     createdAt: '2026-11-02',
-    bannerOverride: '/assets/products/ceramic-vessel.jpg',
+    bannerOverride: '/assets/products/ceramic-amphora.jpg',
   },
   {
     slug: 'merkato-horology',
@@ -231,7 +231,7 @@ const VENDOR_SEEDS: readonly VendorSeed[] = [
     featuredInAtrium: true,
     rating: 4.9,
     createdAt: '2026-11-10',
-    bannerOverride: '/assets/products/atelier-watch.jpg',
+    bannerOverride: '/assets/products/atelier-timepiece.jpg',
   },
   // 46 additional realistic independent multi-vendor houses (52 total)
   {
@@ -273,7 +273,7 @@ const VENDOR_SEEDS: readonly VendorSeed[] = [
     description: 'Hand-stitched travel duffles, folio briefcases, and bridle leather belts built to age gracefully.',
     rating: 4.7,
     createdAt: '2026-05-22',
-    bannerOverride: '/assets/products/espresso-weekender.jpg',
+    bannerOverride: '/assets/products/travel-weekender.jpg',
   },
   {
     slug: 'simien-sole-co',
@@ -287,7 +287,7 @@ const VENDOR_SEEDS: readonly VendorSeed[] = [
     description: 'Minimalist highland court sneakers and weather-treated suede desert boots.',
     rating: 4.8,
     createdAt: '2026-09-05',
-    bannerOverride: '/assets/products/alabaster-sneaker.jpg',
+    bannerOverride: '/assets/products/court-sneaker.jpg',
   },
   {
     slug: 'kaffa-stoneware',
@@ -314,7 +314,7 @@ const VENDOR_SEEDS: readonly VendorSeed[] = [
     description: 'Filigree-inspired architectural signet rings, hammered ear cuffs, and solid gold pendants.',
     rating: 4.9,
     createdAt: '2026-09-24',
-    bannerOverride: '/assets/products/signet-ring.jpg',
+    bannerOverride: '/assets/products/onyx-signet-ring.jpg',
   },
   {
     slug: 'zema-linen-collective',
@@ -878,7 +878,7 @@ const BLUEPRINTS_BY_CATEGORY: Record<CategorySlug, ProductBlueprint[]> = {
     {
       categorySlug: 'fashion',
       proceduralType: 'overcoat-mannequin',
-      imageUrl: '/assets/products/shemma-coat.jpg',
+      imageUrl: '/assets/products/shemma-overcoat.jpg',
       fallbackTone: '#E8E1D5',
       modelUrl: '/assets/models/shemma-overcoat.glb',
       lodModelUrl: '/assets/models/shemma-overcoat.lod.glb',
@@ -944,7 +944,7 @@ const BLUEPRINTS_BY_CATEGORY: Record<CategorySlug, ProductBlueprint[]> = {
     {
       categorySlug: 'fashion',
       proceduralType: 'overcoat-mannequin',
-      imageUrl: '/assets/products/shemma-coat.jpg',
+      imageUrl: '/assets/products/shemma-overcoat.jpg',
       fallbackTone: '#E7E0D2',
       modelUrl: '/assets/models/linen-tunic-shirt.glb',
       lodModelUrl: '/assets/models/linen-tunic-shirt.lod.glb',
@@ -1010,7 +1010,7 @@ const BLUEPRINTS_BY_CATEGORY: Record<CategorySlug, ProductBlueprint[]> = {
     {
       categorySlug: 'fashion',
       proceduralType: 'overcoat-mannequin',
-      imageUrl: '/assets/products/shemma-coat.jpg',
+      imageUrl: '/assets/products/shemma-overcoat.jpg',
       fallbackTone: '#EFE7D8',
       modelUrl: '/assets/models/habesha-midi-dress.glb',
       lodModelUrl: '/assets/models/habesha-midi-dress.lod.glb',
@@ -1078,7 +1078,7 @@ const BLUEPRINTS_BY_CATEGORY: Record<CategorySlug, ProductBlueprint[]> = {
     {
       categorySlug: 'leather-goods',
       proceduralType: 'travel-weekender',
-      imageUrl: '/assets/products/espresso-weekender.jpg',
+      imageUrl: '/assets/products/travel-weekender.jpg',
       fallbackTone: '#3F2B20',
       modelUrl: '/assets/models/travel-weekender.glb',
       lodModelUrl: '/assets/models/travel-weekender.lod.glb',
@@ -1146,7 +1146,7 @@ const BLUEPRINTS_BY_CATEGORY: Record<CategorySlug, ProductBlueprint[]> = {
     {
       categorySlug: 'footwear',
       proceduralType: 'lowtop-sneaker',
-      imageUrl: '/assets/products/alabaster-sneaker.jpg',
+      imageUrl: '/assets/products/court-sneaker.jpg',
       fallbackTone: '#E8E3D9',
       modelUrl: '/assets/models/court-sneaker.glb',
       lodModelUrl: '/assets/models/court-sneaker.lod.glb',
@@ -1214,7 +1214,7 @@ const BLUEPRINTS_BY_CATEGORY: Record<CategorySlug, ProductBlueprint[]> = {
     {
       categorySlug: 'fine-jewelry',
       proceduralType: 'onyx-signet',
-      imageUrl: '/assets/products/signet-ring.jpg',
+      imageUrl: '/assets/products/onyx-signet-ring.jpg',
       fallbackTone: '#25211C',
       modelUrl: '/assets/models/onyx-signet-ring.glb',
       lodModelUrl: '/assets/models/onyx-signet-ring.lod.glb',
@@ -1249,7 +1249,7 @@ const BLUEPRINTS_BY_CATEGORY: Record<CategorySlug, ProductBlueprint[]> = {
     {
       categorySlug: 'home-objects',
       proceduralType: 'ceramic-vessel',
-      imageUrl: '/assets/products/ceramic-vessel.jpg',
+      imageUrl: '/assets/products/ceramic-amphora.jpg',
       fallbackTone: '#C8A587',
       modelUrl: '/assets/models/ceramic-amphora.glb',
       lodModelUrl: '/assets/models/ceramic-amphora.lod.glb',
@@ -1282,7 +1282,7 @@ const BLUEPRINTS_BY_CATEGORY: Record<CategorySlug, ProductBlueprint[]> = {
     {
       categorySlug: 'home-objects',
       proceduralType: 'ceramic-vessel',
-      imageUrl: '/assets/products/ceramic-vessel.jpg',
+      imageUrl: '/assets/products/ceramic-amphora.jpg',
       fallbackTone: '#D6CCBE',
       modelUrl: '/assets/models/travertine-bowl-set.glb',
       lodModelUrl: '/assets/models/travertine-bowl-set.lod.glb',
@@ -1317,7 +1317,7 @@ const BLUEPRINTS_BY_CATEGORY: Record<CategorySlug, ProductBlueprint[]> = {
     {
       categorySlug: 'accessories',
       proceduralType: 'atelier-timepiece',
-      imageUrl: '/assets/products/atelier-watch.jpg',
+      imageUrl: '/assets/products/atelier-timepiece.jpg',
       fallbackTone: '#C5A265',
       modelUrl: '/assets/models/atelier-timepiece.glb',
       lodModelUrl: '/assets/models/atelier-timepiece.lod.glb',
@@ -1350,7 +1350,7 @@ const BLUEPRINTS_BY_CATEGORY: Record<CategorySlug, ProductBlueprint[]> = {
     {
       categorySlug: 'accessories',
       proceduralType: 'atelier-timepiece',
-      imageUrl: '/assets/products/atelier-watch.jpg',
+      imageUrl: '/assets/products/atelier-timepiece.jpg',
       fallbackTone: '#3B3027',
       modelUrl: '/assets/models/horizon-sunglasses.glb',
       lodModelUrl: '/assets/models/horizon-sunglasses.lod.glb',
@@ -1399,7 +1399,7 @@ const FLAGSHIP_PRODUCTS: Product[] = [
     materials: '100% Hand-loomed Ethiopian Cotton · Cupro lining · Metallic silk border',
     dimensions: 'Back length 118 cm · Relaxed shoulder drape',
     editionNote: 'Numbered Run of 40',
-    imageUrl: '/assets/products/shemma-coat.jpg',
+    imageUrl: '/assets/products/shemma-overcoat.jpg',
     fallbackTone: '#E8E1D5',
     proceduralType: 'overcoat-mannequin',
     modelUrl: '/assets/models/shemma-overcoat.glb',
@@ -1481,7 +1481,7 @@ const FLAGSHIP_PRODUCTS: Product[] = [
     materials: '65% Highland Cotton · 35% Washed Linen · Mother-of-pearl buttons',
     dimensions: 'Back length 74 cm · Breathable tailored ease',
     editionNote: 'Virtual Try-On Featured',
-    imageUrl: '/assets/products/shemma-coat.jpg',
+    imageUrl: '/assets/products/shemma-overcoat.jpg',
     fallbackTone: '#E7E0D2',
     proceduralType: 'overcoat-mannequin',
     modelUrl: '/assets/models/linen-tunic-shirt.glb',
@@ -1563,7 +1563,7 @@ const FLAGSHIP_PRODUCTS: Product[] = [
     materials: 'Cotton Oxford & Stretch Twill · Silk lining · Concealed back closure',
     dimensions: 'Midi length 112 cm · Sculpted waist ease',
     editionNote: 'Artisan Loom Edition',
-    imageUrl: '/assets/products/shemma-coat.jpg',
+    imageUrl: '/assets/products/shemma-overcoat.jpg',
     fallbackTone: '#EFE7D8',
     proceduralType: 'overcoat-mannequin',
     modelUrl: '/assets/models/habesha-midi-dress.glb',
@@ -1640,7 +1640,7 @@ const FLAGSHIP_PRODUCTS: Product[] = [
     materials: 'Full-grain highland leather · Reinforced corner trim · Cast brass locks',
     dimensions: '54 × 36 × 18 cm · Cabin compliant',
     editionNote: 'Lifetime Craft Guarantee',
-    imageUrl: '/assets/products/espresso-weekender.jpg',
+    imageUrl: '/assets/products/travel-weekender.jpg',
     fallbackTone: '#3F2B20',
     proceduralType: 'travel-weekender',
     modelUrl: '/assets/models/travel-weekender.glb',
@@ -1717,7 +1717,7 @@ const FLAGSHIP_PRODUCTS: Product[] = [
     materials: 'Smooth Calfskin · Nubuck suede accent · Natural rubber cupsole',
     dimensions: 'Sole profile 2.6 cm · Waxed cotton laces',
     editionNote: 'Small-Batch Release',
-    imageUrl: '/assets/products/alabaster-sneaker.jpg',
+    imageUrl: '/assets/products/court-sneaker.jpg',
     fallbackTone: '#E8E3D9',
     proceduralType: 'lowtop-sneaker',
     modelUrl: '/assets/models/court-sneaker.glb',
@@ -1794,7 +1794,7 @@ const FLAGSHIP_PRODUCTS: Product[] = [
     materials: '18k Gold over Recycled Sterling · Hand-chased relief engraving',
     dimensions: 'Face 13 × 10 mm · Weight 11.4 g',
     editionNote: 'Made to Order & Ready Stock',
-    imageUrl: '/assets/products/signet-ring.jpg',
+    imageUrl: '/assets/products/onyx-signet-ring.jpg',
     fallbackTone: '#25211C',
     proceduralType: 'onyx-signet',
     modelUrl: '/assets/models/onyx-signet-ring.glb',
@@ -1830,7 +1830,7 @@ const FLAGSHIP_PRODUCTS: Product[] = [
     materials: 'High-fired stoneware clay · Weathered antique mineral glaze',
     dimensions: 'Height 30 cm · Width 21 cm',
     editionNote: 'Signed Kiln Edition',
-    imageUrl: '/assets/products/ceramic-vessel.jpg',
+    imageUrl: '/assets/products/ceramic-amphora.jpg',
     fallbackTone: '#C8A587',
     proceduralType: 'ceramic-vessel',
     modelUrl: '/assets/models/ceramic-amphora.glb',
@@ -1866,7 +1866,7 @@ const FLAGSHIP_PRODUCTS: Product[] = [
     materials: 'Honed Quarry Sandstone · Matte mineral sealer · Hand-turned foot',
     dimensions: 'Diameter 26 cm · Footed height 14 cm',
     editionNote: 'Quarry Cut Edition',
-    imageUrl: '/assets/products/ceramic-vessel.jpg',
+    imageUrl: '/assets/products/ceramic-amphora.jpg',
     fallbackTone: '#D8CEBF',
     proceduralType: 'ceramic-vessel',
     modelUrl: '/assets/models/travertine-bowl-set.glb',
@@ -1902,7 +1902,7 @@ const FLAGSHIP_PRODUCTS: Product[] = [
     materials: 'Brushed 316L Steel & Champagne Brass · Sapphire crystal · Chronograph caliber',
     dimensions: 'Case 40 mm · Lug-to-lug 46 mm · 5 ATM',
     editionNote: 'Individually Serialized',
-    imageUrl: '/assets/products/atelier-watch.jpg',
+    imageUrl: '/assets/products/atelier-timepiece.jpg',
     fallbackTone: '#C5A265',
     proceduralType: 'atelier-timepiece',
     modelUrl: '/assets/models/atelier-timepiece.glb',
@@ -1938,7 +1938,7 @@ const FLAGSHIP_PRODUCTS: Product[] = [
     materials: 'Cured Cellulose Acetate · UV400 Mineral Glass · Cast Brass Hinges',
     dimensions: 'Frame 142 mm · Bridge 21 mm · Temple 145 mm',
     editionNote: 'Small-Batch Optical Run',
-    imageUrl: '/assets/products/atelier-watch.jpg',
+    imageUrl: '/assets/products/atelier-timepiece.jpg',
     fallbackTone: '#2C231D',
     proceduralType: 'atelier-timepiece',
     modelUrl: '/assets/models/horizon-sunglasses.glb',
@@ -2081,13 +2081,20 @@ function buildMarketplaceData(): {
     });
   });
 
-  // Normalize displayModelUrl / lodDisplayModelUrl and representation metadata on every product
+  // Normalize displayModelUrl / lodDisplayModelUrl, 1-to-1 studio imageUrl, and representation metadata
   for (const product of products) {
     if (!product.displayModelUrl && product.modelUrl) {
       product.displayModelUrl = product.modelUrl;
     }
     if (!product.lodDisplayModelUrl && product.lodModelUrl) {
       product.lodDisplayModelUrl = product.lodModelUrl;
+    }
+    if (
+      product.modelUrl?.startsWith('/assets/models/') &&
+      product.modelUrl.endsWith('.glb')
+    ) {
+      const slug = product.modelUrl.slice('/assets/models/'.length, -'.glb'.length);
+      product.imageUrl = `/assets/products/${slug}.jpg`;
     }
     product.modelRepresentation ??= 'illustrative';
     product.sellerAssetMetadata ??= {

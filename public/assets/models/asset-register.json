@@ -1,26 +1,37 @@
 {
-  "schemaVersion": "3.0.0",
-  "generatedAt": "2026-11-23T09:15:06.854Z",
-  "description": "100% real-world open-licensed 3D display assets (Poly Haven CC0, KhronosGroup CC-BY-4.0, Google Scanned Objects CC-BY-4.0, Objaverse Clean CC-BY-4.0) with compressed 1K WebP textures, Meshopt geometry, and companion LODs.",
+  "schemaVersion": "4.0.0",
+  "pipeline": "scripts/build-real-3d-catalog.mjs",
+  "generatedAt": "2026-11-23T13:25:50.098Z",
+  "description": "15 real-world open-licensed 3D display assets (Poly Haven CC0, KhronosGroup CC-BY-4.0, Google Scanned Objects CC-BY-4.0, Objaverse Clean CC-BY-4.0) with compressed 1K WebP textures, Meshopt geometry, companion LODs, and SHA-256 integrity hashes.",
   "assets": [
     {
       "filename": "shemma-overcoat.glb",
       "lodFilename": "shemma-overcoat.lod.glb",
       "url": "/assets/models/shemma-overcoat.glb",
       "lodUrl": "/assets/models/shemma-overcoat.lod.glb",
+      "hasLod": true,
       "category": "fashion",
-      "title": "Sculpted Tailored Overcoat (3dinktober2019-coat)",
-      "creator": "Manun (Sketchfab / Objaverse Clean)",
-      "sourceUrl": "https://sketchfab.com/3d-models/e73809c9197546f7b5d0fb2830829e31",
+      "title": "Double-Breasted Tailored Cream Overcoat",
+      "creator": "nicoletabb (Sketchfab / Objaverse Clean)",
+      "sourceUrl": "https://sketchfab.com/3d-models/e31287fefdfb444aaae36ce68fa5ce16",
       "license": "CC-BY-4.0",
       "spdxId": "CC-BY-4.0",
       "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Baked world transforms and normalized metric scale/origin",
+        "WebP texture compression (max 1024px full, 512px LOD)",
+        "Meshopt geometry compression + simplified LOD (ratio 0.5)"
+      ],
+      "version": "4.0.0",
       "isRealWorldAsset": true,
       "proceduralFallback": false,
-      "triangles": 88402,
-      "lodTriangles": 30940,
-      "fullBytes": 1308720,
-      "lodBytes": 373368
+      "triangles": 9391,
+      "lodTriangles": 4695,
+      "fullBytes": 205880,
+      "lodBytes": 84884,
+      "sha256": "0764f0ce6222e81e87c0e52264633a31a7a27a400fb4031984e3ce6420fc6c76",
+      "lodSha256": "b0760c016df10c65c53a4bdac34ab5348249013453f67238a804d8f1478309b3"
     },
     {
       "filename": "obsidian-blazer.glb",
@@ -39,7 +50,17 @@
       "triangles": 17715,
       "lodTriangles": 8175,
       "fullBytes": 645996,
-      "lodBytes": 252452
+      "lodBytes": 252452,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Baked world transforms and normalized metric scale/origin",
+        "WebP texture compression (max 1024px full, 512px LOD)",
+        "Meshopt geometry compression + simplified LOD (ratio 0.45)"
+      ],
+      "version": "4.0.0",
+      "sha256": "f0eb34e08c2b1f8b04220a5b8ca20054b24919d5d05002f8ec1e48e3fd7a0833",
+      "lodSha256": "903ea09e88db8a74515e8229c09fbb3b4b2552668593e693616adcb32892769e"
     },
     {
       "filename": "linen-tunic-shirt.glb",
@@ -58,7 +79,17 @@
       "triangles": 68468,
       "lodTriangles": 26008,
       "fullBytes": 641380,
-      "lodBytes": 269624
+      "lodBytes": 269624,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Baked world transforms and normalized metric scale/origin",
+        "WebP texture compression (max 1024px full, 512px LOD)",
+        "Meshopt geometry compression + simplified LOD (ratio 0.38)"
+      ],
+      "version": "4.0.0",
+      "sha256": "13c6aa18c399ea186769094486e01b88c314ad0d0cde57361b10aafe0693306e",
+      "lodSha256": "008ec33db9c21a0c763cfe8f064ca7cd6d05960d476f10ee2271f2b56aded210"
     },
     {
       "filename": "pleated-trousers.glb",
@@ -77,7 +108,17 @@
       "triangles": 4774,
       "lodTriangles": 2624,
       "fullBytes": 137860,
-      "lodBytes": 99824
+      "lodBytes": 99824,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Baked world transforms and normalized metric scale/origin",
+        "WebP texture compression (max 1024px full, 512px LOD)",
+        "Meshopt geometry compression + simplified LOD (ratio 0.55)"
+      ],
+      "version": "4.0.0",
+      "sha256": "ee17287b2684a74a96a286d65bbfe4c9a62aa383e158fc5444d67805fb8cf44d",
+      "lodSha256": "672f7623cb26a4f3a8476f715e68db3ade0501be9df84bfe1f3e3e3b91a9e576"
     },
     {
       "filename": "habesha-midi-dress.glb",
@@ -96,7 +137,17 @@
       "triangles": 10382,
       "lodTriangles": 4670,
       "fullBytes": 1490040,
-      "lodBytes": 345716
+      "lodBytes": 345716,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Baked world transforms and normalized metric scale/origin",
+        "WebP texture compression (max 1024px full, 512px LOD)",
+        "Meshopt geometry compression + simplified LOD (ratio 0.45)"
+      ],
+      "version": "4.0.0",
+      "sha256": "9d0969859023fec14adbf64608bb0e9548102600d8d81c9160206bbc28c3fe4f",
+      "lodSha256": "7b0c8d78620d08794d017d02daec576ef0799a40c95614118e93a6b9dac41e88"
     },
     {
       "filename": "saddle-tote.glb",
@@ -115,7 +166,17 @@
       "triangles": 4784,
       "lodTriangles": 2631,
       "fullBytes": 332556,
-      "lodBytes": 90424
+      "lodBytes": 90424,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Baked world transforms and normalized metric scale/origin",
+        "WebP texture compression (max 1024px full, 512px LOD)",
+        "Meshopt geometry compression + simplified LOD (ratio 0.55)"
+      ],
+      "version": "4.0.0",
+      "sha256": "4781360bb849aa63703fd62a6cec1f642ee199cc353f935ef5f44f7fe5e9cd6b",
+      "lodSha256": "a500515b60b0aad3232ed08ab2ac7b269840e955ff7f79fa173e1e92d1dc13e7"
     },
     {
       "filename": "travel-weekender.glb",
@@ -134,7 +195,17 @@
       "triangles": 16474,
       "lodTriangles": 7403,
       "fullBytes": 688352,
-      "lodBytes": 221156
+      "lodBytes": 221156,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Baked world transforms and normalized metric scale/origin",
+        "WebP texture compression (max 1024px full, 512px LOD)",
+        "Meshopt geometry compression + simplified LOD (ratio 0.45)"
+      ],
+      "version": "4.0.0",
+      "sha256": "b20b3b66a83cff5c3339f9da000f521a008473c22e0e9f3a3a626c9ad1df0e16",
+      "lodSha256": "b91eb426cee1fd193d66199ad51b6a93ba24f56ff7c447c82416d03dcbe24ac4"
     },
     {
       "filename": "chelsea-boot.glb",
@@ -153,7 +224,18 @@
       "triangles": 33952,
       "lodTriangles": 15276,
       "fullBytes": 375916,
-      "lodBytes": 178992
+      "lodBytes": 178992,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Baked world transforms and normalized metric scale/origin",
+        "WebP texture compression (max 1024px full, 512px LOD)",
+        "Meshopt geometry compression + simplified LOD (ratio 0.45)",
+        "Mirrored single scanned shoe with corrected triangle winding into a left/right pair"
+      ],
+      "version": "4.0.0",
+      "sha256": "fa5ae3e8453ae7a850e8a2f79f6a28b3a5bf39514def706e2c008285e1ab9fae",
+      "lodSha256": "90516bb15ea8f984dd7e30e92d0c6875f7bfbfd8b7db98a7fe68f72281718c07"
     },
     {
       "filename": "court-sneaker.glb",
@@ -172,7 +254,18 @@
       "triangles": 45400,
       "lodTriangles": 19067,
       "fullBytes": 731908,
-      "lodBytes": 259160
+      "lodBytes": 259160,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Baked world transforms and normalized metric scale/origin",
+        "WebP texture compression (max 1024px full, 512px LOD)",
+        "Meshopt geometry compression + simplified LOD (ratio 0.42)",
+        "Mirrored single scanned shoe with corrected triangle winding into a left/right pair"
+      ],
+      "version": "4.0.0",
+      "sha256": "47a0d5851e17c0892dcaba1ab04c16956f6ecb650244291e2c9da5b267bb42a6",
+      "lodSha256": "d91f1a8ffe12c7a0523ce06570af44756c9fb7b3868d1b9299e4b1ff3916970e"
     },
     {
       "filename": "solstice-cuff.glb",
@@ -191,7 +284,17 @@
       "triangles": 100000,
       "lodTriangles": 30000,
       "fullBytes": 964608,
-      "lodBytes": 346404
+      "lodBytes": 346404,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Baked world transforms and normalized metric scale/origin",
+        "WebP texture compression (max 1024px full, 512px LOD)",
+        "Meshopt geometry compression + simplified LOD (ratio 0.3)"
+      ],
+      "version": "4.0.0",
+      "sha256": "91407cf09823562b92b4bb8578ec8783c5b7cac9cd6315ac686cb86028462179",
+      "lodSha256": "791a4187cb1efab9cc27a51c0617b2d1f8892877c507a977b8bc7199045a9471"
     },
     {
       "filename": "onyx-signet-ring.glb",
@@ -210,7 +313,17 @@
       "triangles": 20018,
       "lodTriangles": 9006,
       "fullBytes": 371008,
-      "lodBytes": 143812
+      "lodBytes": 143812,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Baked world transforms and normalized metric scale/origin",
+        "WebP texture compression (max 1024px full, 512px LOD)",
+        "Meshopt geometry compression + simplified LOD (ratio 0.45)"
+      ],
+      "version": "4.0.0",
+      "sha256": "7e98a2e5b4256ef4f64437d6d864fa2008dceab5d918e412fce6590caadddce4",
+      "lodSha256": "dbcf69de91aaa66b3775208f58e51031372b9553d4aa1b35358db1cdc8a519e9"
     },
     {
       "filename": "ceramic-amphora.glb",
@@ -229,7 +342,17 @@
       "triangles": 9408,
       "lodTriangles": 4232,
       "fullBytes": 224276,
-      "lodBytes": 75096
+      "lodBytes": 75096,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Baked world transforms and normalized metric scale/origin",
+        "WebP texture compression (max 1024px full, 512px LOD)",
+        "Meshopt geometry compression + simplified LOD (ratio 0.45)"
+      ],
+      "version": "4.0.0",
+      "sha256": "852cecc3c3bed704dfeb398215c513214087c581f792d6f05eb5097c65e55ac3",
+      "lodSha256": "71fe674df5f9914d65715db95f8c95dad4c72573f948c3b874ae72620d62a671"
     },
     {
       "filename": "travertine-bowl-set.glb",
@@ -248,7 +371,17 @@
       "triangles": 9468,
       "lodTriangles": 4734,
       "fullBytes": 109444,
-      "lodBytes": 51120
+      "lodBytes": 51120,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Baked world transforms and normalized metric scale/origin",
+        "WebP texture compression (max 1024px full, 512px LOD)",
+        "Meshopt geometry compression + simplified LOD (ratio 0.5)"
+      ],
+      "version": "4.0.0",
+      "sha256": "040d9287231b12ee1c650b7de6d2564f19189df1cefd0b2b325b55f35ea047b8",
+      "lodSha256": "73e31f2b369a63d99c2645f877e19158d01c0b156d3f630ce8ef048df93cb5ef"
     },
     {
       "filename": "atelier-timepiece.glb",
@@ -267,7 +400,17 @@
       "triangles": 100002,
       "lodTriangles": 38378,
       "fullBytes": 1981384,
-      "lodBytes": 985848
+      "lodBytes": 985848,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Baked world transforms and normalized metric scale/origin",
+        "WebP texture compression (max 1024px full, 512px LOD)",
+        "Meshopt geometry compression + simplified LOD (ratio 0.35)"
+      ],
+      "version": "4.0.0",
+      "sha256": "fa48e665bf607fe0e19da43e451b5a9c6cc1a439238cde40c8a09b10b1af5edb",
+      "lodSha256": "2ae6bcbe11c78bea289336147c34538bf2526f15c5a8b2446a021c429eb57c83"
     },
     {
       "filename": "horizon-sunglasses.glb",
@@ -286,7 +429,17 @@
       "triangles": 13396,
       "lodTriangles": 6696,
       "fullBytes": 111224,
-      "lodBytes": 64992
+      "lodBytes": 64992,
+      "hasLod": true,
+      "modelRepresentation": "illustrative",
+      "modifications": [
+        "Baked world transforms and normalized metric scale/origin",
+        "WebP texture compression (max 1024px full, 512px LOD)",
+        "Meshopt geometry compression + simplified LOD (ratio 0.5)"
+      ],
+      "version": "4.0.0",
+      "sha256": "1fcf079c882c5b9d1e3b89eeea1b53a5d36d1e67b9b81d0c9c267e029ba1b248",
+      "lodSha256": "cc5df6641ceada7e6fe192a7e6eecee277db5cada15ebbcd28efaf495f0f9e74"
     }
   ]
 }

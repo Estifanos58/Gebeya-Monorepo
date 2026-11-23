@@ -8,11 +8,13 @@ Gebeya uses a **single authoritative 3D asset build pipeline** (`scripts/build-r
 | --- | --- |
 | `npm run assets:build` | Full deterministic rebuild: processes all 6 VALID avatars + skin-aware LODs, all 15 display GLBs + LODs, and all 8 re-rigged wearable GLBs + LODs, and regenerates manifests with SHA-256 hashes. |
 | `npm run assets:build:avatars` | Rebuilds genuine skin-aware avatar LODs (`avatar-*.lod.glb`) for all 6 VALID avatars and synchronizes hashes and provenance across both manifests without re-downloading display/wearable sources. |
-| `npm run assets:verify` | Parses every full and LOD GLB with Three.js `GLTFLoader` + `MeshoptDecoder`, checks SHA-256 hashes against manifests, rejects duplicate full/LOD files, enforces avatar & catalog LOD reduction thresholds, verifies attribution metadata, and validates all 48 (8 wearables × 6 avatars) skeleton bindings. |
+| `npm run assets:verify` | Parses every full and LOD GLB with Three.js `GLTFLoader` + `MeshoptDecoder`, checks SHA-256 hashes against manifests, rejects duplicate full/LOD files, enforces avatar & catalog LOD reduction thresholds, verifies matching studio product photographs, verifies attribution metadata, and validates all 48 (8 wearables × 6 avatars) skeleton bindings. |
+| `npm run assets:render-photos` | Deterministically renders 960×720 editorial studio photographs directly from all 15 real-world display GLBs (`public/assets/models/*.glb`) into `public/assets/products/<slug>.jpg` so every 2D product image matches its 3D model 1-to-1. Supports `--only=<slug>`. |
 
 Additional CLI flags supported directly by `node scripts/build-real-3d-catalog.mjs`:
 - `--avatars-only`: regenerate avatar LODs and sync manifest hashes/counts.
 - `--catalog-only`: rebuild the 15 display models and 8 wearables while preserving existing avatar records.
+- `--only=<key>`: rebuild a single display asset (and its paired wearable if present) and update manifests.
 - `--sync-manifests`: recompute exact byte sizes, triangle counts, and SHA-256 hashes from GLBs already on disk.
 - `--redownload-avatars`: force re-fetching upstream VALID avatar GLBs from GitHub before regenerating LODs.
 
