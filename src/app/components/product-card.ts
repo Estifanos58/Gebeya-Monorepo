@@ -1,14 +1,23 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
 import { Product } from '../models/marketplace';
 import { CatalogRepository } from '../services/catalog';
 import { ShowroomStore } from '../services/showroom-store';
 import { UserActivityStore } from '../services/user-activity';
+import { ProductCard3dPreview } from './product-card-3d-preview';
 
 @Component({
   selector: 'app-product-card',
-  imports: [MatIconModule, RouterLink],
+  imports: [MatIconModule, RouterLink, ProductCard3dPreview],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <article
@@ -19,10 +28,23 @@ import { UserActivityStore } from '../services/user-activity';
         [style.backgroundColor]="product().fallbackTone"
       >
         <a
-          [routerLink]="['/products', product().slug]"
+          [routerLink]="primaryRoute()"
           class="block h-full w-full"
+          [attr.aria-label]="
+            preferTryOnNavigation() && isWearable()
+              ? 'Try on ' + product().name + ' in Virtual Fashion Studio'
+              : 'Inspect ' + product().name + ' in 3D'
+          "
         >
-          @if (!imgFailed()) {
+          @if (enable3dPreview() && product().modelUrl) {
+            <app-product-card-3d-preview
+              [modelUrl]="product().modelUrl!"
+              [tintHex]="defaultSwatchHex()"
+              [targetDimensionsM]="product().targetDimensionsM"
+              [fallbackImageUrl]="product().imageUrl"
+              [altText]="product().name"
+            />
+          } @else if (!imgFailed()) {
             <img
               [src]="product().imageUrl"
               [alt]="product().name"
@@ -45,7 +67,7 @@ import { UserActivityStore } from '../services/user-activity';
         <button
           type="button"
           (click)="toggleSave($event)"
-          class="absolute top-2.5 right-2.5 inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#171513]/12 bg-[#FAF8F5]/95 text-[#171513] shadow-xs transition-colors hover:border-[#B08948] cursor-pointer"
+          class="absolute top-2.5 right-2.5 z-20 inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#171513]/12 bg-[#FAF8F5]/95 text-[#171513] shadow-xs transition-colors hover:border-[#B08948] cursor-pointer"
           [attr.aria-label]="isWishlisted() ? 'Remove from wishlist' : 'Save to wishlist'"
           [attr.aria-pressed]="isWishlisted()"
         >
@@ -70,12 +92,12 @@ import { UserActivityStore } from '../services/user-activity';
               {{ vendorName() }}
             </a>
             <span class="shrink-0 text-[#B08948]">
-              {{ categoryShortLabel() }}@if (product().modelUrl) { · 3D }
+              {{ categoryShortLabel() }}@if (isWearable()) { · Try-On } @else if (product().modelUrl) { · 3D }
             </span>
           </div>
 
           <a
-            [routerLink]="['/products', product().slug]"
+            [routerLink]="primaryRoute()"
             class="mt-1.5 block font-display text-xl font-medium leading-snug text-[#171513] group-hover:text-[#947034] transition-colors"
           >
             {{ product().name }}
@@ -86,7 +108,7 @@ import { UserActivityStore } from '../services/user-activity';
           </p>
         </div>
 
-        <div class="mt-4 flex items-center justify-between border-t border-[#171513]/8 pt-3.5">
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#171513]/8 pt-3.5">
           <div class="flex items-baseline gap-2">
             <span class="tabular-nums text-sm font-semibold text-[#171513]">
               \${{ product().price.toLocaleString() }}
@@ -97,23 +119,41 @@ import { UserActivityStore } from '../services/user-activity';
           </div>
 
           <div class="flex items-center gap-1.5">
-            @if (allowQuickInspect()) {
-              <button
-                type="button"
-                (click)="quickInspect.emit(product().id)"
-                class="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg border border-[#171513]/15 px-2.5 py-1.5 text-[11px] font-medium text-[#171513] hover:border-[#B08948] hover:text-[#947034] transition-colors cursor-pointer"
-                aria-label="Quick preview product"
+            @if (isWearable()) {
+              <a
+                [routerLink]="['/try-on', product().slug]"
+                class="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg bg-[#171513] px-2.5 py-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-[#FAF8F5] hover:bg-[#2E2A26] transition-colors"
+                [attr.aria-label]="'Try on ' + product().name"
               >
-                <mat-icon class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px]">visibility</mat-icon>
-                <span>Preview</span>
-              </button>
+                <mat-icon class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px]">checkroom</mat-icon>
+                <span>Try On</span>
+              </a>
+              <a
+                [routerLink]="['/products', product().slug]"
+                class="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg border border-[#171513]/15 px-2.5 py-1.5 text-[11px] font-medium text-[#171513] hover:border-[#B08948] hover:text-[#947034] transition-colors"
+                [attr.aria-label]="'Inspect ' + product().name + ' standalone 3D model'"
+              >
+                <span>Inspect</span>
+              </a>
+            } @else {
+              @if (allowQuickInspect()) {
+                <button
+                  type="button"
+                  (click)="quickInspect.emit(product().id)"
+                  class="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg border border-[#171513]/15 px-2.5 py-1.5 text-[11px] font-medium text-[#171513] hover:border-[#B08948] hover:text-[#947034] transition-colors cursor-pointer"
+                  aria-label="Quick preview product"
+                >
+                  <mat-icon class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px]">visibility</mat-icon>
+                  <span>Preview</span>
+                </button>
+              }
+              <a
+                [routerLink]="['/products', product().slug]"
+                class="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg bg-[#171513] px-3 py-1.5 text-[11px] font-medium uppercase tracking-[0.1em] text-[#FAF8F5] hover:bg-[#2E2A26] transition-colors"
+              >
+                <span>Inspect</span>
+              </a>
             }
-            <a
-              [routerLink]="['/products', product().slug]"
-              class="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg bg-[#171513] px-3 py-1.5 text-[11px] font-medium uppercase tracking-[0.1em] text-[#FAF8F5] hover:bg-[#2E2A26] transition-colors"
-            >
-              <span>Inspect</span>
-            </a>
           </div>
         </div>
       </div>
@@ -127,6 +167,10 @@ export class ProductCard {
 
   readonly product = input.required<Product>();
   readonly allowQuickInspect = input<boolean>(false);
+  /** Enables live auto-rotating 3D GLB previews (used on Fashion & Footwear category pages) */
+  readonly enable3dPreview = input<boolean>(false);
+  /** Routes card clicks on supported wearable items straight into Virtual Fashion Studio */
+  readonly preferTryOnNavigation = input<boolean>(false);
   readonly quickInspect = output<string>();
 
   protected readonly imgFailed = signal(false);
@@ -139,6 +183,17 @@ export class ProductCard {
   protected readonly vendorSlug = computed(() => this.vendor()?.slug ?? '');
   protected readonly isWishlisted = computed(() =>
     this.activity.wishlistIds().includes(this.product().id),
+  );
+  protected readonly isWearable = computed(() =>
+    Boolean(this.product().wearableModelUrl),
+  );
+  protected readonly defaultSwatchHex = computed(
+    () => this.product().variants[0]?.swatchHex ?? '#D8CFC2',
+  );
+  protected readonly primaryRoute = computed(() =>
+    this.preferTryOnNavigation() && this.isWearable()
+      ? ['/try-on', this.product().slug]
+      : ['/products', this.product().slug],
   );
 
   protected readonly categoryShortLabel = computed(() => {

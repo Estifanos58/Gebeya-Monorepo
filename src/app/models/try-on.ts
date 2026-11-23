@@ -1,27 +1,29 @@
-export const CANONICAL_SKELETON_ID = 'gebeya-humanoid-v1';
-export const CANONICAL_RIG_VERSION = '1.0.0';
+export const CANONICAL_SKELETON_ID = 'valid-humanoid-v2';
+export const CANONICAL_RIG_VERSION = '2.0.0';
 
 export const CANONICAL_BONE_NAMES = [
-  'Root',
   'Hips',
   'Spine',
-  'Chest',
+  'Spine1',
+  'Spine2',
   'Neck',
   'Head',
   'LeftShoulder',
-  'LeftUpperArm',
-  'LeftLowerArm',
+  'LeftArm',
+  'LeftForeArm',
   'LeftHand',
   'RightShoulder',
-  'RightUpperArm',
-  'RightLowerArm',
+  'RightArm',
+  'RightForeArm',
   'RightHand',
-  'LeftUpperLeg',
-  'LeftLowerLeg',
+  'LeftUpLeg',
+  'LeftLeg',
   'LeftFoot',
-  'RightUpperLeg',
-  'RightLowerLeg',
+  'LeftToeBase',
+  'RightUpLeg',
+  'RightLeg',
   'RightFoot',
+  'RightToeBase',
 ] as const;
 
 export type CanonicalBoneName = (typeof CANONICAL_BONE_NAMES)[number];
@@ -89,6 +91,9 @@ export interface AvatarDefinition {
   supportedAnimationIds: readonly string[];
   defaultScale: number;
   license: string;
+  creator?: string;
+  source?: string;
+  licenseUrl?: string;
 }
 
 export interface WearableGarment {
@@ -110,6 +115,9 @@ export interface WearableGarment {
   availableSizes: readonly string[];
   supportsFootwearFocus: boolean;
   license: string;
+  creator?: string;
+  source?: string;
+  licenseUrl?: string;
   supportedBodyShapes?: readonly AvatarBodyShape[];
   supportedAvatarIds?: readonly string[];
 }

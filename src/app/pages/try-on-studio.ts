@@ -91,7 +91,7 @@ const SLOT_DISPLAY_NAMES: Record<GarmentSlot, string> = {
             <div class="flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.18em] text-[#8E6C34]">
               <span>Gebeya Virtual Fashion Studio</span>
               <span aria-hidden="true">·</span>
-              <span class="text-[#6F665B]">Canonical Rig v1.0</span>
+              <span class="text-[#6F665B]">VALID Digital Humans · Rig v2.0</span>
             </div>
             <h1 class="font-display text-xl font-medium tracking-tight text-[#181614] sm:text-2xl">
               3D Avatar Try-On &amp; Outfit Builder
@@ -239,7 +239,7 @@ const SLOT_DISPLAY_NAMES: Record<GarmentSlot, string> = {
                     [src]="avatar.thumbnailUrl"
                     [alt]="avatar.name + ' virtual fashion model portrait'"
                     referrerpolicy="no-referrer"
-                    class="h-full w-full object-cover"
+                    class="h-full w-full object-cover object-top"
                   />
                 </div>
                 <div class="min-w-0 flex-1">
@@ -263,6 +263,30 @@ const SLOT_DISPLAY_NAMES: Record<GarmentSlot, string> = {
               </button>
             }
           </div>
+
+          <details class="mt-auto border-t border-[#181614]/10 px-4 py-3 text-[11px] text-[#6F665B]">
+            <summary class="cursor-pointer font-semibold uppercase tracking-[0.14em] text-[#5C544B] hover:text-[#181614]">
+              3D Asset Licenses &amp; Credits
+            </summary>
+            <ul class="mt-2 space-y-1.5 leading-relaxed">
+              <li>
+                <strong class="text-[#181614]">Digital Humans:</strong> VALID Dataset (Tiffany Do,
+                <span class="font-medium">MIT License</span>).
+              </li>
+              <li>
+                <strong class="text-[#181614]">Court Sneakers:</strong> Shopify MaterialsVariantsShoe
+                (<span class="font-medium">CC-BY-4.0</span>).
+              </li>
+              <li>
+                <strong class="text-[#181614]">Eyewear:</strong> Eric Chadwick / DGG SunglassesKhronos
+                (<span class="font-medium">CC-BY-4.0</span>).
+              </li>
+              <li>
+                <strong class="text-[#181614]">Fabric &amp; Leather PBR:</strong> Poly Haven 1K Scans
+                (<span class="font-medium">CC0-1.0</span>).
+              </li>
+            </ul>
+          </details>
         </aside>
 
         <!-- CENTER PANEL: 3D Avatar Runway Viewport -->
@@ -429,7 +453,7 @@ const SLOT_DISPLAY_NAMES: Record<GarmentSlot, string> = {
                     [src]="tryOn.selectedAvatar().thumbnailUrl"
                     [alt]="tryOn.selectedAvatar().name + ' studio reference'"
                     referrerpolicy="no-referrer"
-                    class="h-64 w-48 rounded-2xl border border-[#181614]/12 bg-[#EDE6DA] object-cover shadow-sm"
+                    class="h-64 w-48 rounded-2xl border border-[#181614]/12 bg-[#EDE6DA] object-cover object-top shadow-sm"
                   />
                   <div class="max-w-xs space-y-2.5">
                     <p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#8E6C34]">

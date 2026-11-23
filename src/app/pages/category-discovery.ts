@@ -47,13 +47,24 @@ type ProductSortMode = 'featured' | 'price-asc' | 'price-desc' | 'name-asc';
                   {{ cat.description }}
                 </p>
               </div>
-              <a
-                routerLink="/stores"
-                class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#171513]/15 bg-[#F4F1EC] px-4 py-2.5 text-xs font-medium uppercase tracking-[0.12em] text-[#171513] hover:border-[#171513]"
-              >
-                <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">storefront</mat-icon>
-                <span>All Vendors</span>
-              </a>
+              <div class="flex flex-wrap items-center gap-2.5">
+                @if (isInteractive3dCategory()) {
+                  <a
+                    routerLink="/try-on"
+                    class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#171513] px-4 py-2.5 text-xs font-medium uppercase tracking-[0.12em] text-[#FAF8F5] transition-colors hover:bg-[#2E2A26]"
+                  >
+                    <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">checkroom</mat-icon>
+                    <span>Virtual Try-On Studio</span>
+                  </a>
+                }
+                <a
+                  routerLink="/stores"
+                  class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#171513]/15 bg-[#F4F1EC] px-4 py-2.5 text-xs font-medium uppercase tracking-[0.12em] text-[#171513] hover:border-[#171513]"
+                >
+                  <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">storefront</mat-icon>
+                  <span>All Vendors</span>
+                </a>
+              </div>
             </div>
 
             <!-- Category Switcher Tabs -->
@@ -178,6 +189,8 @@ type ProductSortMode = 'featured' | 'price-asc' | 'price-desc' | 'name-asc';
                   <app-product-card
                     [product]="item"
                     [allowQuickInspect]="true"
+                    [enable3dPreview]="true"
+                    [preferTryOnNavigation]="isInteractive3dCategory()"
                     (quickInspect)="showroom.selectProduct($event)"
                   />
                 }
@@ -238,6 +251,11 @@ export class CategoryDiscoveryPage {
   protected readonly category = computed(() =>
     this.catalog.getCategoryBySlug(this.categorySlug()) ?? null,
   );
+
+  protected readonly isInteractive3dCategory = computed(() => {
+    const slug = this.category()?.slug;
+    return slug === 'fashion' || slug === 'footwear';
+  });
 
   protected readonly categoryVendors = computed(() => {
     const cat = this.category();

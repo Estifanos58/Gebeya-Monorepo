@@ -197,3 +197,38 @@ export function createShowroomMaterials(
     },
   };
 }
+
+const _tintTarget = new THREE.Color();
+const _tintWhite = new THREE.Color(0xffffff);
+
+/**
+ * Applies a colorway variant swatch to cloned PBR materials without crushing or
+ * washing out baked photographic/artist diffuse maps on real-world 3D scans.
+ * - On textured real-world PBR materials (`mat.map`): preserves natural studio
+ *   photographic color (`#FFFFFF` multiplier) for primary/default variants or
+ *   bright ivory swatches, and applies a gentle 32% harmonic glaze for secondary swatches.
+ * - On untextured solid materials (`!mat.map`): applies the exact swatch hex.
+ */
+export function applyPhotorealisticVariantTint(
+  materials: readonly THREE.MeshStandardMaterial[],
+  tintHex: string,
+  preserveOriginalColor = false,
+): void {
+  _tintTarget.set(tintHex);
+  const lum =
+    _tintTarget.r * 0.299 + _tintTarget.g * 0.587 + _tintTarget.b * 0.114;
+
+  for (const mat of materials) {
+    if (mat.map) {
+      if (preserveOriginalColor || lum > 0.8) {
+        mat.color.copy(_tintWhite);
+      } else {
+        mat.color.copy(_tintWhite).lerp(_tintTarget, 0.32);
+      }
+    } else {
+      mat.color.copy(_tintTarget);
+    }
+    mat.needsUpdate = true;
+  }
+}
+

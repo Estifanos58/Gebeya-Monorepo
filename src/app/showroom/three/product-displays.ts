@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Product, ShowroomDisplaySlot } from '../../models/marketplace';
 import { ModelInstanceHandle } from '../../services/asset-loader';
-import { ShowroomMaterials } from './materials';
+import { applyPhotorealisticVariantTint, ShowroomMaterials } from './materials';
 import { ProceduralTextureSet } from './textures';
 
 export interface ProductDisplayRig {
@@ -290,9 +290,8 @@ export function buildProductDisplayRig(
   let currentTintHex = initialHex;
 
   const applyTintToHandle = (handle: ModelInstanceHandle, hex: string): void => {
-    for (const mat of handle.tintMaterials) {
-      mat.color.set(hex);
-    }
+    const isDefaultVariant = hex.toLowerCase() === initialHex.toLowerCase();
+    applyPhotorealisticVariantTint(handle.tintMaterials, hex, isDefaultVariant);
   };
 
   return {

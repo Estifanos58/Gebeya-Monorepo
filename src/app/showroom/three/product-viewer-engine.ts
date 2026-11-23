@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Product, QualityProfile } from '../../models/marketplace';
 import { AssetLoader, ModelInstanceHandle } from '../../services/asset-loader';
+import { applyPhotorealisticVariantTint } from './materials';
 import { detectWebGLSupport, resolveQualitySettings } from './render-quality';
 
 export type ProductViewPreset = 'front' | 'back' | 'left' | 'right';
@@ -263,9 +264,7 @@ export class ProductViewerEngine {
       }
       this.activeHandle = handle;
       this.anchor.rotation.y = 0;
-      for (const mat of handle.tintMaterials) {
-        mat.color.set(this.currentTintHex);
-      }
+      this.applySmartTint(handle, this.currentTintHex);
       this.anchor.add(handle.scene);
 
       this.frameCameraToObject(handle.scene);
@@ -372,11 +371,16 @@ export class ProductViewerEngine {
   setTintHex(hex: string): void {
     this.currentTintHex = hex;
     if (this.activeHandle) {
-      for (const mat of this.activeHandle.tintMaterials) {
-        mat.color.set(hex);
-      }
+      this.applySmartTint(this.activeHandle, hex);
       this.requestRender();
     }
+  }
+
+  private applySmartTint(handle: ModelInstanceHandle, hex: string): void {
+    const defaultHex = this.activeProduct?.variants[0]?.threeTintHex;
+    const isDefaultVariant =
+      typeof defaultHex === 'string' && hex.toLowerCase() === defaultHex.toLowerCase();
+    applyPhotorealisticVariantTint(handle.tintMaterials, hex, isDefaultVariant);
   }
 
   setQualityProfile(profile: QualityProfile): void {

@@ -20,6 +20,8 @@ import { resolveQualitySettings } from './showroom/three/render-quality';
 import { sharedRenderResourceCache } from './showroom/three/resource-cache';
 import {
   bindGarmentToAvatarSkeleton,
+  buildValidRunwayIdleClip,
+  captureAvatarRestPose,
   TRYON_VIEW_PRESETS,
 } from './showroom/three/tryon-studio-engine';
 
@@ -206,14 +208,25 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     fixture.destroy();
   });
 
-  it('should index 52+ vendors, 6 categories, 12 unique GLB URLs, and grouped search suggestions', () => {
+  it('should index 52+ vendors, 6 categories, 15 unique real-world GLB URLs, and grouped search suggestions', () => {
     const catalog = TestBed.inject(CatalogRepository);
 
     const stats = catalog.getIndexStats();
     expect(stats.categories).toBe(6);
     expect(stats.vendors).toBeGreaterThanOrEqual(52);
     expect(stats.products).toBeGreaterThanOrEqual(115);
-    expect(stats.uniqueModelUrls).toBe(12);
+    expect(stats.uniqueModelUrls).toBe(15);
+
+    // Dedicated real-world display GLBs for shirt, trousers, and midi dress (no shared overcoat fallback)
+    expect(catalog.getProductById('prod-addis-linen-shirt')?.displayModelUrl).toBe(
+      '/assets/models/linen-tunic-shirt.glb',
+    );
+    expect(catalog.getProductById('prod-entoto-trousers')?.displayModelUrl).toBe(
+      '/assets/models/pleated-trousers.glb',
+    );
+    expect(catalog.getProductById('prod-axum-column-dress')?.displayModelUrl).toBe(
+      '/assets/models/habesha-midi-dress.glb',
+    );
 
     // O(1) Map lookups match array records
     const addis = catalog.getVendorBySlug('addis-atelier');
@@ -664,13 +677,20 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     const cart = TestBed.inject(CartStore);
     const router = TestBed.inject(Router);
 
-    // 1. All 6 diverse avatars & 8 verified wearables share canonical gebeya-humanoid-v1
+    // 1. All 6 diverse VALID MIT avatars & 8 verified wearables share canonical valid-humanoid-v2
     expect(tryOn.avatars.length).toBe(6);
     expect(tryOn.wearables.length).toBe(8);
-    expect(CANONICAL_BONE_NAMES.length).toBe(20);
+    expect(CANONICAL_BONE_NAMES.length).toBe(22);
 
     for (const avatar of tryOn.avatars) {
+      expect(avatar.license).toBe('MIT');
+      expect(avatar.thumbnailUrl).toMatch(/\.jpg$/);
+      expect(avatar.creator).toBeTruthy();
       for (const wearable of tryOn.wearables) {
+        expect(wearable.license).toBeTruthy();
+        expect(wearable.creator).toBeTruthy();
+        expect((wearable.creator ?? '').toLowerCase()).not.toContain('gebeya');
+        expect(wearable.source).toBeTruthy();
         expect(isGarmentCompatibleWithAvatar(wearable, avatar)).toBe(true);
       }
     }
@@ -774,8 +794,8 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     const prefs = TestBed.inject(PreferencesService);
 
     // Versioned cache URLs
-    expect(buildVersionedAssetUrl('/assets/models/shemma-overcoat.glb')).toContain('?v=2026.1');
-    expect(buildVersionedAssetUrl('/assets/models/test.glb?foo=1')).toContain('&v=2026.1');
+    expect(buildVersionedAssetUrl('/assets/models/shemma-overcoat.glb')).toContain('?v=2026.3');
+    expect(buildVersionedAssetUrl('/assets/models/test.glb?foo=1')).toContain('&v=2026.3');
 
     // Real HTTP download cancellation via AbortController when all waiters abort
     let capturedSignal: AbortSignal | undefined;
@@ -815,5 +835,151 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     prefs.toggleLocale();
     expect(prefs.locale()).toBe('am');
     expect(prefs.t('tryOnStudio')).toBe('የልብስ ሙከራ');
+  });
+
+  it('should calibrate VALID 0.01-scaled skeletons for garment & dual-foot binding and generate relaxed runway A-pose animation', () => {
+    // Construct a realistic 0.01-scaled VALID-style avatar skeleton (matching Hips scale = 0.01)
+    const avatarRoot = new THREE.Group();
+    const hips = new THREE.Bone();
+    hips.name = 'Hips';
+    hips.position.set(0, 1.01, -0.015);
+    hips.scale.set(0.01, 0.01, 0.01);
+
+    const spine2 = new THREE.Bone();
+    spine2.name = 'Spine2';
+    spine2.position.set(0, 22, 0);
+    hips.add(spine2);
+
+    const head = new THREE.Bone();
+    head.name = 'Head';
+    head.position.set(0, 38, 6);
+    spine2.add(head);
+
+    const leftArm = new THREE.Bone();
+    leftArm.name = 'LeftArm';
+    leftArm.position.set(19, 20, 0);
+    spine2.add(leftArm);
+
+    const rightArm = new THREE.Bone();
+    rightArm.name = 'RightArm';
+    rightArm.position.set(-19, 20, 0);
+    spine2.add(rightArm);
+
+    const leftFoot = new THREE.Bone();
+    leftFoot.name = 'LeftFoot';
+    leftFoot.position.set(8.1, -92, 4.5);
+    hips.add(leftFoot);
+
+    const rightFoot = new THREE.Bone();
+    rightFoot.name = 'RightFoot';
+    rightFoot.position.set(-8.1, -92, 4.5);
+    hips.add(rightFoot);
+
+    avatarRoot.add(hips);
+    avatarRoot.updateMatrixWorld(true);
+    const avatarSkel = new THREE.Skeleton([hips, spine2, head, leftArm, rightArm, leftFoot, rightFoot]);
+    avatarSkel.calculateInverses();
+
+    // 1. Capture rest pose and build relaxed runway A-pose clip
+    const restPose = captureAvatarRestPose(avatarRoot, avatarSkel);
+    expect(restPose.bonePositions.get('Head')!.y).toBeCloseTo(1.61, 2);
+
+    const runwayClip = buildValidRunwayIdleClip(restPose);
+    expect(runwayClip).not.toBeNull();
+    expect(runwayClip!.name).toBe('valid_runway_idle');
+    expect(runwayClip!.duration).toBe(4.5);
+    const trackNames = runwayClip!.tracks.map((t) => t.name);
+    expect(trackNames).toContain('LeftArm.quaternion');
+    expect(trackNames).toContain('RightArm.quaternion');
+    expect(trackNames).toContain('Spine2.quaternion');
+    expect(trackNames).toContain('Head.quaternion');
+
+    // 2. Build a meter-space (scale = 1) garment SkinnedMesh and verify scale-canceling binding
+    const gRoot = new THREE.Group();
+    const gHead = new THREE.Bone();
+    gHead.name = 'Head';
+    gHead.position.set(0, 1.55, 0.059);
+    const gLeftFoot = new THREE.Bone();
+    gLeftFoot.name = 'LeftFoot';
+    gLeftFoot.position.set(0.08, 0.096, 0.03);
+    gRoot.add(gHead, gLeftFoot);
+    gRoot.updateMatrixWorld(true);
+
+    const gSkel = new THREE.Skeleton([gHead, gLeftFoot]);
+    gSkel.calculateInverses();
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 1.58, 0.14], 3));
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute([0, 0, 0, 0], 4));
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute([1, 0, 0, 0], 4));
+    const mesh = new THREE.SkinnedMesh(geo, new THREE.MeshStandardMaterial());
+    mesh.bind(gSkel);
+    gRoot.add(mesh);
+
+    expect(bindGarmentToAvatarSkeleton(gRoot, avatarSkel, restPose)).toBe(1);
+
+    // At rest pose, B_avatar_world * IBM_head * v_head must preserve meter scale (1.0, NOT 0.01!)
+    // and shift vertex Y by (avatarHeadY - garmentHeadY) = +0.06m
+    const headMatrix = new THREE.Matrix4().multiplyMatrices(
+      head.matrixWorld,
+      mesh.skeleton.boneInverses[0],
+    );
+    const transformedHeadVert = new THREE.Vector3(0, 1.58, 0.14).applyMatrix4(headMatrix);
+    expect(transformedHeadVert.y).toBeCloseTo(1.64, 2);
+
+    // And floor-locked LeftFoot bone keeps Y = 0.000 flush on the runway plinth!
+    const footMatrix = new THREE.Matrix4().multiplyMatrices(
+      leftFoot.matrixWorld,
+      mesh.skeleton.boneInverses[1],
+    );
+    const transformedSoleVert = new THREE.Vector3(0.08, 0.0, 0.03).applyMatrix4(footMatrix);
+    expect(transformedSoleVert.y).toBeCloseTo(0.0, 3);
+
+    geo.dispose();
+    (mesh.material as THREE.Material).dispose();
+    mesh.skeleton.dispose();
+    avatarSkel.dispose();
+  });
+
+  it('should render 3D previews and Try On actions on Fashion & Footwear category pages and navigate directly into Virtual Fashion Studio', async () => {
+    const router = TestBed.inject(Router);
+    const tryOn = TestBed.inject(TryOnStore);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+
+    // 1. Footwear category renders live 3D preview cards and Try On CTAs for both Chelsea Boots & Court Sneakers
+    expect(await router.navigateByUrl('/categories/footwear')).toBe(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const host = fixture.nativeElement as HTMLElement;
+    const previewHosts = host.querySelectorAll('app-product-card-3d-preview');
+    expect(previewHosts.length).toBeGreaterThan(0);
+
+    const tryOnLinks = Array.from(host.querySelectorAll('a[href*="/try-on/"]'));
+    expect(tryOnLinks.length).toBeGreaterThanOrEqual(2);
+    expect(host.textContent).toContain('Try On');
+    expect(host.textContent).toContain('Virtual Try-On Studio');
+
+    // 2. Fashion & Leather Goods categories also render live 3D preview cards
+    expect(await router.navigateByUrl('/categories/fashion')).toBe(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(host.querySelectorAll('app-product-card-3d-preview').length).toBeGreaterThan(0);
+
+    expect(await router.navigateByUrl('/categories/leather-goods')).toBe(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(host.querySelectorAll('app-product-card-3d-preview').length).toBeGreaterThan(0);
+
+    // 3. Navigating from a footwear card into /try-on/alabaster-court-sneaker equips the Shopify Court Sneaker automatically
+    tryOn.clearOutfit();
+    expect(await router.navigateByUrl('/try-on/alabaster-court-sneaker')).toBe(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(router.url).toBe('/try-on/alabaster-court-sneaker');
+    expect(tryOn.wornGarments().footwear?.garmentId).toBe('garment-court-sneakers');
+    expect(tryOn.footwearFocusMode()).toBe(true);
+
+    fixture.destroy();
   });
 });
