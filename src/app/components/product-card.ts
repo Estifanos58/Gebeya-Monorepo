@@ -11,6 +11,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
 import { Product } from '../models/marketplace';
 import { CatalogRepository } from '../services/catalog';
+import { PreferencesService } from '../services/preferences';
 import { ShowroomStore } from '../services/showroom-store';
 import { UserActivityStore } from '../services/user-activity';
 import { ProductCard3dPreview } from './product-card-3d-preview';
@@ -36,9 +37,9 @@ import { ProductCard3dPreview } from './product-card-3d-preview';
               : 'Inspect ' + product().name + ' in 3D'
           "
         >
-          @if (enable3dPreview() && product().modelUrl) {
+          @if (enable3dPreview() && previewModelUrl()) {
             <app-product-card-3d-preview
-              [modelUrl]="product().modelUrl!"
+              [modelUrl]="previewModelUrl()!"
               [tintHex]="defaultSwatchHex()"
               [targetDimensionsM]="product().targetDimensionsM"
               [fallbackImageUrl]="product().imageUrl"
@@ -106,15 +107,21 @@ import { ProductCard3dPreview } from './product-card-3d-preview';
           <p class="mt-1 line-clamp-2 text-xs leading-relaxed text-[#686259]">
             {{ product().tagline }}
           </p>
+
+          @if (enable3dPreview() && isIllustrativePreview()) {
+            <p class="mt-2 text-[10px] leading-snug text-[#7A7268]">
+              {{ prefs.t('illustrativePreviewNotice') }}
+            </p>
+          }
         </div>
 
         <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#171513]/8 pt-3.5">
           <div class="flex items-baseline gap-2">
             <span class="tabular-nums text-sm font-semibold text-[#171513]">
-              \${{ product().price.toLocaleString() }}
+              {{ prefs.formatPrice(product().price) }}
             </span>
             <span class="text-[11px] text-[#686259]">
-              {{ product().variants.length }} finishes
+              {{ product().variants.length }} {{ prefs.t('finishes') }}
             </span>
           </div>
 
@@ -126,14 +133,14 @@ import { ProductCard3dPreview } from './product-card-3d-preview';
                 [attr.aria-label]="'Try on ' + product().name"
               >
                 <mat-icon class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px]">checkroom</mat-icon>
-                <span>Try On</span>
+                <span>{{ prefs.t('tryOnAction') }}</span>
               </a>
               <a
                 [routerLink]="['/products', product().slug]"
                 class="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg border border-[#171513]/15 px-2.5 py-1.5 text-[11px] font-medium text-[#171513] hover:border-[#B08948] hover:text-[#947034] transition-colors"
                 [attr.aria-label]="'Inspect ' + product().name + ' standalone 3D model'"
               >
-                <span>Inspect</span>
+                <span>{{ prefs.t('inspectAction') }}</span>
               </a>
             } @else {
               @if (allowQuickInspect()) {
@@ -151,7 +158,7 @@ import { ProductCard3dPreview } from './product-card-3d-preview';
                 [routerLink]="['/products', product().slug]"
                 class="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg bg-[#171513] px-3 py-1.5 text-[11px] font-medium uppercase tracking-[0.1em] text-[#FAF8F5] hover:bg-[#2E2A26] transition-colors"
               >
-                <span>Inspect</span>
+                <span>{{ prefs.t('inspectAction') }}</span>
               </a>
             }
           </div>
@@ -164,6 +171,7 @@ export class ProductCard {
   private readonly catalog = inject(CatalogRepository);
   private readonly activity = inject(UserActivityStore);
   private readonly showroom = inject(ShowroomStore);
+  protected readonly prefs = inject(PreferencesService);
 
   readonly product = input.required<Product>();
   readonly allowQuickInspect = input<boolean>(false);
@@ -186,6 +194,13 @@ export class ProductCard {
   );
   protected readonly isWearable = computed(() =>
     Boolean(this.product().wearableModelUrl),
+  );
+  protected readonly previewModelUrl = computed(() => {
+    const p = this.product();
+    return p.lodDisplayModelUrl || p.lodModelUrl || p.displayModelUrl || p.modelUrl || null;
+  });
+  protected readonly isIllustrativePreview = computed(
+    () => this.product().modelRepresentation !== 'exact',
   );
   protected readonly defaultSwatchHex = computed(
     () => this.product().variants[0]?.swatchHex ?? '#D8CFC2',

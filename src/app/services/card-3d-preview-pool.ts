@@ -15,6 +15,8 @@ export interface Card3dPreviewRegistration {
   onError?: () => void;
 }
 
+type PreviewLoadState = 'idle' | 'queued' | 'loading' | 'loaded' | 'error';
+
 interface ActivePreviewItem {
   id: number;
   canvas: HTMLCanvasElement;
@@ -26,19 +28,37 @@ interface ActivePreviewItem {
   hovered: boolean;
   yaw: number;
   pitch: number;
+  loadState: PreviewLoadState;
   handle: ModelInstanceHandle | null;
   scene: THREE.Scene | null;
-  abortController: AbortController;
+  abortController: AbortController | null;
   disposed: boolean;
   renderedOnce: boolean;
   onReady?: () => void;
   onError?: () => void;
 }
 
+export interface Card3dPreviewPoolStats {
+  registered: number;
+  visible: number;
+  loaded: number;
+  queued: number;
+  inFlight: number;
+  prefersReducedMotion: boolean;
+  webglSupported: boolean;
+}
+
+const MAX_CONCURRENT_LOADS = 3;
+const MAX_RENDERS_PER_FRAME = 6;
+const TARGET_FRAME_INTERVAL_MS = 1000 / 24;
+
 /**
  * Shared singleton WebGL preview pool for auto-rotating 3D product cards on category pages.
- * Uses ONE offscreen Three.js WebGLRenderer and blits rendered frames onto visible card
- * 2D canvases so browsing dozens of 3D cards never exceeds browser WebGL context limits.
+ * Uses ONE offscreen Three.js WebGLRenderer and blits frames onto visible card 2D canvases:
+ * - Strictly defers GLB network downloads until IntersectionObserver marks a card visible.
+ * - Caps concurrent downloads/decodes and cancels queued loads if cards scroll offscreen.
+ * - Pauses RAF when all cards are offscreen, tab is hidden, or prefers-reduced-motion is active.
+ * - Disposes geometries, cloned materials, and stage resources cleanly on unregister/destroy.
  */
 @Injectable({ providedIn: 'root' })
 export class Card3dPreviewPool implements OnDestroy {
@@ -46,7 +66,10 @@ export class Card3dPreviewPool implements OnDestroy {
   private readonly assetLoader = inject(AssetLoader);
 
   private readonly items = new Map<number, ActivePreviewItem>();
+  private readonly loadQueue: number[] = [];
+  private inFlightLoads = 0;
   private nextId = 1;
+  private renderCursor = 0;
 
   private renderer: THREE.WebGLRenderer | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
@@ -55,10 +78,13 @@ export class Card3dPreviewPool implements OnDestroy {
   private webglSupported = false;
 
   private rafId: number | null = null;
-  private lastTimeMs = 0;
+  private lastTickMs = 0;
+  private lastRenderMs = 0;
   private isTabHidden = false;
   private prefersReducedMotion = false;
+  private reducedMotionMql: MediaQueryList | null = null;
   private readonly onVisibilityBound: () => void;
+  private readonly onReducedMotionBound: (e: MediaQueryListEvent) => void;
 
   private readonly renderWidth = 420;
   private readonly renderHeight = 315;
@@ -66,8 +92,27 @@ export class Card3dPreviewPool implements OnDestroy {
   constructor() {
     this.onVisibilityBound = () => {
       this.isTabHidden = typeof document !== 'undefined' && document.hidden;
-      if (!this.isTabHidden) {
-        this.lastTimeMs = performance.now();
+      if (this.isTabHidden) {
+        this.stopLoop();
+      } else {
+        this.lastTickMs = performance.now();
+        this.lastRenderMs = 0;
+        this.ensureLoop();
+      }
+    };
+
+    this.onReducedMotionBound = (event: MediaQueryListEvent) => {
+      this.prefersReducedMotion = event.matches;
+      if (this.prefersReducedMotion) {
+        this.stopLoop();
+        // Ensure every visible loaded preview shows at least one crisp static frame
+        for (const item of this.items.values()) {
+          if (item.visible && item.scene && !item.renderedOnce) {
+            this.renderSingleItem(item, 0);
+          }
+        }
+      } else {
+        this.lastTickMs = performance.now();
         this.ensureLoop();
       }
     };
@@ -75,9 +120,11 @@ export class Card3dPreviewPool implements OnDestroy {
     if (isPlatformBrowser(this.platformId)) {
       document.addEventListener('visibilitychange', this.onVisibilityBound);
       if (typeof window.matchMedia === 'function') {
-        this.prefersReducedMotion = window.matchMedia(
-          '(prefers-reduced-motion: reduce)',
-        ).matches;
+        this.reducedMotionMql = window.matchMedia('(prefers-reduced-motion: reduce)');
+        this.prefersReducedMotion = this.reducedMotionMql.matches;
+        if (typeof this.reducedMotionMql.addEventListener === 'function') {
+          this.reducedMotionMql.addEventListener('change', this.onReducedMotionBound);
+        }
       }
     }
   }
@@ -134,6 +181,10 @@ export class Card3dPreviewPool implements OnDestroy {
     }
   }
 
+  /**
+   * Registers a card preview slot WITHOUT starting any network download or GPU work.
+   * Model loading is deferred until `setVisibility(id, true)` is reported by IntersectionObserver.
+   */
   register(config: Card3dPreviewRegistration): number {
     if (!this.ensureRenderer()) {
       config.onError?.();
@@ -149,13 +200,14 @@ export class Card3dPreviewPool implements OnDestroy {
       modelUrl: config.modelUrl,
       tintHex: config.tintHex,
       targetDimensionsM: config.targetDimensionsM,
-      visible: true,
+      visible: false,
       hovered: false,
       yaw: (id % 6) * 0.45,
       pitch: 0.16,
+      loadState: 'idle',
       handle: null,
       scene: null,
-      abortController: new AbortController(),
+      abortController: null,
       disposed: false,
       renderedOnce: false,
       onReady: config.onReady,
@@ -163,17 +215,33 @@ export class Card3dPreviewPool implements OnDestroy {
     };
 
     this.items.set(id, item);
-    void this.loadModelForItem(item);
-    this.ensureLoop();
     return id;
   }
 
   setVisibility(id: number, visible: boolean): void {
     const item = this.items.get(id);
-    if (!item) return;
+    if (!item || item.disposed) return;
+
     item.visible = visible;
+
     if (visible) {
-      this.ensureLoop();
+      if (item.loadState === 'idle') {
+        this.enqueueLoad(item);
+      } else if (item.loadState === 'loaded' && item.scene) {
+        if (!item.renderedOnce) {
+          this.renderSingleItem(item, 0);
+        }
+        this.ensureLoop();
+      }
+    } else {
+      // Cancel queued (not yet started) loads when a card scrolls away before starting
+      if (item.loadState === 'queued') {
+        this.removeFromQueue(item.id);
+        item.loadState = 'idle';
+      }
+      if (!this.hasVisibleLoadedItems()) {
+        this.stopLoop();
+      }
     }
   }
 
@@ -181,13 +249,21 @@ export class Card3dPreviewPool implements OnDestroy {
     const item = this.items.get(id);
     if (!item) return;
     item.hovered = hovered;
+    if (!hovered && item.visible && item.scene) {
+      this.ensureLoop();
+    }
   }
 
   unregister(id: number): void {
     const item = this.items.get(id);
     if (!item) return;
+
     item.disposed = true;
-    item.abortController.abort();
+    item.visible = false;
+    this.removeFromQueue(id);
+    item.abortController?.abort();
+    item.abortController = null;
+
     if (item.handle) {
       item.scene?.remove(item.handle.scene);
       item.handle.release();
@@ -202,13 +278,18 @@ export class Card3dPreviewPool implements OnDestroy {
           mats.forEach((m) => m?.dispose());
         }
       });
+      item.scene.clear();
       item.scene = null;
     }
+
     this.items.delete(id);
 
-    if (this.items.size === 0 && this.rafId !== null) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
+    if (this.items.size === 0) {
+      this.stopLoop();
+      // Release unused cached geometries/textures when leaving a category grid
+      this.assetLoader.evictUnused(false);
+    } else if (!this.hasVisibleLoadedItems()) {
+      this.stopLoop();
     }
   }
 
@@ -216,13 +297,71 @@ export class Card3dPreviewPool implements OnDestroy {
     return this.items.size;
   }
 
+  getStats(): Card3dPreviewPoolStats {
+    let visible = 0;
+    let loaded = 0;
+    for (const item of this.items.values()) {
+      if (item.visible) visible++;
+      if (item.loadState === 'loaded') loaded++;
+    }
+    return {
+      registered: this.items.size,
+      visible,
+      loaded,
+      queued: this.loadQueue.length,
+      inFlight: this.inFlightLoads,
+      prefersReducedMotion: this.prefersReducedMotion,
+      webglSupported: this.webglSupported,
+    };
+  }
+
+  private enqueueLoad(item: ActivePreviewItem): void {
+    if (item.loadState !== 'idle' || item.disposed) return;
+    item.loadState = 'queued';
+    if (!this.loadQueue.includes(item.id)) {
+      this.loadQueue.push(item.id);
+    }
+    this.pumpLoadQueue();
+  }
+
+  private removeFromQueue(id: number): void {
+    const idx = this.loadQueue.indexOf(id);
+    if (idx !== -1) {
+      this.loadQueue.splice(idx, 1);
+    }
+  }
+
+  private pumpLoadQueue(): void {
+    while (this.inFlightLoads < MAX_CONCURRENT_LOADS && this.loadQueue.length > 0) {
+      const nextId = this.loadQueue.shift();
+      if (nextId === undefined) break;
+      const item = this.items.get(nextId);
+      if (!item || item.disposed) continue;
+      if (!item.visible) {
+        item.loadState = 'idle';
+        continue;
+      }
+      item.loadState = 'loading';
+      this.inFlightLoads++;
+      void this.loadModelForItem(item).finally(() => {
+        this.inFlightLoads = Math.max(0, this.inFlightLoads - 1);
+        this.pumpLoadQueue();
+      });
+    }
+  }
+
   private async loadModelForItem(item: ActivePreviewItem): Promise<void> {
-    if (!this.renderer) return;
+    if (!this.renderer || item.disposed) return;
+
+    const controller = new AbortController();
+    item.abortController = controller;
+
     try {
       const handle = await this.assetLoader.acquireModel(item.modelUrl, {
         targetDimensionsM: item.targetDimensionsM ?? { x: 0.7, y: 0.7, z: 0.7 },
-        signal: item.abortController.signal,
+        signal: controller.signal,
         renderer: this.renderer,
+        isLod: item.modelUrl.includes('.lod.'),
       });
 
       if (item.disposed) {
@@ -247,7 +386,6 @@ export class Card3dPreviewPool implements OnDestroy {
         -center.z * normScale,
       );
 
-      // Preserve authentic studio photographic PBR textures on real-world 3D card previews
       applyPhotorealisticVariantTint(handle.tintMaterials, item.tintHex, true);
 
       const scene = new THREE.Scene();
@@ -267,7 +405,6 @@ export class Card3dPreviewPool implements OnDestroy {
       pivot.add(root);
       scene.add(pivot);
 
-      // Subtle architectural limestone plinth shadow disc beneath the piece
       const discGeo = new THREE.CircleGeometry(0.62, 32);
       const discMat = new THREE.MeshBasicMaterial({
         color: 0x171513,
@@ -283,11 +420,23 @@ export class Card3dPreviewPool implements OnDestroy {
 
       item.handle = handle;
       item.scene = scene;
-      this.renderSingleItem(item, 0);
+      item.loadState = 'loaded';
+      item.abortController = null;
+
+      if (item.visible) {
+        this.renderSingleItem(item, 0);
+      }
       item.onReady?.();
       this.ensureLoop();
     } catch (err) {
-      if ((err as Error)?.name === 'AbortError' || item.disposed) return;
+      item.abortController = null;
+      if ((err as Error)?.name === 'AbortError' || item.disposed) {
+        if (!item.disposed) {
+          item.loadState = 'idle';
+        }
+        return;
+      }
+      item.loadState = 'error';
       item.onError?.();
     }
   }
@@ -319,9 +468,30 @@ export class Card3dPreviewPool implements OnDestroy {
     item.renderedOnce = true;
   }
 
+  private hasVisibleLoadedItems(): boolean {
+    for (const item of this.items.values()) {
+      if (item.visible && item.scene) return true;
+    }
+    return false;
+  }
+
+  private stopLoop(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  }
+
   private ensureLoop(): void {
-    if (this.rafId !== null || this.isTabHidden || this.items.size === 0) return;
-    this.lastTimeMs = performance.now();
+    if (
+      this.rafId !== null ||
+      this.isTabHidden ||
+      this.prefersReducedMotion ||
+      !this.hasVisibleLoadedItems()
+    ) {
+      return;
+    }
+    this.lastTickMs = performance.now();
     this.rafId = requestAnimationFrame(this.tick);
   }
 
@@ -329,19 +499,39 @@ export class Card3dPreviewPool implements OnDestroy {
     this.rafId = null;
     if (this.isTabHidden || this.items.size === 0) return;
 
-    const dt = Math.min(Math.max((nowMs - this.lastTimeMs) / 1000, 0), 0.05);
-    this.lastTimeMs = nowMs;
+    // Throttle card turntables to ~24fps to protect main-thread responsiveness
+    if (this.lastRenderMs > 0 && nowMs - this.lastRenderMs < TARGET_FRAME_INTERVAL_MS) {
+      if (!this.prefersReducedMotion && this.hasVisibleLoadedItems()) {
+        this.rafId = requestAnimationFrame(this.tick);
+      }
+      return;
+    }
 
-    let anyActive = false;
+    const dt = Math.min(Math.max((nowMs - this.lastTickMs) / 1000, 0), 0.1);
+    this.lastTickMs = nowMs;
+    this.lastRenderMs = nowMs;
+
+    const visibleLoaded: ActivePreviewItem[] = [];
     for (const item of this.items.values()) {
-      if (!item.visible || !item.scene) continue;
-      anyActive = true;
+      if (item.visible && item.scene) {
+        visibleLoaded.push(item);
+      }
+    }
+
+    if (visibleLoaded.length === 0) return;
+
+    // Round-robin budget cap so large grids never stall a single frame
+    const budget = Math.min(visibleLoaded.length, MAX_RENDERS_PER_FRAME);
+    for (let i = 0; i < budget; i++) {
+      const idx = (this.renderCursor + i) % visibleLoaded.length;
+      const item = visibleLoaded[idx];
       if (!this.prefersReducedMotion || !item.renderedOnce) {
         this.renderSingleItem(item, dt);
       }
     }
+    this.renderCursor = (this.renderCursor + budget) % visibleLoaded.length;
 
-    if (anyActive && !this.prefersReducedMotion) {
+    if (!this.prefersReducedMotion) {
       this.rafId = requestAnimationFrame(this.tick);
     }
   };
@@ -349,11 +539,15 @@ export class Card3dPreviewPool implements OnDestroy {
   ngOnDestroy(): void {
     if (isPlatformBrowser(this.platformId)) {
       document.removeEventListener('visibilitychange', this.onVisibilityBound);
+      if (
+        this.reducedMotionMql &&
+        typeof this.reducedMotionMql.removeEventListener === 'function'
+      ) {
+        this.reducedMotionMql.removeEventListener('change', this.onReducedMotionBound);
+      }
     }
-    if (this.rafId !== null) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
+    this.stopLoop();
+    this.loadQueue.length = 0;
     for (const id of Array.from(this.items.keys())) {
       this.unregister(id);
     }

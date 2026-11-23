@@ -45,14 +45,14 @@ import { UserActivityStore } from '../services/user-activity';
             [routerLinkActiveOptions]="{ exact: true }"
             class="whitespace-nowrap shrink-0 border-b-2 border-transparent px-3 py-1.5 text-[12px] font-medium tracking-[0.12em] uppercase text-[#686259] hover:text-[#171513] transition-colors"
           >
-            Grand Atrium
+            {{ prefs.t('grandAtrium') }}
           </a>
           <a
             routerLink="/stores"
             routerLinkActive="text-[#171513] border-[#B08948]"
             class="whitespace-nowrap shrink-0 border-b-2 border-transparent px-3 py-1.5 text-[12px] font-medium tracking-[0.12em] uppercase text-[#686259] hover:text-[#171513] transition-colors"
           >
-            Vendors ({{ vendorCount }})
+            {{ prefs.t('vendors') }} ({{ vendorCount }})
           </a>
           <a
             routerLink="/try-on"
@@ -69,14 +69,14 @@ import { UserActivityStore } from '../services/user-activity';
             routerLinkActive="text-[#171513] border-[#B08948]"
             class="whitespace-nowrap shrink-0 border-b-2 border-transparent px-3 py-1.5 text-[12px] font-medium tracking-[0.12em] uppercase text-[#686259] hover:text-[#171513] transition-colors"
           >
-            Fashion
+            {{ prefs.t('fashion') }}
           </a>
           <a
             routerLink="/categories/footwear"
             routerLinkActive="text-[#171513] border-[#B08948]"
             class="whitespace-nowrap shrink-0 border-b-2 border-transparent px-3 py-1.5 text-[12px] font-medium tracking-[0.12em] uppercase text-[#686259] hover:text-[#171513] transition-colors"
           >
-            Footwear
+            {{ prefs.t('footwear') }}
           </a>
         </nav>
 
@@ -85,7 +85,7 @@ import { UserActivityStore } from '../services/user-activity';
           <button
             type="button"
             (click)="prefs.toggleCurrency()"
-            class="hidden xl:inline-flex items-center whitespace-nowrap shrink-0 rounded-xl border border-[#171513]/14 bg-[#FAF8F5] px-2.5 py-2 text-[11px] font-semibold tracking-[0.08em] text-[#524C44] hover:border-[#B08948] hover:text-[#171513] transition-colors cursor-pointer"
+            class="hidden lg:inline-flex items-center whitespace-nowrap shrink-0 rounded-xl border border-[#171513]/14 bg-[#FAF8F5] px-2.5 py-2 text-[11px] font-semibold tracking-[0.08em] text-[#524C44] hover:border-[#B08948] hover:text-[#171513] transition-colors cursor-pointer"
             aria-label="Switch display currency between USD and ETB"
             title="Switch currency (USD / ETB)"
           >
@@ -95,7 +95,7 @@ import { UserActivityStore } from '../services/user-activity';
           <button
             type="button"
             (click)="prefs.toggleLocale()"
-            class="hidden xl:inline-flex items-center whitespace-nowrap shrink-0 rounded-xl border border-[#171513]/14 bg-[#FAF8F5] px-2.5 py-2 text-[11px] font-semibold tracking-[0.06em] text-[#524C44] hover:border-[#B08948] hover:text-[#171513] transition-colors cursor-pointer"
+            class="hidden lg:inline-flex items-center whitespace-nowrap shrink-0 rounded-xl border border-[#171513]/14 bg-[#FAF8F5] px-2.5 py-2 text-[11px] font-semibold tracking-[0.06em] text-[#524C44] hover:border-[#B08948] hover:text-[#171513] transition-colors cursor-pointer"
             aria-label="Switch language between English and Amharic"
             title="Switch language (EN / አማ)"
           >
@@ -110,7 +110,7 @@ import { UserActivityStore } from '../services/user-activity';
             title="Search marketplace (/)"
           >
             <mat-icon class="!text-[17px] !w-[17px] !h-[17px] !leading-[17px] text-[#B08948]">search</mat-icon>
-            <span class="hidden lg:inline">Search</span>
+            <span class="hidden xl:inline">{{ prefs.t('search') }}</span>
           </button>
 
           <button
@@ -135,7 +135,7 @@ import { UserActivityStore } from '../services/user-activity';
             aria-label="Open shopping bag"
           >
             <mat-icon class="!text-[17px] !w-[17px] !h-[17px] !leading-[17px]">shopping_bag</mat-icon>
-            <span class="hidden sm:inline">Bag</span>
+            <span class="hidden sm:inline">{{ prefs.t('bag') }}</span>
             <span class="tabular-nums text-[#E4C992]">({{ cart.totalCount() }})</span>
           </button>
 

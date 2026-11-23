@@ -4,6 +4,7 @@ import { RouterOutlet } from '@angular/router';
 import { CartDrawer } from './components/cart-drawer';
 import { GlobalSearch } from './components/global-search';
 import { ProductDrawer } from './components/product-drawer';
+import { SiteFooter } from './components/site-footer';
 import { TopBar } from './components/top-bar';
 import { WishlistDrawer } from './components/wishlist-drawer';
 import { ShowroomStore } from './services/showroom-store';
@@ -14,6 +15,7 @@ import { ShowroomStore } from './services/showroom-store';
     RouterOutlet,
     MatIconModule,
     TopBar,
+    SiteFooter,
     ProductDrawer,
     CartDrawer,
     GlobalSearch,

@@ -71,6 +71,19 @@ import { UserActivityStore } from '../services/user-activity';
                     </dd>
                   </div>
                 </dl>
+                @if (item.modelRepresentation !== 'exact') {
+                  <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#171513]/10 pt-3.5 text-[11px] text-[#686259]">
+                    <span>
+                      3D Preview Status: <strong class="text-[#171513]">Illustrative open-licensed model</strong> — actual atelier piece may differ. Seller-provided exact 3D scans are supported per listing.
+                    </span>
+                    <a
+                      routerLink="/asset-credits"
+                      class="font-semibold text-[#8E6C34] underline underline-offset-2 hover:text-[#171513] whitespace-nowrap shrink-0"
+                    >
+                      {{ prefs.t('assetCredits') }}
+                    </a>
+                  </div>
+                }
               </div>
             </div>
 
@@ -162,7 +175,7 @@ import { UserActivityStore } from '../services/user-activity';
                         <span>{{ variant.name }}</span>
                         @if (variant.priceDelta > 0) {
                           <span class="tabular-nums text-[11px] text-[#686259]">
-                            +\${{ variant.priceDelta }}
+                            +{{ prefs.formatPrice(variant.priceDelta) }}
                           </span>
                         }
                       </button>

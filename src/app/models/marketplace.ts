@@ -143,6 +143,15 @@ export const MATERIAL_LABELS: Record<ProductMaterialCategory, string> = {
   'acetate-optics': 'Acetate & Optics',
 };
 
+export type ProductModelRepresentation = 'exact' | 'illustrative';
+
+export interface SellerAssetMetadata {
+  /** True when the 3D GLB was supplied or approved directly by the vendor for this exact SKU */
+  providedBySeller: boolean;
+  /** Optional provenance note shown in product inspection / attribution contexts */
+  attributionNote?: string;
+}
+
 export interface Product {
   id: string;
   slug: string;
@@ -174,6 +183,10 @@ export interface Product {
   lodWearableModelUrl?: string;
   /** Linked WearableGarment ID when this product supports virtual try-on */
   wearableGarmentId?: string;
+  /** Distinguishes exact seller-provided 3D models from illustrative representative third-party previews */
+  modelRepresentation?: ProductModelRepresentation;
+  /** Hook for future vendor-uploaded exact 3D product models and seller media verification */
+  sellerAssetMetadata?: SellerAssetMetadata;
   /** Model-specific uniform scale multiplier applied after physical-size normalization */
   modelScale?: number;
   /** Target physical bounding-box dimensions in meters */

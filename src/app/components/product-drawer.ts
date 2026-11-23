@@ -3,6 +3,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
 import { CartStore } from '../services/cart-store';
 import { CatalogRepository } from '../services/catalog';
+import { PreferencesService } from '../services/preferences';
 import { ShowroomStore } from '../services/showroom-store';
 import { UserActivityStore } from '../services/user-activity';
 
@@ -91,7 +92,7 @@ import { UserActivityStore } from '../services/user-activity';
                 {{ item.name }}
               </h2>
               <p class="shrink-0 tabular-nums text-xl font-semibold text-[#171513]">
-                \${{ activePrice().toLocaleString() }}
+                {{ prefs.formatPrice(activePrice()) }}
               </p>
             </div>
             <p class="mt-1.5 text-sm leading-relaxed text-[#524C44]">
@@ -125,7 +126,7 @@ import { UserActivityStore } from '../services/user-activity';
                   <span>{{ variant.name }}</span>
                   @if (variant.priceDelta > 0) {
                     <span class="tabular-nums text-[11px] text-[#686259]">
-                      +\${{ variant.priceDelta }}
+                      +{{ prefs.formatPrice(variant.priceDelta) }}
                     </span>
                   }
                 </button>
@@ -189,7 +190,7 @@ import { UserActivityStore } from '../services/user-activity';
               class="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#171513] px-5 text-xs font-semibold uppercase tracking-[0.14em] text-[#FAF8F5] hover:bg-[#2E2A26] transition-colors cursor-pointer"
             >
               <mat-icon class="!text-[17px] !w-[17px] !h-[17px] !leading-[17px]">shopping_bag</mat-icon>
-              <span>Add to Bag · \${{ (activePrice() * quantity()).toLocaleString() }}</span>
+              <span>{{ prefs.t('addToBag') }} · {{ prefs.formatPrice(activePrice() * quantity()) }}</span>
             </button>
           </div>
 
@@ -242,6 +243,7 @@ export class ProductDrawer {
   private readonly catalog = inject(CatalogRepository);
   private readonly cart = inject(CartStore);
   private readonly activity = inject(UserActivityStore);
+  protected readonly prefs = inject(PreferencesService);
 
   protected readonly product = this.showroom.selectedProduct;
   protected readonly selectedSize = signal<string>('One Size');

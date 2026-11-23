@@ -3,7 +3,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   APPAREL_SIZE_CHART,
+  AvatarBodyShape,
   AvatarDefinition,
+  CANONICAL_BONE_NAMES,
   GarmentSlot,
   ShoeWidth,
   TryOnViewPreset,
@@ -128,6 +130,254 @@ const FOOT_FLOOR_LOCKED_BONES = new Set([
   'LeftToeBase',
   'RightToeBase',
 ]);
+
+const TORSO_BONES = new Set(['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck']);
+const ARM_BONES = new Set([
+  'LeftShoulder',
+  'LeftArm',
+  'LeftForeArm',
+  'LeftHand',
+  'RightShoulder',
+  'RightArm',
+  'RightForeArm',
+  'RightHand',
+]);
+const LEG_BONES = new Set(['LeftUpLeg', 'LeftLeg', 'RightUpLeg', 'RightLeg']);
+
+/** Canonical Selam shoulder span (meters) used when building wearables in build-real-3d-catalog.mjs */
+const CANONICAL_SHOULDER_SPAN_M = 0.344;
+
+const CANONICAL_BONE_SET = new Set<string>(CANONICAL_BONE_NAMES);
+
+/**
+ * Resolves the appropriate avatar model URL while safely respecting `hasLod === false`
+ * or missing `lodModelUrl` so quality selection never requests an unavailable LOD file.
+ */
+export function resolveAvatarModelUrl(
+  avatar: Pick<AvatarDefinition, 'modelUrl' | 'lodModelUrl' | 'hasLod'>,
+  preferLod: boolean,
+): { url: string; isLod: boolean } {
+  if (preferLod && avatar.hasLod !== false && avatar.lodModelUrl) {
+    return { url: avatar.lodModelUrl, isLod: true };
+  }
+  return { url: avatar.modelUrl, isLod: false };
+}
+
+/**
+ * Selects the primary humanoid skeleton from a loaded avatar handle by maximizing
+ * coverage of the 22 canonical VALID humanoid bones (avoiding fragile `skeletons[0]`
+ * assumptions when avatars include hair/eyelash sub-skeletons).
+ */
+export function selectPrimaryAvatarSkeleton(
+  skeletons: readonly THREE.Skeleton[],
+): THREE.Skeleton | null {
+  if (skeletons.length === 0) return null;
+  let best: THREE.Skeleton | null = null;
+  let bestCanonicalCount = -1;
+  let bestTotalBones = -1;
+
+  for (const skel of skeletons) {
+    const uniqueCanonical = new Set<string>();
+    for (const bone of skel.bones) {
+      if (bone?.name && CANONICAL_BONE_SET.has(bone.name)) {
+        uniqueCanonical.add(bone.name);
+      }
+    }
+    const canonicalCount = uniqueCanonical.size;
+    const totalBones = skel.bones.length;
+    if (
+      canonicalCount > bestCanonicalCount ||
+      (canonicalCount === bestCanonicalCount && totalBones > bestTotalBones)
+    ) {
+      best = skel;
+      bestCanonicalCount = canonicalCount;
+      bestTotalBones = totalBones;
+    }
+  }
+  return best;
+}
+
+/**
+ * Structured error thrown when a wearable garment's weighted (required) bones
+ * are missing from the active avatar skeleton, preventing silent fallback to
+ * detached garment bones.
+ */
+export class GarmentSkeletonBindingError extends Error {
+  constructor(
+    public readonly missingRequiredBones: readonly string[],
+    public readonly meshName: string,
+  ) {
+    super(
+      `Garment mesh "${meshName}" cannot bind to active avatar skeleton: missing required weighted bone(s) [${missingRequiredBones.join(', ')}].`,
+    );
+    this.name = 'GarmentSkeletonBindingError';
+  }
+}
+
+export interface GarmentBindingOptions {
+  avatarBodyShape?: AvatarBodyShape;
+  garmentSlot?: GarmentSlot;
+  /** Visual proportion ease (0..1) applied smoothly to torso/hip fullness or shoe width */
+  fitEase?: number;
+  shoeWidth?: ShoeWidth;
+}
+
+interface StoredOriginalGarmentRestPose {
+  boneNames: string[];
+  restPositions: THREE.Vector3[];
+  originalInverses: THREE.Matrix4[];
+  requiredBoneIndices: Set<number>;
+  parentNames: (string | null)[];
+}
+
+function captureOriginalGarmentRestPose(
+  skinned: THREE.SkinnedMesh,
+): StoredOriginalGarmentRestPose {
+  const cached = skinned.userData['gebeyaOriginalRestPose'] as
+    | StoredOriginalGarmentRestPose
+    | undefined;
+  if (cached) return cached;
+
+  const skel = skinned.skeleton;
+  const boneNames = skel.bones.map((b) => b.name);
+  const parentNames = skel.bones.map((b) =>
+    b.parent && (b.parent as THREE.Bone).isBone ? b.parent.name : null,
+  );
+  const originalInverses = skel.boneInverses.map((m) => m.clone());
+  const restPositions = skel.boneInverses.map((inv) => {
+    const restMat = inv.clone().invert();
+    return new THREE.Vector3().setFromMatrixPosition(restMat);
+  });
+
+  // Identify every bone index that carries meaningful skin weight (> 0.01) on this mesh
+  const requiredBoneIndices = new Set<number>();
+  const skinIdx = skinned.geometry?.attributes?.['skinIndex'];
+  const skinWt = skinned.geometry?.attributes?.['skinWeight'];
+  if (skinIdx && skinWt && skinIdx.count > 0) {
+    for (let v = 0; v < skinIdx.count; v++) {
+      for (let k = 0; k < 4; k++) {
+        const w =
+          k === 0
+            ? skinWt.getX(v)
+            : k === 1
+              ? skinWt.getY(v)
+              : k === 2
+                ? skinWt.getZ(v)
+                : skinWt.getW(v);
+        if (w > 0.01) {
+          const bi =
+            k === 0
+              ? skinIdx.getX(v)
+              : k === 1
+                ? skinIdx.getY(v)
+                : k === 2
+                  ? skinIdx.getZ(v)
+                  : skinIdx.getW(v);
+          if (bi >= 0 && bi < skel.bones.length) {
+            requiredBoneIndices.add(bi);
+          }
+        }
+      }
+    }
+  } else {
+    for (let i = 0; i < skel.bones.length; i++) {
+      requiredBoneIndices.add(i);
+    }
+  }
+
+  const snapshot: StoredOriginalGarmentRestPose = {
+    boneNames,
+    restPositions,
+    originalInverses,
+    requiredBoneIndices,
+    parentNames,
+  };
+  skinned.userData['gebeyaOriginalRestPose'] = snapshot;
+  return snapshot;
+}
+
+function computeRegionalFitScale(
+  boneName: string,
+  avatarRestPose: AvatarRestPoseSnapshot,
+  options?: GarmentBindingOptions,
+): { sx: number; sy: number; sz: number; offsetZ: number } {
+  const slot = options?.garmentSlot;
+  const bodyShape = options?.avatarBodyShape ?? 'athletic';
+  const fitEase = options?.fitEase ?? 0.35;
+
+  // Measure active avatar's true shoulder span against canonical Selam (0.344 m)
+  const lArm = avatarRestPose.bonePositions.get('LeftArm');
+  const rArm = avatarRestPose.bonePositions.get('RightArm');
+  const shoulderSpan =
+    lArm && rArm ? Math.abs(lArm.x - rArm.x) : CANONICAL_SHOULDER_SPAN_M;
+  const shoulderRatio = THREE.MathUtils.clamp(
+    shoulderSpan / CANONICAL_SHOULDER_SPAN_M,
+    0.92,
+    1.16,
+  );
+
+  // Subtle body-shape clearance so broad/curvy silhouettes don't poke through garments
+  const shapeRadialBoost =
+    bodyShape === 'broad'
+      ? 1.07
+      : bodyShape === 'curvy'
+        ? 1.06
+        : bodyShape === 'athletic'
+          ? 1.02
+          : bodyShape === 'lean'
+            ? 0.99
+            : 1.01;
+
+  // Visual fit preview scale delta from apparel size selector (-3% at XS to +5% at XL)
+  const easeDelta = (fitEase - 0.35) * 0.085;
+
+  if (slot === 'footwear' || FOOT_FLOOR_LOCKED_BONES.has(boneName)) {
+    const widthFactor =
+      options?.shoeWidth === 'wide'
+        ? 1.07
+        : options?.shoeWidth === 'narrow'
+          ? 0.94
+          : 1.0;
+    return { sx: widthFactor, sy: 1.0, sz: 1.0, offsetZ: 0 };
+  }
+
+  if (slot === 'accessory' || boneName === 'Head') {
+    return { sx: 1.0, sy: 1.0, sz: 1.0, offsetZ: 0 };
+  }
+
+  if (TORSO_BONES.has(boneName)) {
+    const isUpperTorso = boneName === 'Spine2' || boneName === 'Spine1' || boneName === 'Neck';
+    const isHips = boneName === 'Hips';
+    const baseX = isUpperTorso
+      ? THREE.MathUtils.lerp(1.0, shoulderRatio, 0.72) * shapeRadialBoost
+      : isHips && bodyShape === 'curvy'
+        ? 1.08
+        : shapeRadialBoost;
+    const baseZ = (isHips && bodyShape === 'curvy' ? 1.08 : shapeRadialBoost) * 1.02;
+    return {
+      sx: THREE.MathUtils.clamp(baseX + easeDelta, 0.92, 1.24),
+      sy: 1.0,
+      sz: THREE.MathUtils.clamp(baseZ + easeDelta, 0.92, 1.24),
+      offsetZ: 0,
+    };
+  }
+
+  if (ARM_BONES.has(boneName)) {
+    const armRadial = THREE.MathUtils.clamp(shapeRadialBoost + easeDelta * 0.6, 0.94, 1.18);
+    return { sx: 1.0, sy: armRadial, sz: armRadial, offsetZ: 0 };
+  }
+
+  if (LEG_BONES.has(boneName)) {
+    const legRadial = THREE.MathUtils.clamp(
+      (bodyShape === 'curvy' ? 1.05 : shapeRadialBoost) + easeDelta * 0.65,
+      0.94,
+      1.18,
+    );
+    return { sx: legRadial, sy: 1.0, sz: legRadial, offsetZ: 0 };
+  }
+
+  return { sx: 1.0, sy: 1.0, sz: 1.0, offsetZ: 0 };
+}
 
 /**
  * Captures the exact rest T-pose transforms of a cloned avatar BEFORE any
@@ -292,19 +542,25 @@ export function buildValidRunwayIdleClip(
 }
 
 /**
- * Rebinds every SkinnedMesh inside a cloned wearable garment to the live avatar's
+ * Strictly rebinds every SkinnedMesh inside a cloned wearable garment to the live avatar's
  * cloned skeleton matching bones by exact canonical bone name.
  *
- * When `avatarRestPose` is provided, recomputes exact scale-canceling, axis-invariant,
- * proportion-calibrated inverse bind matrices:
- *   IBM_i = inv(B_avatar_local_rest) * Translation(p_avatar_rest - p_garment_rest)
- * so meter-space wearable GLBs fit 0.01-scaled VALID avatars (171cm–182cm) cleanly
- * with zero scale distortion and flush ground-contact footwear.
+ * Strict compatibility guarantees:
+ * - Every bone weighted in the garment's `skinIndex`/`skinWeight` attributes (weight > 0.01)
+ *   is REQUIRED and MUST exist on `avatarSkeleton`; otherwise `GarmentSkeletonBindingError`
+ *   is thrown (zero silent fallback to detached garment bones).
+ * - Unweighted optional bones are explicitly remapped to the nearest matched ancestor bone
+ *   (or `Hips`) on `avatarSkeleton` so no detached bones remain referenced.
+ * - Original canonical garment rest positions are snapshotted once on first bind so switching
+ *   across all 6 VALID avatars or updating size/width never accumulates matrix drift.
+ * - Applies per-avatar anatomical shoulder/body-shape clearance & visual fit ease while
+ *   keeping footwear soles locked flush on y = 0.
  */
 export function bindGarmentToAvatarSkeleton(
   garmentRoot: THREE.Object3D,
   avatarSkeleton: THREE.Skeleton,
   avatarRestPose?: AvatarRestPoseSnapshot,
+  options?: GarmentBindingOptions,
 ): number {
   const avatarBonesByName = new Map<string, THREE.Bone>();
   for (const bone of avatarSkeleton.bones) {
@@ -313,39 +569,105 @@ export function bindGarmentToAvatarSkeleton(
     }
   }
 
+  const fallbackRootBone =
+    avatarBonesByName.get('Hips') ?? avatarSkeleton.bones[0] ?? null;
+
   let boundCount = 0;
   garmentRoot.traverse((node) => {
     const skinned = node as THREE.SkinnedMesh;
     if (!skinned.isSkinnedMesh || !skinned.skeleton) return;
 
+    const orig = captureOriginalGarmentRestPose(skinned);
+    const missingRequired: string[] = [];
+
+    for (const reqIdx of orig.requiredBoneIndices) {
+      const name = orig.boneNames[reqIdx];
+      if (!name || !avatarBonesByName.has(name)) {
+        missingRequired.push(name || `bone#${reqIdx}`);
+      }
+    }
+
+    if (missingRequired.length > 0) {
+      throw new GarmentSkeletonBindingError(
+        missingRequired.sort(),
+        skinned.name || 'WearableMesh',
+      );
+    }
+
     const mappedBones: THREE.Bone[] = [];
     const inverses: THREE.Matrix4[] = [];
 
-    for (let i = 0; i < skinned.skeleton.bones.length; i++) {
-      const garmentBone = skinned.skeleton.bones[i];
-      const avatarBone = avatarBonesByName.get(garmentBone.name) ?? garmentBone;
+    for (let i = 0; i < orig.boneNames.length; i++) {
+      const boneName = orig.boneNames[i];
+      let targetBoneName = boneName;
+      let avatarBone = avatarBonesByName.get(boneName);
+
+      if (!avatarBone) {
+        // Optional unweighted bone: walk parent chain in original garment skeleton until a matched ancestor is found
+        let cursorIdx = i;
+        const visited = new Set<number>([cursorIdx]);
+        while (!avatarBone) {
+          const parentName = orig.parentNames[cursorIdx];
+          if (!parentName) break;
+          const parentMatch = avatarBonesByName.get(parentName);
+          if (parentMatch) {
+            avatarBone = parentMatch;
+            targetBoneName = parentName;
+            break;
+          }
+          const nextIdx = orig.boneNames.indexOf(parentName);
+          if (nextIdx < 0 || visited.has(nextIdx)) break;
+          visited.add(nextIdx);
+          cursorIdx = nextIdx;
+        }
+        if (!avatarBone && fallbackRootBone) {
+          avatarBone = fallbackRootBone;
+          targetBoneName = fallbackRootBone.name;
+        }
+      }
+
+      if (!avatarBone) {
+        throw new GarmentSkeletonBindingError(
+          [boneName || `bone#${i}`],
+          skinned.name || 'WearableMesh',
+        );
+      }
+
       mappedBones.push(avatarBone);
 
-      const avatarRestMat = avatarRestPose?.boneMatrices.get(garmentBone.name);
-      const avatarRestPos = avatarRestPose?.bonePositions.get(garmentBone.name);
+      const avatarRestMat = avatarRestPose?.boneMatrices.get(targetBoneName);
+      const avatarRestPos = avatarRestPose?.bonePositions.get(targetBoneName);
 
-      if (avatarRestMat && avatarRestPos) {
-        // Recover canonical garment rest bone position from garment's original inverse bind matrix
-        const garmentRestMat = skinned.skeleton.boneInverses[i].clone().invert();
-        const garmentRestPos = new THREE.Vector3().setFromMatrixPosition(garmentRestMat);
+      if (avatarRestPose && avatarRestMat && avatarRestPos) {
+        const garmentRestPos = orig.restPositions[i];
+        const { sx, sy, sz, offsetZ } = computeRegionalFitScale(
+          targetBoneName,
+          avatarRestPose,
+          options,
+        );
 
-        // Compute per-avatar proportion delta (keeps footwear soles locked flush on y = 0)
-        const dx = avatarRestPos.x - garmentRestPos.x;
-        const dy = FOOT_FLOOR_LOCKED_BONES.has(garmentBone.name)
-          ? 0
-          : avatarRestPos.y - garmentRestPos.y;
-        const dz = avatarRestPos.z - garmentRestPos.z;
+        const isFloorLocked = FOOT_FLOOR_LOCKED_BONES.has(targetBoneName);
+        const anchorGarmentY = isFloorLocked ? 0 : garmentRestPos.y;
+        const anchorAvatarY = isFloorLocked ? 0 : avatarRestPos.y;
 
-        const shiftMat = new THREE.Matrix4().makeTranslation(dx, dy, dz);
-        const calibratedInverse = avatarRestMat.clone().invert().multiply(shiftMat);
+        // M_align = T(p_avatar) * S(sx, sy, sz) * T(-p_garment)
+        // Guarantees v_avatarRest = p_avatar + S * (v - p_garment), locking shoe soles at y=0
+        const tToOrigin = new THREE.Matrix4().makeTranslation(
+          -garmentRestPos.x,
+          -anchorGarmentY,
+          -garmentRestPos.z,
+        );
+        const scaleMat = new THREE.Matrix4().makeScale(sx, sy, sz);
+        const tToAvatar = new THREE.Matrix4().makeTranslation(
+          avatarRestPos.x,
+          anchorAvatarY,
+          avatarRestPos.z + offsetZ,
+        );
+        const alignMat = tToAvatar.multiply(scaleMat).multiply(tToOrigin);
+        const calibratedInverse = avatarRestMat.clone().invert().multiply(alignMat);
         inverses.push(calibratedInverse);
       } else {
-        inverses.push(skinned.skeleton.boneInverses[i].clone());
+        inverses.push(orig.originalInverses[i].clone());
       }
     }
 
@@ -674,21 +996,21 @@ export class TryOnStudioEngine {
     const controller = new AbortController();
     this.avatarAbortController = controller;
 
-    const useLod =
+    const preferLod =
       resolveQualitySettings(
         this.qualityProfile,
         this.isSoftwareGl,
         window.devicePixelRatio || 1,
         window.innerWidth < 768,
       ).preferLodModels;
-    const url = useLod && avatar.lodModelUrl ? avatar.lodModelUrl : avatar.modelUrl;
+    const { url, isLod } = resolveAvatarModelUrl(avatar, preferLod);
 
     try {
       const handle = await this.assetLoader.acquireModel(url, {
         preserveRigSpace: true,
         signal: controller.signal,
         renderer: this.renderer,
-        isLod: useLod,
+        isLod,
       });
 
       if (this.isDisposed || token !== this.avatarLoadToken) {
@@ -719,8 +1041,8 @@ export class TryOnStudioEngine {
 
       this.turntableGroup.add(handle.scene);
 
-      // Extract primary live skeleton from the cloned VALID avatar
-      this.avatarSkeleton = handle.skeletons[0] ?? null;
+      // Select primary canonical humanoid skeleton robustly across multi-mesh avatars
+      this.avatarSkeleton = selectPrimaryAvatarSkeleton(handle.skeletons);
 
       // Capture exact rest T-pose BEFORE starting the runway A-pose animation
       this.avatarRestPose = this.avatarSkeleton
@@ -744,19 +1066,30 @@ export class TryOnStudioEngine {
         }
       }
 
-      // Rebind every already-mounted garment onto the new avatar's skeleton & rest-pose proportions
-      for (const [slot, mounted] of this.mountedGarments.entries()) {
+      // Strictly rebind every already-mounted garment onto the new avatar's skeleton & proportions
+      for (const [slot, mounted] of Array.from(this.mountedGarments.entries())) {
         mounted.handle.scene.scale.setScalar(avatar.defaultScale);
-        if (this.avatarSkeleton) {
-          bindGarmentToAvatarSkeleton(
-            mounted.handle.scene,
-            this.avatarSkeleton,
-            this.avatarRestPose ?? undefined,
-          );
-        }
         const spec = this.desiredSpecs.get(slot);
+        if (this.avatarSkeleton) {
+          try {
+            bindGarmentToAvatarSkeleton(
+              mounted.handle.scene,
+              this.avatarSkeleton,
+              this.avatarRestPose ?? undefined,
+              this.buildBindingOptions(spec),
+            );
+          } catch (bindErr) {
+            this.unmountSlot(slot);
+            this.callbacks.onAssetError?.(
+              bindErr instanceof Error
+                ? bindErr.message
+                : `Garment in ${slot} slot is incompatible with ${avatar.name}.`,
+            );
+            continue;
+          }
+        }
         if (spec) {
-          this.applyGarmentStyling(mounted.handle, spec);
+          this.applyGarmentStyling(mounted.handle, spec, false);
         }
       }
 
@@ -859,16 +1192,27 @@ export class TryOnStudioEngine {
         }
       });
 
-      // Bind garment SkinnedMesh bones directly onto the live avatar skeleton
+      // Strictly bind garment SkinnedMesh bones onto the live avatar skeleton
       if (this.avatarSkeleton) {
-        bindGarmentToAvatarSkeleton(
-          handle.scene,
-          this.avatarSkeleton,
-          this.avatarRestPose ?? undefined,
-        );
+        try {
+          bindGarmentToAvatarSkeleton(
+            handle.scene,
+            this.avatarSkeleton,
+            this.avatarRestPose ?? undefined,
+            this.buildBindingOptions(spec),
+          );
+        } catch (bindErr) {
+          handle.release();
+          this.callbacks.onAssetError?.(
+            bindErr instanceof Error
+              ? bindErr.message
+              : `Could not bind ${spec.garment.name} to active avatar skeleton.`,
+          );
+          return;
+        }
       }
 
-      this.applyGarmentStyling(handle, spec);
+      this.applyGarmentStyling(handle, spec, false);
       this.turntableGroup.add(handle.scene);
 
       this.mountedGarments.set(slot, {
@@ -901,31 +1245,87 @@ export class TryOnStudioEngine {
     this.mountedGarments.delete(slot);
   }
 
+  private buildBindingOptions(spec?: WornGarmentRenderSpec): GarmentBindingOptions {
+    let fitEase = 0.35;
+    if (spec) {
+      if (spec.slot === 'footwear') {
+        fitEase = spec.shoeWidth === 'wide' ? 0.85 : spec.shoeWidth === 'narrow' ? 0.0 : 0.35;
+      } else {
+        const sizeRow = APPAREL_SIZE_CHART.find((row) => row.size === spec.size);
+        fitEase = sizeRow ? sizeRow.fitEase : 0.35;
+      }
+    }
+    return {
+      avatarBodyShape: this.activeAvatarDef?.bodyShape,
+      garmentSlot: spec?.slot,
+      fitEase,
+      shoeWidth: spec?.shoeWidth,
+    };
+  }
+
   private applyGarmentStyling(
     handle: ModelInstanceHandle,
     spec: WornGarmentRenderSpec,
+    recalibrateSkeleton = true,
   ): void {
     // 1. Apply variant color to primary_tint materials while preserving rich real-world PBR textures
     applyPhotorealisticVariantTint(handle.tintMaterials, spec.tintHex, false);
 
-    // 2. Apply apparel size_ease morph target or footwear width ease
-    let ease = 0.25;
-    if (spec.slot === 'footwear') {
-      ease = spec.shoeWidth === 'wide' ? 0.85 : spec.shoeWidth === 'narrow' ? 0.0 : 0.35;
-    } else {
-      const sizeRow = APPAREL_SIZE_CHART.find((row) => row.size === spec.size);
-      ease = sizeRow ? sizeRow.fitEase : 0.25;
-    }
-
+    // 2. Apply visual proportion fit ease via morph targets (if present) or calibrated skeleton rebind
+    const opts = this.buildBindingOptions(spec);
+    let hasMorphTarget = false;
     handle.scene.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (mesh.isMesh && mesh.morphTargetInfluences && mesh.morphTargetInfluences.length > 0) {
         const idx = mesh.morphTargetDictionary?.['size_ease'] ?? 0;
         if (idx >= 0 && idx < mesh.morphTargetInfluences.length) {
-          mesh.morphTargetInfluences[idx] = ease;
+          mesh.morphTargetInfluences[idx] = opts.fitEase ?? 0.35;
+          hasMorphTarget = true;
         }
       }
     });
+
+    if (!hasMorphTarget && recalibrateSkeleton && this.avatarSkeleton && this.avatarRestPose) {
+      try {
+        bindGarmentToAvatarSkeleton(
+          handle.scene,
+          this.avatarSkeleton,
+          this.avatarRestPose,
+          opts,
+        );
+      } catch {
+        // Already validated on initial mount
+      }
+    }
+  }
+
+  /**
+   * Read-only diagnostic snapshot used by automated browser verification tests.
+   */
+  getDebugSnapshot(): {
+    avatarId: string | null;
+    avatarReady: boolean;
+    avatarBoneCount: number;
+    mountedSlots: string[];
+    turntableYawRad: number;
+    autoRotate: boolean;
+    soleInspectionActive: boolean;
+    cameraPosition: [number, number, number];
+  } {
+    return {
+      avatarId: this.activeAvatarDef?.id ?? null,
+      avatarReady: this.avatarHandle !== null,
+      avatarBoneCount: this.avatarSkeleton?.bones.length ?? 0,
+      mountedSlots: Array.from(this.mountedGarments.keys()).sort(),
+      turntableYawRad: Number(this.turntableGroup.rotation.y.toFixed(4)),
+      autoRotate: this.autoRotate,
+      soleInspectionActive: this.soleInspectionActive,
+      cameraPosition: [
+        Number(this.camera.position.x.toFixed(3)),
+        Number(this.camera.position.y.toFixed(3)),
+        Number(this.camera.position.z.toFixed(3)),
+      ],
+    };
   }
 
   setViewPreset(preset: TryOnViewPreset): void {

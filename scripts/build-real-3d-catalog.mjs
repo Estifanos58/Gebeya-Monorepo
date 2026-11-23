@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -21,19 +22,175 @@ const CACHE_DIR = '/tmp/gebeya-3d-sources';
 const MODEL_DIR = path.join(ROOT, 'public/assets/models');
 const GARMENT_DIR = path.join(ROOT, 'public/assets/tryon/garments');
 const AVATAR_DIR = path.join(ROOT, 'public/assets/tryon/avatars');
+const THUMB_DIR = path.join(ROOT, 'public/assets/tryon/thumbnails');
 const TEX_DIR = path.join(ROOT, 'public/assets/textures/pbr');
 const DISPLAY_REGISTER_PATH = path.join(MODEL_DIR, 'asset-register.json');
 const TRYON_REGISTER_PATH = path.join(ROOT, 'public/assets/tryon/tryon-register.json');
 
+const PIPELINE_VERSION = '4.0.0';
 const RIG_ID = 'valid-humanoid-v2';
 const RIG_VERSION = '2.0.0';
 
 const OBJ_BASE = 'https://huggingface.co/datasets/codepawl/objaverse-clean-glb/resolve/main';
 const GSO_BASE = 'https://huggingface.co/datasets/codepawl/scanned-objects-glb/resolve/main';
 const KHR_BASE = 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models';
+const VALID_BASE = 'https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/avatars';
+const VALID_LICENSE_URL = 'https://raw.githubusercontent.com/c-frame/valid-avatars-glb/main/LICENSE';
 
 const CC0_URL = 'https://creativecommons.org/publicdomain/zero/1.0/';
 const CC_BY_4_URL = 'https://creativecommons.org/licenses/by/4.0/';
+
+/**
+ * Authoritative 6 MIT-licensed VALID digital human avatars.
+ * Full avatars remain high-detail (58k tris, 2K WebP); companion LODs are generated
+ * via skin-aware Meshopt simplification + 1K WebP texture compression preserving all bones.
+ */
+const VALID_AVATAR_SPECS = [
+  {
+    id: 'avatar-selam',
+    name: 'Selam',
+    originNote: 'VALID Black Female Model 01',
+    genderPresentation: 'feminine',
+    bodyShape: 'athletic',
+    heightCm: 174,
+    skinTone: 'Warm Espresso',
+    file: 'avatar-selam.glb',
+    lodFile: 'avatar-selam.lod.glb',
+    thumbnail: 'avatar-selam.jpg',
+    source: 'VALID — Validated Avatar Library for Inclusion and Diversity (c-frame/valid-avatars-glb)',
+    sourceUrl: `${VALID_BASE}/Black/Black_F_1_Casual.glb`,
+    sourcePageUrl: 'https://github.com/c-frame/valid-avatars-glb/blob/main/avatars/Black/Black_F_1_Casual.glb',
+    creator: 'Tiffany Do / Google Research & UCF VALID Dataset',
+    license: 'MIT',
+    licenseUrl: VALID_LICENSE_URL,
+  },
+  {
+    id: 'avatar-dawit',
+    name: 'Dawit',
+    originNote: 'VALID Black Male Model 01',
+    genderPresentation: 'masculine',
+    bodyShape: 'broad',
+    heightCm: 179,
+    skinTone: 'Rich Umber',
+    file: 'avatar-dawit.glb',
+    lodFile: 'avatar-dawit.lod.glb',
+    thumbnail: 'avatar-dawit.jpg',
+    source: 'VALID — Validated Avatar Library for Inclusion and Diversity (c-frame/valid-avatars-glb)',
+    sourceUrl: `${VALID_BASE}/Black/Black_M_1_Casual.glb`,
+    sourcePageUrl: 'https://github.com/c-frame/valid-avatars-glb/blob/main/avatars/Black/Black_M_1_Casual.glb',
+    creator: 'Tiffany Do / Google Research & UCF VALID Dataset',
+    license: 'MIT',
+    licenseUrl: VALID_LICENSE_URL,
+  },
+  {
+    id: 'avatar-hana',
+    name: 'Hana',
+    originNote: 'VALID Asian Female Model 01',
+    genderPresentation: 'feminine',
+    bodyShape: 'classic',
+    heightCm: 172,
+    skinTone: 'Warm Ivory',
+    file: 'avatar-hana.glb',
+    lodFile: 'avatar-hana.lod.glb',
+    thumbnail: 'avatar-hana.jpg',
+    source: 'VALID — Validated Avatar Library for Inclusion and Diversity (c-frame/valid-avatars-glb)',
+    sourceUrl: `${VALID_BASE}/Asian/Asian_F_1_Casual.glb`,
+    sourcePageUrl: 'https://github.com/c-frame/valid-avatars-glb/blob/main/avatars/Asian/Asian_F_1_Casual.glb',
+    creator: 'Tiffany Do / Google Research & UCF VALID Dataset',
+    license: 'MIT',
+    licenseUrl: VALID_LICENSE_URL,
+  },
+  {
+    id: 'avatar-tariq',
+    name: 'Tariq',
+    originNote: 'VALID MENA Male Model 01',
+    genderPresentation: 'masculine',
+    bodyShape: 'lean',
+    heightCm: 181,
+    skinTone: 'Golden Olive',
+    file: 'avatar-tariq.glb',
+    lodFile: 'avatar-tariq.lod.glb',
+    thumbnail: 'avatar-tariq.jpg',
+    source: 'VALID — Validated Avatar Library for Inclusion and Diversity (c-frame/valid-avatars-glb)',
+    sourceUrl: `${VALID_BASE}/MENA/MENA_M_1_Casual.glb`,
+    sourcePageUrl: 'https://github.com/c-frame/valid-avatars-glb/blob/main/avatars/MENA/MENA_M_1_Casual.glb',
+    creator: 'Tiffany Do / Google Research & UCF VALID Dataset',
+    license: 'MIT',
+    licenseUrl: VALID_LICENSE_URL,
+  },
+  {
+    id: 'avatar-amara',
+    name: 'Amara',
+    originNote: 'VALID Hispanic Female Model 02',
+    genderPresentation: 'feminine',
+    bodyShape: 'curvy',
+    heightCm: 171,
+    skinTone: 'Warm Caramel',
+    file: 'avatar-amara.glb',
+    lodFile: 'avatar-amara.lod.glb',
+    thumbnail: 'avatar-amara.jpg',
+    source: 'VALID — Validated Avatar Library for Inclusion and Diversity (c-frame/valid-avatars-glb)',
+    sourceUrl: `${VALID_BASE}/Hispanic/Hispanic_F_2_Casual.glb`,
+    sourcePageUrl: 'https://github.com/c-frame/valid-avatars-glb/blob/main/avatars/Hispanic/Hispanic_F_2_Casual.glb',
+    creator: 'Tiffany Do / Google Research & UCF VALID Dataset',
+    license: 'MIT',
+    licenseUrl: VALID_LICENSE_URL,
+  },
+  {
+    id: 'avatar-noa',
+    name: 'Noa',
+    originNote: 'VALID White Male Model 01',
+    genderPresentation: 'masculine',
+    bodyShape: 'athletic',
+    heightCm: 182,
+    skinTone: 'Fair Rose',
+    file: 'avatar-noa.glb',
+    lodFile: 'avatar-noa.lod.glb',
+    thumbnail: 'avatar-noa.jpg',
+    source: 'VALID — Validated Avatar Library for Inclusion and Diversity (c-frame/valid-avatars-glb)',
+    sourceUrl: `${VALID_BASE}/White/White_M_1_Casual.glb`,
+    sourcePageUrl: 'https://github.com/c-frame/valid-avatars-glb/blob/main/avatars/White/White_M_1_Casual.glb',
+    creator: 'Tiffany Do / Google Research & UCF VALID Dataset',
+    license: 'MIT',
+    licenseUrl: VALID_LICENSE_URL,
+  },
+];
+
+function sha256Hex(buffer) {
+  return createHash('sha256').update(buffer).digest('hex');
+}
+
+function getDisplayModifications(spec) {
+  const mods = [
+    'Baked world transforms and normalized metric scale/origin',
+    `WebP texture compression (max ${spec.maxTextureSize || 1024}px full, 512px LOD)`,
+    `Meshopt geometry compression + simplified LOD (ratio ${spec.lodRatio || 0.45})`,
+  ];
+  if (spec.sourceType === 'glb-pair') {
+    mods.push('Mirrored single scanned shoe with corrected triangle winding into a left/right pair');
+  }
+  if (spec.applyWoolPbrIfMissingUv) {
+    mods.push('Generated cylindrical UVs and applied Poly Haven CC0 wool PBR textures');
+  }
+  return mods;
+}
+
+function getWearableModifications(cfg) {
+  const mods = [
+    `Re-rigged onto canonical ${RIG_ID} (22 core humanoid bones) with smooth skin weights`,
+    'WebP texture compression (max 1024px full, 512px LOD) + non-quantizing EXT_meshopt_compression',
+    `Simplified wearable LOD (ratio ${cfg.lodRatio || 0.5}) preserving skin weights`,
+  ];
+  if (cfg.mode === 'footwear') {
+    mods.push('Mirrored into anatomical Left/Right pair bound to LeftFoot/RightFoot and toe bones');
+  } else if (cfg.sleeveLift) {
+    mods.push('Aligned garment sleeves into T-pose rest envelope for relaxed A-pose animation');
+  }
+  if (cfg.sourceSpec?.applyWoolPbrIfMissingUv) {
+    mods.push('Generated cylindrical UVs and applied Poly Haven CC0 wool PBR textures');
+  }
+  return mods;
+}
 
 /**
  * Canonical 22 core VALID bones matching all 6 MIT-licensed VALID digital human avatars.
@@ -1237,6 +1394,8 @@ async function buildDisplayAsset(io, spec) {
   const lodBytes = await io.writeBinary(lodDoc);
   await fs.writeFile(lodPath, lodBytes);
 
+  const fullHash = sha256Hex(fullBytes);
+  const lodHash = sha256Hex(lodBytes);
   const tris = countTriangles(fullDoc);
   const lodTris = countTriangles(lodDoc);
   console.log(
@@ -1248,6 +1407,7 @@ async function buildDisplayAsset(io, spec) {
     lodFilename: spec.lodFilename,
     url: `/assets/models/${spec.filename}`,
     lodUrl: `/assets/models/${spec.lodFilename}`,
+    hasLod: true,
     category: spec.category,
     title: spec.title,
     creator: spec.creator,
@@ -1255,12 +1415,17 @@ async function buildDisplayAsset(io, spec) {
     license: spec.license,
     spdxId: spec.license,
     licenseUrl: spec.licenseUrl,
+    modelRepresentation: 'illustrative',
+    modifications: getDisplayModifications(spec),
+    version: PIPELINE_VERSION,
     isRealWorldAsset: true,
     proceduralFallback: false,
     triangles: tris,
     lodTriangles: lodTris,
     fullBytes: fullBytes.byteLength,
     lodBytes: lodBytes.byteLength,
+    sha256: fullHash,
+    lodSha256: lodHash,
   };
 }
 
@@ -1340,6 +1505,8 @@ async function buildWearableAsset(io, cfg) {
   const lodBytes = await io.writeBinary(lodDoc);
   await fs.writeFile(lodPath, lodBytes);
 
+  const fullHash = sha256Hex(fullBytes);
+  const lodHash = sha256Hex(lodBytes);
   const tris = countTriangles(fullDoc);
   const lodTris = countTriangles(lodDoc);
   console.log(
@@ -1353,6 +1520,7 @@ async function buildWearableAsset(io, cfg) {
     lodFilename: cfg.lodFilename,
     url: `/assets/tryon/garments/${cfg.filename}`,
     lodUrl: `/assets/tryon/garments/${cfg.lodFilename}`,
+    hasLod: true,
     skeletonId: RIG_ID,
     rigVersion: RIG_VERSION,
     title: cfg.sourceSpec.title,
@@ -1360,38 +1528,239 @@ async function buildWearableAsset(io, cfg) {
     sourceUrl: cfg.sourceSpec.sourceUrl,
     license: cfg.sourceSpec.license,
     licenseUrl: cfg.sourceSpec.licenseUrl,
+    modelRepresentation: 'illustrative',
+    modifications: getWearableModifications(cfg),
+    version: PIPELINE_VERSION,
     isRealWorldAsset: true,
     proceduralFallback: false,
     triangles: tris,
     lodTriangles: lodTris,
     fullBytes: fullBytes.byteLength,
     lodBytes: lodBytes.byteLength,
+    sha256: fullHash,
+    lodSha256: lodHash,
   };
 }
 
-async function main() {
-  await MeshoptDecoder.ready;
-  await MeshoptEncoder.ready;
-  await MeshoptSimplifier.ready;
-  await fs.mkdir(CACHE_DIR, { recursive: true });
-  await fs.mkdir(MODEL_DIR, { recursive: true });
-  await fs.mkdir(GARMENT_DIR, { recursive: true });
+/**
+ * Generates a genuine skin-aware simplified + texture-downscaled LOD GLB for a VALID digital human avatar.
+ * Preserves all skins, bone hierarchy, skin weights (JOINTS_0 / WEIGHTS_0), UVs, and materials.
+ * Rejects & marks `hasLod: false` if integrity or meaningful reduction thresholds are not satisfied.
+ */
+async function buildAvatarAsset(io, spec, { redownload = false } = {}) {
+  const fullPath = path.join(AVATAR_DIR, spec.file);
+  const lodPath = path.join(AVATAR_DIR, spec.lodFile);
 
-  const io = createIO();
-
-  // 1. Build all 15 real-world Display GLBs + 15 LOD GLBs
-  console.log('=== Building 15 Real-World Display Assets + LODs ===');
-  const displayAssets = [];
-  const specByKey = new Map();
-  for (const spec of REAL_DISPLAY_SPECS) {
-    specByKey.set(spec.key, spec);
-    const record = await buildDisplayAsset(io, spec);
-    displayAssets.push(record);
+  let hasLocalFull = false;
+  try {
+    const st = await fs.stat(fullPath);
+    hasLocalFull = st.size > 100_000;
+  } catch {
+    hasLocalFull = false;
   }
 
-  // 2. Build all 8 Re-Rigged Real-World Wearable GLBs + 8 LOD GLBs
-  console.log('\n=== Re-Rigging 8 Real-World Wearables to valid-humanoid-v2 ===');
-  const wearableConfigs = [
+  if (!hasLocalFull || redownload) {
+    await downloadFile(spec.sourceUrl, fullPath);
+  }
+
+  const fullRaw = await fs.readFile(fullPath);
+  const fullHash = sha256Hex(fullRaw);
+  const fullDoc = await io.readBinary(new Uint8Array(fullRaw));
+  const fullTris = countTriangles(fullDoc);
+  const boneNames = new Set();
+  for (const skin of fullDoc.getRoot().listSkins()) {
+    for (const joint of skin.listJoints()) {
+      if (joint.getName()) boneNames.add(joint.getName());
+    }
+  }
+  const boneCount = boneNames.size;
+
+  // Build genuine skin-aware simplified LOD
+  const lodDoc = await io.readBinary(new Uint8Array(fullRaw));
+  await lodDoc.transform(
+    weld({ tolerance: 0.0001 }),
+    simplify({
+      simplifier: MeshoptSimplifier,
+      ratio: 0.42,
+      error: 0.002,
+      lockBorder: true,
+    }),
+    textureCompress({
+      encoder: sharp,
+      targetFormat: 'webp',
+      resize: [1024, 1024],
+      quality: 78,
+    }),
+    dedup(),
+    prune(),
+  );
+
+  lodDoc
+    .createExtension(EXTMeshoptCompression)
+    .setRequired(true)
+    .setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER });
+
+  const lodBytes = await io.writeBinary(lodDoc);
+  const lodHash = sha256Hex(lodBytes);
+  const verifyDoc = await io.readBinary(lodBytes);
+  const lodTris = countTriangles(verifyDoc);
+
+  // Verify skinning, canonical bones, UVs, and meaningful size & polygon reduction
+  const lodBones = new Set();
+  for (const skin of verifyDoc.getRoot().listSkins()) {
+    for (const joint of skin.listJoints()) {
+      if (joint.getName()) lodBones.add(joint.getName());
+    }
+  }
+  const missingCanonical = CANONICAL_VALID_BONES.filter((b) => !lodBones.has(b.name));
+  const allPrimsValid = verifyDoc
+    .getRoot()
+    .listMeshes()
+    .every((m) =>
+      m
+        .listPrimitives()
+        .every(
+          (p) =>
+            p.getAttribute('POSITION') &&
+            p.getAttribute('NORMAL') &&
+            p.getAttribute('TEXCOORD_0') &&
+            p.getAttribute('JOINTS_0') &&
+            p.getAttribute('WEIGHTS_0'),
+        ),
+    );
+  const sizeReduced = lodBytes.byteLength <= fullRaw.byteLength * 0.75;
+  const trisReduced = lodTris <= fullTris * 0.7;
+  const lodValid =
+    missingCanonical.length === 0 &&
+    allPrimsValid &&
+    sizeReduced &&
+    trisReduced &&
+    lodHash !== fullHash;
+
+  if (lodValid) {
+    await fs.writeFile(lodPath, lodBytes);
+    const sizePct = ((1 - lodBytes.byteLength / fullRaw.byteLength) * 100).toFixed(1);
+    const triPct = ((1 - lodTris / fullTris) * 100).toFixed(1);
+    console.log(
+      `[AVATAR]   ${spec.file.padEnd(20)} | full=${(fullRaw.byteLength / 1024).toFixed(1).padStart(6)} KB (${fullTris} tris) | lod=${(lodBytes.byteLength / 1024).toFixed(1).padStart(6)} KB (${lodTris} tris) | -${sizePct}% bytes, -${triPct}% tris`,
+    );
+  } else {
+    try {
+      await fs.unlink(lodPath);
+    } catch {
+      // ignore if absent
+    }
+    console.warn(
+      `[AVATAR]   ${spec.file}: LOD failed integrity/reduction check (missing=${missingCanonical.length}, prims=${allPrimsValid}, sizeReduced=${sizeReduced}, trisReduced=${trisReduced}); marked hasLod=false.`,
+    );
+  }
+
+  return {
+    id: spec.id,
+    name: spec.name,
+    originNote: spec.originNote,
+    genderPresentation: spec.genderPresentation,
+    bodyShape: spec.bodyShape,
+    heightCm: spec.heightCm,
+    skinTone: spec.skinTone,
+    file: spec.file,
+    lodFile: lodValid ? spec.lodFile : null,
+    url: `/assets/tryon/avatars/${spec.file}`,
+    lodUrl: lodValid ? `/assets/tryon/avatars/${spec.lodFile}` : null,
+    hasLod: lodValid,
+    thumbnail: spec.thumbnail,
+    thumbnailUrl: `/assets/tryon/thumbnails/${spec.thumbnail}`,
+    fullBytes: fullRaw.byteLength,
+    lodBytes: lodValid ? lodBytes.byteLength : null,
+    fullKB: +(fullRaw.byteLength / 1024).toFixed(1),
+    lodKB: lodValid ? +(lodBytes.byteLength / 1024).toFixed(1) : null,
+    triangles: fullTris,
+    lodTriangles: lodValid ? lodTris : null,
+    sha256: fullHash,
+    lodSha256: lodValid ? lodHash : null,
+    boneCount,
+    skeletonId: RIG_ID,
+    rigVersion: RIG_VERSION,
+    source: spec.source,
+    sourceUrl: spec.sourcePageUrl || spec.sourceUrl,
+    downloadUrl: spec.sourceUrl,
+    creator: spec.creator,
+    license: spec.license,
+    licenseUrl: spec.licenseUrl,
+    modelRepresentation: 'digital-human',
+    modifications: lodValid
+      ? [
+          'Preserved original high-resolution VALID digital human GLB unmodified for full-detail studio mode',
+          'Generated companion LOD via skin-aware Meshopt simplification (ratio 0.42, border-locked) and 1024px WebP textures preserving all skeleton bones and skin weights',
+        ]
+      : ['Preserved original high-resolution VALID digital human GLB unmodified (no separate LOD generated)'],
+    version: PIPELINE_VERSION,
+    verified: true,
+  };
+}
+
+/**
+ * Syncs manifest hashes, exact file sizes, triangle counts, and modification metadata
+ * from existing GLB files on disk without re-downloading source models.
+ */
+async function syncExistingManifestMetadata(io, wearableConfigs) {
+  const prevDisplay = JSON.parse(await fs.readFile(DISPLAY_REGISTER_PATH, 'utf8'));
+  const specByFilename = new Map(REAL_DISPLAY_SPECS.map((s) => [s.filename, s]));
+  const updatedDisplay = [];
+  for (const item of prevDisplay.assets) {
+    const spec = specByFilename.get(item.filename);
+    const fullPath = path.join(ROOT, 'public', item.url);
+    const lodPath = path.join(ROOT, 'public', item.lodUrl);
+    const fullBuf = await fs.readFile(fullPath);
+    const lodBuf = await fs.readFile(lodPath);
+    const fullDoc = await io.readBinary(new Uint8Array(fullBuf));
+    const lodDoc = await io.readBinary(new Uint8Array(lodBuf));
+    updatedDisplay.push({
+      ...item,
+      hasLod: true,
+      modelRepresentation: 'illustrative',
+      modifications: spec ? getDisplayModifications(spec) : item.modifications || [],
+      version: PIPELINE_VERSION,
+      triangles: countTriangles(fullDoc),
+      lodTriangles: countTriangles(lodDoc),
+      fullBytes: fullBuf.byteLength,
+      lodBytes: lodBuf.byteLength,
+      sha256: sha256Hex(fullBuf),
+      lodSha256: sha256Hex(lodBuf),
+    });
+  }
+
+  const prevTryOn = JSON.parse(await fs.readFile(TRYON_REGISTER_PATH, 'utf8'));
+  const cfgById = new Map(wearableConfigs.map((c) => [c.id, c]));
+  const updatedGarments = [];
+  for (const item of prevTryOn.garments) {
+    const cfg = cfgById.get(item.id);
+    const fullPath = path.join(ROOT, 'public', item.url);
+    const lodPath = path.join(ROOT, 'public', item.lodUrl);
+    const fullBuf = await fs.readFile(fullPath);
+    const lodBuf = await fs.readFile(lodPath);
+    const fullDoc = await io.readBinary(new Uint8Array(fullBuf));
+    const lodDoc = await io.readBinary(new Uint8Array(lodBuf));
+    updatedGarments.push({
+      ...item,
+      hasLod: true,
+      modelRepresentation: 'illustrative',
+      modifications: cfg ? getWearableModifications(cfg) : item.modifications || [],
+      version: PIPELINE_VERSION,
+      triangles: countTriangles(fullDoc),
+      lodTriangles: countTriangles(lodDoc),
+      fullBytes: fullBuf.byteLength,
+      lodBytes: lodBuf.byteLength,
+      sha256: sha256Hex(fullBuf),
+      lodSha256: sha256Hex(lodBuf),
+    });
+  }
+
+  return { updatedDisplay, updatedGarments, prevTryOn };
+}
+
+function getWearableConfigs(specByKey) {
+  return [
     {
       id: 'garment-shemma-overcoat',
       slot: 'outerwear',
@@ -1509,38 +1878,139 @@ async function main() {
       lodRatio: 0.5,
     },
   ];
+}
 
-  const garmentAssets = [];
-  for (const cfg of wearableConfigs) {
-    const rec = await buildWearableAsset(io, cfg);
-    garmentAssets.push(rec);
+async function main() {
+  const args = new Set(process.argv.slice(2));
+  const avatarsOnly = args.has('--avatars-only');
+  const catalogOnly = args.has('--catalog-only');
+  const syncManifests = args.has('--sync-manifests');
+  const redownloadAvatars = args.has('--redownload-avatars');
+
+  await MeshoptDecoder.ready;
+  await MeshoptEncoder.ready;
+  await MeshoptSimplifier.ready;
+  await fs.mkdir(CACHE_DIR, { recursive: true });
+  await fs.mkdir(MODEL_DIR, { recursive: true });
+  await fs.mkdir(GARMENT_DIR, { recursive: true });
+  await fs.mkdir(AVATAR_DIR, { recursive: true });
+  await fs.mkdir(THUMB_DIR, { recursive: true });
+
+  const io = createIO();
+  const specByKey = new Map(REAL_DISPLAY_SPECS.map((s) => [s.key, s]));
+  const wearableConfigs = getWearableConfigs(specByKey);
+
+  let avatarAssets;
+  let displayAssets;
+  let garmentAssets;
+
+  if (avatarsOnly) {
+    console.log('=== Building Genuine Skin-Aware LODs for 6 VALID Avatars ===');
+    avatarAssets = [];
+    for (const spec of VALID_AVATAR_SPECS) {
+      avatarAssets.push(await buildAvatarAsset(io, spec, { redownload: redownloadAvatars }));
+    }
+    const synced = await syncExistingManifestMetadata(io, wearableConfigs);
+    displayAssets = synced.updatedDisplay;
+    garmentAssets = synced.updatedGarments;
+  } else if (syncManifests) {
+    console.log('=== Syncing Manifest Hashes & Provenance from Existing GLBs ===');
+    const synced = await syncExistingManifestMetadata(io, wearableConfigs);
+    displayAssets = synced.updatedDisplay;
+    garmentAssets = synced.updatedGarments;
+    avatarAssets = [];
+    for (const spec of VALID_AVATAR_SPECS) {
+      const fullPath = path.join(AVATAR_DIR, spec.file);
+      const lodPath = path.join(AVATAR_DIR, spec.lodFile);
+      const fullBuf = await fs.readFile(fullPath);
+      const fullDoc = await io.readBinary(new Uint8Array(fullBuf));
+      let hasLod = false;
+      let lodBuf = null;
+      let lodTris = null;
+      try {
+        lodBuf = await fs.readFile(lodPath);
+        const lodDoc = await io.readBinary(new Uint8Array(lodBuf));
+        lodTris = countTriangles(lodDoc);
+        hasLod = sha256Hex(lodBuf) !== sha256Hex(fullBuf);
+      } catch {
+        hasLod = false;
+      }
+      const prev = synced.prevTryOn.avatars.find((a) => a.id === spec.id) || {};
+      avatarAssets.push({
+        ...prev,
+        ...spec,
+        url: `/assets/tryon/avatars/${spec.file}`,
+        lodUrl: hasLod ? `/assets/tryon/avatars/${spec.lodFile}` : null,
+        lodFile: hasLod ? spec.lodFile : null,
+        hasLod,
+        thumbnailUrl: `/assets/tryon/thumbnails/${spec.thumbnail}`,
+        fullBytes: fullBuf.byteLength,
+        lodBytes: hasLod && lodBuf ? lodBuf.byteLength : null,
+        fullKB: +(fullBuf.byteLength / 1024).toFixed(1),
+        lodKB: hasLod && lodBuf ? +(lodBuf.byteLength / 1024).toFixed(1) : null,
+        triangles: countTriangles(fullDoc),
+        lodTriangles: hasLod ? lodTris : null,
+        sha256: sha256Hex(fullBuf),
+        lodSha256: hasLod && lodBuf ? sha256Hex(lodBuf) : null,
+        sourceUrl: spec.sourcePageUrl,
+        downloadUrl: spec.sourceUrl,
+        modelRepresentation: 'digital-human',
+        version: PIPELINE_VERSION,
+        verified: true,
+      });
+    }
+  } else {
+    if (!catalogOnly) {
+      console.log('=== Building Genuine Skin-Aware LODs for 6 VALID Avatars ===');
+      avatarAssets = [];
+      for (const spec of VALID_AVATAR_SPECS) {
+        avatarAssets.push(await buildAvatarAsset(io, spec, { redownload: redownloadAvatars }));
+      }
+    } else {
+      const prevTryOn = JSON.parse(await fs.readFile(TRYON_REGISTER_PATH, 'utf8'));
+      avatarAssets = prevTryOn.avatars;
+    }
+
+    console.log('\n=== Building 15 Real-World Display Assets + LODs ===');
+    displayAssets = [];
+    for (const spec of REAL_DISPLAY_SPECS) {
+      displayAssets.push(await buildDisplayAsset(io, spec));
+    }
+
+    console.log('\n=== Re-Rigging 8 Real-World Wearables to valid-humanoid-v2 ===');
+    garmentAssets = [];
+    for (const cfg of wearableConfigs) {
+      garmentAssets.push(await buildWearableAsset(io, cfg));
+    }
   }
 
-  // 3. Write updated Display Asset Register
+  // Write canonical Display Asset Register
   const displayRegister = {
-    schemaVersion: '3.0.0',
+    schemaVersion: PIPELINE_VERSION,
+    pipeline: 'scripts/build-real-3d-catalog.mjs',
     generatedAt: new Date().toISOString(),
     description:
-      '100% real-world open-licensed 3D display assets (Poly Haven CC0, KhronosGroup CC-BY-4.0, Google Scanned Objects CC-BY-4.0, Objaverse Clean CC-BY-4.0) with compressed 1K WebP textures, Meshopt geometry, and companion LODs.',
+      '15 real-world open-licensed 3D display assets (Poly Haven CC0, KhronosGroup CC-BY-4.0, Google Scanned Objects CC-BY-4.0, Objaverse Clean CC-BY-4.0) with compressed 1K WebP textures, Meshopt geometry, companion LODs, and SHA-256 integrity hashes.',
     assets: displayAssets,
   };
   await fs.writeFile(DISPLAY_REGISTER_PATH, JSON.stringify(displayRegister, null, 2) + '\n');
 
-  // 4. Preserve verified VALID avatar records in Try-On Register and update garments
-  const prevTryOnRegister = JSON.parse(await fs.readFile(TRYON_REGISTER_PATH, 'utf8'));
+  // Write canonical Try-On Asset Register
   const nextTryOnRegister = {
-    ...prevTryOnRegister,
-    schemaVersion: '3.0.0',
-    generatedAt: new Date().toISOString(),
+    schemaVersion: PIPELINE_VERSION,
+    pipeline: 'scripts/build-real-3d-catalog.mjs',
     canonicalSkeletonId: RIG_ID,
     canonicalRigVersion: RIG_VERSION,
+    coreBones: CANONICAL_VALID_BONES.map((b) => b.name),
+    generatedAt: new Date().toISOString(),
     description:
-      '6 MIT-licensed VALID digital human avatars + 8 real-world open-licensed 3D garments, footwear, and eyewear re-rigged to valid-humanoid-v2 with 1K WebP textures, Meshopt compression, and companion LODs.',
+      '6 MIT-licensed VALID digital human avatars (with genuine skin-aware simplified LODs) + 8 real-world open-licensed 3D garments, footwear, and eyewear re-rigged to valid-humanoid-v2 with WebP textures, Meshopt compression, companion LODs, and SHA-256 integrity hashes.',
+    avatars: avatarAssets,
     garments: garmentAssets,
   };
   await fs.writeFile(TRYON_REGISTER_PATH, JSON.stringify(nextTryOnRegister, null, 2) + '\n');
 
-  console.log('\nDONE: All 15 real-world Display GLBs (+15 LODs) and 8 real-world Re-Rigged Wearables (+8 LODs) built successfully.');
+  console.log('\nDONE: Canonical 3D asset build & registry sync completed.');
 }
 
 main().catch((err) => {

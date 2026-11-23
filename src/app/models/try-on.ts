@@ -78,7 +78,9 @@ export interface AvatarDefinition {
   originNote: string;
   thumbnailUrl: string;
   modelUrl: string;
-  lodModelUrl: string;
+  lodModelUrl?: string | null;
+  /** Explicit flag indicating whether a verified simplified LOD GLB is available */
+  hasLod?: boolean;
   appearancePreset: string;
   skinTone: string;
   skinToneHex: string;
@@ -114,6 +116,8 @@ export interface WearableGarment {
   defaultSize: string;
   availableSizes: readonly string[];
   supportsFootwearFocus: boolean;
+  /** Distinguishes seller-provided exact 3D garment scans from illustrative representative previews */
+  modelRepresentation: 'exact' | 'illustrative';
   license: string;
   creator?: string;
   source?: string;

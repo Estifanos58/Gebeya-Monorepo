@@ -286,6 +286,13 @@ const SLOT_DISPLAY_NAMES: Record<GarmentSlot, string> = {
                 (<span class="font-medium">CC0-1.0</span>).
               </li>
             </ul>
+            <a
+              routerLink="/asset-credits"
+              class="mt-2.5 inline-flex items-center gap-1 font-semibold text-[#8E6C34] underline underline-offset-2 hover:text-[#181614]"
+            >
+              <span>View Full {{ prefs.t('assetCredits') }}</span>
+              <mat-icon class="!h-3.5 !w-3.5 !text-[13px]">arrow_forward</mat-icon>
+            </a>
           </details>
         </aside>
 
@@ -520,6 +527,17 @@ const SLOT_DISPLAY_NAMES: Record<GarmentSlot, string> = {
               @if (assetErrorMessage()) {
                 <p class="text-[11px] font-medium text-amber-800">{{ assetErrorMessage() }}</p>
               }
+            </div>
+            <div class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#181614]/8 pt-2 text-[11px] text-[#6F665B]">
+              <span>
+                {{ prefs.t('illustrativePreviewNotice') }} {{ prefs.t('fitEaseDisclaimer') }}
+              </span>
+              <a
+                routerLink="/asset-credits"
+                class="font-semibold text-[#8E6C34] underline underline-offset-2 hover:text-[#181614] whitespace-nowrap shrink-0"
+              >
+                {{ prefs.t('assetCredits') }}
+              </a>
             </div>
           </div>
         </section>
@@ -1092,6 +1110,12 @@ export class TryOnStudioPage implements AfterViewInit, OnDestroy {
       support.isSoftwareGl,
     );
 
+    if (isPlatformBrowser(this.platformId)) {
+      (
+        window as unknown as { __gebeyaTryOnDebug?: () => unknown }
+      ).__gebeyaTryOnDebug = () => this.engine?.getDebugSnapshot() ?? null;
+    }
+
     this.engine.setViewPreset(this.tryOn.activeViewPreset());
     this.engine.setAutoRotate(this.tryOn.autoRotate());
     await this.engine.setAvatar(this.tryOn.selectedAvatar());
@@ -1101,6 +1125,9 @@ export class TryOnStudioPage implements AfterViewInit, OnDestroy {
   }
 
   private teardownEngine(): void {
+    if (isPlatformBrowser(this.platformId)) {
+      delete (window as unknown as { __gebeyaTryOnDebug?: () => unknown }).__gebeyaTryOnDebug;
+    }
     if (this.engine) {
       this.engine.dispose();
       this.engine = null;

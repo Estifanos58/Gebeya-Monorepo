@@ -153,22 +153,6 @@ import { ShowroomViewport } from '../showroom/showroom-viewport';
           </div>
         </div>
       </section>
-
-      <!-- Demonstration Marketplace Transparency Footer -->
-      <footer class="border-t border-[#171513]/10 bg-[#FAF8F5]">
-        <div
-          class="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-6 text-[11px] text-[#686259] sm:px-6 lg:px-8"
-        >
-          <p>
-            <strong class="font-semibold text-[#171513]">Gebeya 3D</strong> · Frontend-only
-            virtual marketplace showcase using local catalog data and local 3D GLB assets.
-          </p>
-          <p>
-            Vendor verifications, ratings, pricing, and checkout flows are simulated locally for
-            demonstration purposes.
-          </p>
-        </div>
-      </footer>
     </main>
   `,
 })

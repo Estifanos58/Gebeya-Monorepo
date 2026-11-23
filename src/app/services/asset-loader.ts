@@ -5,7 +5,7 @@ import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { AssetLoadingStatus, Vec3Tuple } from '../models/marketplace';
 
-export const ASSET_CACHE_VERSION = '2026.3';
+export const ASSET_CACHE_VERSION = '2026.4';
 
 export interface ModelTransformOptions {
   targetDimensionsM?: Vec3Tuple;

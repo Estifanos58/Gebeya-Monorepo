@@ -101,14 +101,18 @@ export class ProductCard3dPreview implements AfterViewInit, OnDestroy {
     if (typeof IntersectionObserver !== 'undefined') {
       this.observer = new IntersectionObserver(
         (entries) => {
-          const visible = entries[0]?.isIntersecting ?? true;
+          const entry = entries[entries.length - 1];
+          const visible = Boolean(entry?.isIntersecting);
           if (this.registrationId >= 0) {
             this.pool.setVisibility(this.registrationId, visible);
           }
         },
-        { rootMargin: '120px 0px', threshold: 0.01 },
+        { rootMargin: '80px 0px', threshold: 0.01 },
       );
       this.observer.observe(this.hostRef.nativeElement);
+    } else {
+      // Fallback only in environments lacking IntersectionObserver
+      this.pool.setVisibility(this.registrationId, true);
     }
   }
 

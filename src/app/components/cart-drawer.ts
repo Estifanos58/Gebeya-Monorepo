@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
 import { CartStore } from '../services/cart-store';
+import { PreferencesService } from '../services/preferences';
 import { ShowroomStore } from '../services/showroom-store';
 
 @Component({
@@ -89,7 +90,7 @@ import { ShowroomStore } from '../services/showroom-store';
                         </span>
                       </a>
                       <span class="tabular-nums text-xs font-medium text-[#686259]">
-                        \${{ group.vendorSubtotal.toLocaleString() }}
+                        {{ prefs.formatPrice(group.vendorSubtotal) }}
                       </span>
                     </div>
 
@@ -152,7 +153,7 @@ import { ShowroomStore } from '../services/showroom-store';
                                 </button>
                               </div>
                               <span class="tabular-nums text-xs font-semibold text-[#171513]">
-                                \${{ entry.lineTotal.toLocaleString() }}
+                                {{ prefs.formatPrice(entry.lineTotal) }}
                               </span>
                             </div>
                           </div>
@@ -172,18 +173,18 @@ import { ShowroomStore } from '../services/showroom-store';
                 <div class="flex justify-between text-[#686259]">
                   <span>Subtotal</span>
                   <span class="tabular-nums font-medium text-[#171513]">
-                    \${{ cart.subtotal().toLocaleString() }}
+                    {{ prefs.formatPrice(cart.subtotal()) }}
                   </span>
                 </div>
                 <div class="flex justify-between text-[#686259]">
                   <span>Courier Shipping</span>
                   <span class="tabular-nums font-medium text-[#171513]">
-                    {{ cart.shippingFee() === 0 ? 'Complimentary' : '$' + cart.shippingFee() }}
+                    {{ cart.shippingFee() === 0 ? 'Complimentary' : prefs.formatPrice(cart.shippingFee()) }}
                   </span>
                 </div>
                 <div class="flex justify-between border-t border-[#171513]/10 pt-2 text-sm font-semibold text-[#171513]">
                   <span>Total</span>
-                  <span class="tabular-nums">\${{ cart.grandTotal().toLocaleString() }}</span>
+                  <span class="tabular-nums">{{ prefs.formatPrice(cart.grandTotal()) }}</span>
                 </div>
               </div>
 
@@ -215,6 +216,7 @@ import { ShowroomStore } from '../services/showroom-store';
 export class CartDrawer {
   protected readonly showroom = inject(ShowroomStore);
   protected readonly cart = inject(CartStore);
+  protected readonly prefs = inject(PreferencesService);
 
   protected onEscape(): void {
     if (this.showroom.cartOpen()) {

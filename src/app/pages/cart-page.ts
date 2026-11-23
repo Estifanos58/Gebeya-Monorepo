@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
 import { CartStore } from '../services/cart-store';
+import { PreferencesService } from '../services/preferences';
 
 @Component({
   selector: 'app-cart-page',
@@ -90,7 +91,7 @@ import { CartStore } from '../services/cart-store';
                         </a>
                       }
                       <span class="tabular-nums text-xs font-semibold text-[#171513]">
-                        House Subtotal: \${{ group.vendorSubtotal.toLocaleString() }}
+                        House Subtotal: {{ prefs.formatPrice(group.vendorSubtotal) }}
                       </span>
                     </div>
                   </div>
@@ -121,7 +122,7 @@ import { CartStore } from '../services/cart-store';
                             Finish: {{ entry.variant.name }} · Size: {{ entry.size }}
                           </p>
                           <p class="mt-1 tabular-nums text-xs text-[#686259]">
-                            \${{ entry.unitPrice.toLocaleString() }} each
+                            {{ prefs.formatPrice(entry.unitPrice) }} each
                           </p>
                         </div>
 
@@ -148,8 +149,8 @@ import { CartStore } from '../services/cart-store';
                             </button>
                           </div>
 
-                          <div class="w-20 text-right tabular-nums text-sm font-semibold text-[#171513]">
-                            \${{ entry.lineTotal.toLocaleString() }}
+                          <div class="w-24 text-right tabular-nums text-sm font-semibold text-[#171513]">
+                            {{ prefs.formatPrice(entry.lineTotal) }}
                           </div>
 
                           <button
@@ -185,7 +186,7 @@ import { CartStore } from '../services/cart-store';
                   </p>
                 } @else {
                   <p class="text-[#524C44] tabular-nums">
-                    Add <span class="font-semibold text-[#171513]">\${{ remainingForFreeShipping().toLocaleString() }}</span> more for complimentary courier shipping.
+                    Add <span class="font-semibold text-[#171513]">{{ prefs.formatPrice(remainingForFreeShipping()) }}</span> more for complimentary courier shipping.
                   </p>
                 }
               </div>
@@ -194,18 +195,18 @@ import { CartStore } from '../services/cart-store';
                 <div class="flex justify-between text-[#686259]">
                   <span>Subtotal</span>
                   <span class="tabular-nums font-medium text-[#171513]">
-                    \${{ cart.subtotal().toLocaleString() }}
+                    {{ prefs.formatPrice(cart.subtotal()) }}
                   </span>
                 </div>
                 <div class="flex justify-between text-[#686259]">
                   <span>Courier Shipping</span>
                   <span class="tabular-nums font-medium text-[#171513]">
-                    {{ cart.shippingFee() === 0 ? 'Complimentary' : '$' + cart.shippingFee() }}
+                    {{ cart.shippingFee() === 0 ? 'Complimentary' : prefs.formatPrice(cart.shippingFee()) }}
                   </span>
                 </div>
                 <div class="flex justify-between border-t border-[#171513]/10 pt-3 text-base font-semibold text-[#171513]">
                   <span>Estimated Total</span>
-                  <span class="tabular-nums">\${{ cart.grandTotal().toLocaleString() }}</span>
+                  <span class="tabular-nums">{{ prefs.formatPrice(cart.grandTotal()) }}</span>
                 </div>
               </div>
 
@@ -233,6 +234,7 @@ import { CartStore } from '../services/cart-store';
 })
 export class CartPage {
   protected readonly cart = inject(CartStore);
+  protected readonly prefs = inject(PreferencesService);
 
   protected readonly remainingForFreeShipping = computed(() =>
     Math.max(0, this.cart.complimentaryShippingThreshold - this.cart.subtotal()),

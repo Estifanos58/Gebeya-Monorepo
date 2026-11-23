@@ -9,6 +9,7 @@ import {
   isGarmentCompatibleWithAvatar,
 } from './models/try-on';
 import { AssetLoader, buildVersionedAssetUrl } from './services/asset-loader';
+import { Card3dPreviewPool } from './services/card-3d-preview-pool';
 import { CartStore } from './services/cart-store';
 import { CatalogRepository } from './services/catalog';
 import { PreferencesService } from './services/preferences';
@@ -22,6 +23,9 @@ import {
   bindGarmentToAvatarSkeleton,
   buildValidRunwayIdleClip,
   captureAvatarRestPose,
+  GarmentSkeletonBindingError,
+  resolveAvatarModelUrl,
+  selectPrimaryAvatarSkeleton,
   TRYON_VIEW_PRESETS,
 } from './showroom/three/tryon-studio-engine';
 
@@ -245,6 +249,11 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
       expect(product.targetDimensionsM?.y).toBeGreaterThan(0);
       expect(product.primaryMaterial).toBeTruthy();
       expect(product.colorFamily).toBeTruthy();
+      expect(
+        product.modelRepresentation === 'illustrative' ||
+          product.modelRepresentation === 'exact',
+      ).toBe(true);
+      expect(product.sellerAssetMetadata).toBeDefined();
     }
 
     // Grouped autocomplete search & filter facets
@@ -794,8 +803,8 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     const prefs = TestBed.inject(PreferencesService);
 
     // Versioned cache URLs
-    expect(buildVersionedAssetUrl('/assets/models/shemma-overcoat.glb')).toContain('?v=2026.3');
-    expect(buildVersionedAssetUrl('/assets/models/test.glb?foo=1')).toContain('&v=2026.3');
+    expect(buildVersionedAssetUrl('/assets/models/shemma-overcoat.glb')).toContain('?v=2026.4');
+    expect(buildVersionedAssetUrl('/assets/models/test.glb?foo=1')).toContain('&v=2026.4');
 
     // Real HTTP download cancellation via AbortController when all waiters abort
     let capturedSignal: AbortSignal | undefined;
@@ -832,9 +841,14 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
 
     prefs.setLocale('en');
     expect(prefs.t('tryOnStudio')).toBe('Try-On Studio');
+    expect(prefs.t('assetCredits')).toBe('3D Asset Credits');
+    expect(prefs.t('illustrativePreviewNotice')).toBe(
+      'Illustrative 3D preview – actual product may differ.',
+    );
     prefs.toggleLocale();
     expect(prefs.locale()).toBe('am');
     expect(prefs.t('tryOnStudio')).toBe('የልብስ ሙከራ');
+    expect(prefs.t('assetCredits')).toBe('የ3D ንብረት ምስጋናዎች');
   });
 
   it('should calibrate VALID 0.01-scaled skeletons for garment & dual-foot binding and generate relaxed runway A-pose animation', () => {
@@ -979,6 +993,262 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     expect(router.url).toBe('/try-on/alabaster-court-sneaker');
     expect(tryOn.wornGarments().footwear?.garmentId).toBe('garment-court-sneakers');
     expect(tryOn.footwearFocusMode()).toBe(true);
+
+    fixture.destroy();
+  });
+
+  it('should resolve genuine avatar LOD URLs safely and select primary humanoid skeleton by canonical bone coverage', () => {
+    const tryOn = TestBed.inject(TryOnStore);
+    const selam = tryOn.avatars[0];
+
+    expect(selam.hasLod).toBe(true);
+    expect(resolveAvatarModelUrl(selam, true)).toEqual({
+      url: selam.lodModelUrl,
+      isLod: true,
+    });
+    expect(resolveAvatarModelUrl(selam, false)).toEqual({
+      url: selam.modelUrl,
+      isLod: false,
+    });
+
+    // Explicit no-LOD fallback handling
+    const noLodAvatar = { ...selam, hasLod: false, lodModelUrl: null };
+    expect(resolveAvatarModelUrl(noLodAvatar, true)).toEqual({
+      url: noLodAvatar.modelUrl,
+      isLod: false,
+    });
+
+    // selectPrimaryAvatarSkeleton prefers skeleton covering canonical humanoid bones over an auxiliary prop skeleton
+    const auxBones = [new THREE.Bone(), new THREE.Bone()];
+    auxBones[0].name = 'HairStrandA';
+    auxBones[1].name = 'HairStrandB';
+    const auxSkel = new THREE.Skeleton(auxBones);
+
+    const humanoidBones = CANONICAL_BONE_NAMES.slice(0, 12).map((name) => {
+      const b = new THREE.Bone();
+      b.name = name;
+      return b;
+    });
+    const humanoidSkel = new THREE.Skeleton(humanoidBones);
+
+    expect(selectPrimaryAvatarSkeleton([auxSkel, humanoidSkel])).toBe(humanoidSkel);
+    expect(selectPrimaryAvatarSkeleton([])).toBeNull();
+    auxSkel.dispose();
+    humanoidSkel.dispose();
+  });
+
+  it('should enforce strict garment skeleton compatibility, remap optional unweighted bones, and prevent multi-avatar rebind drift', () => {
+    const buildAvatarRig = (headY: number, shoulderX: number) => {
+      const root = new THREE.Group();
+      const hips = new THREE.Bone();
+      hips.name = 'Hips';
+      hips.position.set(0, 1.0, 0);
+      hips.scale.set(0.01, 0.01, 0.01);
+
+      const spine2 = new THREE.Bone();
+      spine2.name = 'Spine2';
+      spine2.position.set(0, 24, 0);
+      hips.add(spine2);
+
+      const head = new THREE.Bone();
+      head.name = 'Head';
+      head.position.set(0, (headY - 1.24) * 100, 0);
+      spine2.add(head);
+
+      const leftArm = new THREE.Bone();
+      leftArm.name = 'LeftArm';
+      leftArm.position.set(shoulderX * 100, 18, 0);
+      spine2.add(leftArm);
+
+      const rightArm = new THREE.Bone();
+      rightArm.name = 'RightArm';
+      rightArm.position.set(-shoulderX * 100, 18, 0);
+      spine2.add(rightArm);
+
+      root.add(hips);
+      root.updateMatrixWorld(true);
+      const skel = new THREE.Skeleton([hips, spine2, head, leftArm, rightArm]);
+      skel.calculateInverses();
+      const restPose = captureAvatarRestPose(root, skel);
+      return { root, skel, restPose };
+    };
+
+    const avatarA = buildAvatarRig(1.62, 0.172);
+    const avatarB = buildAvatarRig(1.72, 0.197);
+
+    // 1. Garment with a WEIGHTED missing bone must throw GarmentSkeletonBindingError (no silent detached fallback)
+    const badRoot = new THREE.Group();
+    const badMissingBone = new THREE.Bone();
+    badMissingBone.name = 'TailBoneMissing';
+    badRoot.add(badMissingBone);
+    badRoot.updateMatrixWorld(true);
+    const badSkel = new THREE.Skeleton([badMissingBone]);
+    badSkel.calculateInverses();
+    const badGeo = new THREE.BufferGeometry();
+    badGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 1, 0], 3));
+    badGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute([0, 0, 0, 0], 4));
+    badGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute([1, 0, 0, 0], 4));
+    const badMesh = new THREE.SkinnedMesh(badGeo, new THREE.MeshStandardMaterial());
+    badMesh.bind(badSkel);
+    badRoot.add(badMesh);
+
+    expect(() => bindGarmentToAvatarSkeleton(badRoot, avatarA.skel, avatarA.restPose)).toThrow(
+      GarmentSkeletonBindingError,
+    );
+    badGeo.dispose();
+    (badMesh.material as THREE.Material).dispose();
+    badSkel.dispose();
+
+    // 2. Garment with an UNWEIGHTED optional bone remaps cleanly to ancestor on avatarSkeleton & stays drift-free across avatar switches
+    const gRoot = new THREE.Group();
+    const gHips = new THREE.Bone();
+    gHips.name = 'Hips';
+    gHips.position.set(0, 1.0, 0);
+    const gSpine2 = new THREE.Bone();
+    gSpine2.name = 'Spine2';
+    gSpine2.position.set(0, 0.24, 0);
+    gHips.add(gSpine2);
+    const gCollarAux = new THREE.Bone();
+    gCollarAux.name = 'OptionalCollarAux';
+    gCollarAux.position.set(0, 0.1, 0);
+    gSpine2.add(gCollarAux);
+    gRoot.add(gHips);
+    gRoot.updateMatrixWorld(true);
+
+    const gSkel = new THREE.Skeleton([gHips, gSpine2, gCollarAux]);
+    gSkel.calculateInverses();
+    const gGeo = new THREE.BufferGeometry();
+    gGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 1.24, 0.08], 3));
+    // Vertex is weighted ONLY to Spine2 (index 1); OptionalCollarAux (index 2) has weight 0
+    gGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute([1, 0, 0, 0], 4));
+    gGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute([1, 0, 0, 0], 4));
+    const gMesh = new THREE.SkinnedMesh(gGeo, new THREE.MeshStandardMaterial());
+    gMesh.bind(gSkel);
+    gRoot.add(gMesh);
+
+    expect(bindGarmentToAvatarSkeleton(gRoot, avatarA.skel, avatarA.restPose)).toBe(1);
+    // Optional unweighted bone remapped to avatarA's Spine2 (never kept detached garment bone!)
+    expect(gMesh.skeleton.bones[2]).toBe(avatarA.skel.bones.find((b) => b.name === 'Spine2'));
+    const firstBindIbm = gMesh.skeleton.boneInverses[1].clone();
+
+    // Rebind onto Avatar B, then back onto Avatar A — IBM must match first bind exactly (zero drift)
+    expect(bindGarmentToAvatarSkeleton(gRoot, avatarB.skel, avatarB.restPose)).toBe(1);
+    expect(bindGarmentToAvatarSkeleton(gRoot, avatarA.skel, avatarA.restPose)).toBe(1);
+    for (let k = 0; k < 16; k++) {
+      expect(gMesh.skeleton.boneInverses[1].elements[k]).toBeCloseTo(firstBindIbm.elements[k], 5);
+    }
+
+    gGeo.dispose();
+    (gMesh.material as THREE.Material).dispose();
+    gMesh.skeleton.dispose();
+    avatarA.skel.dispose();
+    avatarB.skel.dispose();
+  });
+
+  it('should defer GLB downloads in Card3dPreviewPool until visible, cap concurrency, and clean up on unregister', async () => {
+    const pool = TestBed.inject(Card3dPreviewPool);
+    const loader = TestBed.inject(AssetLoader);
+
+    const deferredResolvers: Array<() => void> = [];
+    const acquireSpy = vi
+      .spyOn(loader, 'acquireModel')
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            deferredResolvers.push(() => {
+              resolve({
+                sourceUrl: '/assets/models/test.lod.glb',
+                isLod: true,
+                scene: new THREE.Group(),
+                tintMaterials: [],
+                materialsByName: new Map(),
+                skeletons: [],
+                animations: [],
+                isRigged: false,
+                release: vi.fn(),
+              });
+            });
+          }),
+      );
+
+    // Force pool into WebGL-supported mode with a stub renderer for deterministic JSDOM testing
+    const poolInternal = pool as unknown as {
+      webglChecked: boolean;
+      webglSupported: boolean;
+      renderer: { domElement: HTMLCanvasElement; render: () => void; dispose: () => void };
+      onReducedMotionBound: (e: MediaQueryListEvent) => void;
+    };
+    poolInternal.webglChecked = true;
+    poolInternal.webglSupported = true;
+    poolInternal.renderer = {
+      domElement: document.createElement('canvas'),
+      render: vi.fn(),
+      dispose: vi.fn(),
+    };
+
+    const makeCanvas = () => document.createElement('canvas');
+    const ids: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      ids.push(
+        pool.register({
+          canvas: makeCanvas(),
+          modelUrl: `/assets/models/item-${i}.lod.glb`,
+          tintHex: '#D8CFC2',
+        }),
+      );
+    }
+
+    // Critical check: registering 5 cards MUST NOT eagerly download any GLB
+    expect(acquireSpy).not.toHaveBeenCalled();
+    expect(pool.getStats().registered).toBe(5);
+    expect(pool.getStats().inFlight).toBe(0);
+    expect(pool.getStats().queued).toBe(0);
+
+    // Marking 5 cards visible caps simultaneous downloads at MAX_CONCURRENT_LOADS (3)
+    for (const id of ids) {
+      pool.setVisibility(id, true);
+    }
+    expect(acquireSpy).toHaveBeenCalledTimes(3);
+    expect(pool.getStats().inFlight).toBe(3);
+    expect(pool.getStats().queued).toBe(2);
+
+    // Leaving viewport while queued cancels queued entry immediately
+    pool.setVisibility(ids[4], false);
+    expect(pool.getStats().queued).toBe(1);
+
+    // Completing one download drains the next queued visible item
+    deferredResolvers.shift()?.();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(acquireSpy).toHaveBeenCalledTimes(4);
+
+    // Dynamic prefers-reduced-motion updates pool state cleanly
+    poolInternal.onReducedMotionBound({ matches: true } as MediaQueryListEvent);
+    expect(pool.getStats().prefersReducedMotion).toBe(true);
+    poolInternal.onReducedMotionBound({ matches: false } as MediaQueryListEvent);
+    expect(pool.getStats().prefersReducedMotion).toBe(false);
+
+    // Clean up all entries
+    for (const id of ids) {
+      pool.unregister(id);
+    }
+    expect(pool.getStats().registered).toBe(0);
+    acquireSpy.mockRestore();
+  });
+
+  it('should render global SiteFooter link and navigate to /asset-credits', async () => {
+    const router = TestBed.inject(Router);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('footer a[href="/asset-credits"]')).not.toBeNull();
+
+    expect(await router.navigateByUrl('/asset-credits')).toBe(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(router.url).toBe('/asset-credits');
+    expect(host.textContent).toContain('3D Asset Credits');
+    expect(host.textContent).toContain('Illustrative 3D preview');
 
     fixture.destroy();
   });

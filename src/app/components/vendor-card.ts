@@ -3,6 +3,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
 import { SHOWROOM_TEMPLATE_LABELS, Vendor } from '../models/marketplace';
 import { CatalogRepository } from '../services/catalog';
+import { PreferencesService } from '../services/preferences';
 
 @Component({
   selector: 'app-vendor-card',
@@ -113,7 +114,7 @@ import { CatalogRepository } from '../services/catalog';
                         {{ item.name }}
                       </p>
                       <p class="tabular-nums text-[10px] text-[#686259]">
-                        \${{ item.price.toLocaleString() }}
+                        {{ prefs.formatPrice(item.price) }}
                       </p>
                     </div>
                   </a>
@@ -149,6 +150,7 @@ import { CatalogRepository } from '../services/catalog';
 })
 export class VendorCard {
   private readonly catalog = inject(CatalogRepository);
+  protected readonly prefs = inject(PreferencesService);
 
   readonly vendor = input.required<Vendor>();
   protected readonly bannerFailed = signal(false);

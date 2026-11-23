@@ -77,9 +77,10 @@ import { APPAREL_SIZE_CHART, SHOE_SIZE_CHART } from '../models/try-on';
           <div class="max-h-[65vh] overflow-y-auto px-6 py-5">
             @if (activeTab() === 'apparel') {
               <p class="mb-4 text-xs leading-relaxed text-[#5C544B]">
-                Measurements reflect body dimensions in centimeters. Changing size in the Virtual
-                Fashion Studio previews subtle garment ease along the silhouette; actual tailoring
-                drape varies by fabric weight.
+                Reference body dimensions are shown in centimeters. Changing apparel size in the
+                Virtual Fashion Studio adjusts <strong>illustrative visual proportion ease</strong>
+                on the 3D silhouette only — it is not a physical cloth-simulation or tailored
+                body-measurement scan.
               </p>
               <div class="overflow-x-auto rounded-xl border border-[#181614]/10 bg-white">
                 <table class="w-full text-left text-xs">
@@ -105,9 +106,10 @@ import { APPAREL_SIZE_CHART, SHOE_SIZE_CHART } from '../models/try-on';
               </div>
             } @else {
               <p class="mb-4 text-xs leading-relaxed text-[#5C544B]">
-                Gebeya footwear houses craft shoes on anatomical EU lasts. Select Narrow (C),
-                Standard (D), or Wide (EE) width in the Virtual Try-On Studio for realistic visual
-                proportion reference.
+                Footwear size conversions follow standard EU/UK/US charts. Selecting Narrow (C),
+                Standard (D), or Wide (EE) in the Virtual Try-On Studio applies an
+                <strong>illustrative visual proportion ease</strong> preview only — actual shoe
+                lasts and physical fit vary by maker.
               </p>
               <div class="overflow-x-auto rounded-xl border border-[#181614]/10 bg-white">
                 <table class="w-full text-left text-xs">

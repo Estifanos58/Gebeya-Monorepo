@@ -26,6 +26,7 @@ import {
 } from '../models/marketplace';
 import { AssetLoader } from '../services/asset-loader';
 import { CatalogRepository } from '../services/catalog';
+import { PreferencesService } from '../services/preferences';
 import { ShowroomStore } from '../services/showroom-store';
 import type { SceneDescriptor, ShowroomEngine } from './three/showroom-engine';
 
@@ -252,7 +253,7 @@ const QUALITY_OPTIONS: readonly QualityProfile[] = ['lite', 'balanced', 'high'];
                     [class.text-[#E4C992]]="showroom.selectedProductId() === spot.productId"
                     [class.text-[#947034]]="showroom.selectedProductId() !== spot.productId"
                   >
-                    \${{ spot.price.toLocaleString() }}
+                    {{ prefs.formatPrice(spot.price) }}
                   </span>
                 </button>
               }
@@ -268,7 +269,7 @@ const QUALITY_OPTIONS: readonly QualityProfile[] = ['lite', 'balanced', 'high'];
             <span class="font-medium text-[#171513]">{{ hovered.name }}</span>
             <span class="mx-2 text-[#686259]">·</span>
             <span class="tabular-nums font-semibold text-[#947034]">
-              \${{ hovered.price.toLocaleString() }}
+              {{ prefs.formatPrice(hovered.price) }}
             </span>
           </div>
         }
@@ -473,6 +474,7 @@ export class ShowroomViewport implements OnDestroy {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly catalog = inject(CatalogRepository);
   protected readonly showroom = inject(ShowroomStore);
+  protected readonly prefs = inject(PreferencesService);
   private readonly assetLoader = inject(AssetLoader);
   private readonly router = inject(Router);
 

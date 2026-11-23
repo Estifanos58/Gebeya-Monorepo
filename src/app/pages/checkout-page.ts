@@ -4,6 +4,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
 import { MockOrder } from '../models/marketplace';
 import { CartStore } from '../services/cart-store';
+import { PreferencesService } from '../services/preferences';
 
 @Component({
   selector: 'app-checkout-page',
@@ -62,7 +63,7 @@ import { CartStore } from '../services/cart-store';
               <div>
                 <dt class="uppercase tracking-[0.14em] text-[#686259]">Order Total</dt>
                 <dd class="mt-1 font-semibold text-[#171513] tabular-nums">
-                  \${{ receipt.total.toLocaleString() }} ({{ receipt.itemCount }} items)
+                  {{ prefs.formatPrice(receipt.total) }} ({{ receipt.itemCount }} items)
                 </dd>
               </div>
             </dl>
@@ -195,7 +196,7 @@ import { CartStore } from '../services/cart-store';
                 class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#171513] px-6 py-4 text-xs font-semibold uppercase tracking-[0.16em] text-[#FAF8F5] hover:bg-[#2F2B27] disabled:opacity-45 transition-colors cursor-pointer"
               >
                 <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px] text-[#E4C992]">verified</mat-icon>
-                <span>Confirm Simulated Order · \${{ cart.grandTotal().toLocaleString() }}</span>
+                <span>Confirm Simulated Order · {{ prefs.formatPrice(cart.grandTotal()) }}</span>
               </button>
             </form>
 
@@ -217,7 +218,7 @@ import { CartStore } from '../services/cart-store';
                             {{ entry.quantity }} × {{ entry.product.name }} ({{ entry.variant.name }})
                           </span>
                           <span class="shrink-0 tabular-nums font-medium text-[#171513]">
-                            \${{ entry.lineTotal.toLocaleString() }}
+                            {{ prefs.formatPrice(entry.lineTotal) }}
                           </span>
                         </div>
                       }
@@ -230,18 +231,18 @@ import { CartStore } from '../services/cart-store';
                 <div class="flex justify-between text-[#686259]">
                   <span>Subtotal</span>
                   <span class="tabular-nums font-medium text-[#171513]">
-                    \${{ cart.subtotal().toLocaleString() }}
+                    {{ prefs.formatPrice(cart.subtotal()) }}
                   </span>
                 </div>
                 <div class="flex justify-between text-[#686259]">
                   <span>Courier Shipping</span>
                   <span class="tabular-nums font-medium text-[#171513]">
-                    {{ cart.shippingFee() === 0 ? 'Complimentary' : '$' + cart.shippingFee() }}
+                    {{ cart.shippingFee() === 0 ? 'Complimentary' : prefs.formatPrice(cart.shippingFee()) }}
                   </span>
                 </div>
                 <div class="flex justify-between border-t border-[#171513]/10 pt-3 text-base font-semibold text-[#171513]">
                   <span>Total</span>
-                  <span class="tabular-nums">\${{ cart.grandTotal().toLocaleString() }}</span>
+                  <span class="tabular-nums">{{ prefs.formatPrice(cart.grandTotal()) }}</span>
                 </div>
               </div>
             </aside>
@@ -253,6 +254,7 @@ import { CartStore } from '../services/cart-store';
 })
 export class CheckoutPage {
   protected readonly cart = inject(CartStore);
+  protected readonly prefs = inject(PreferencesService);
   protected readonly confirmedOrder = signal<MockOrder | null>(null);
 
   protected readonly checkoutForm = new FormGroup({

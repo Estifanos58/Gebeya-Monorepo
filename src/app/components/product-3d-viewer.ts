@@ -13,8 +13,10 @@ import {
   viewChild,
 } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
+import { RouterLink } from '@angular/router';
 import { Product, QUALITY_PROFILE_LABELS, QualityProfile } from '../models/marketplace';
 import { AssetLoader } from '../services/asset-loader';
+import { PreferencesService } from '../services/preferences';
 import { ShowroomStore } from '../services/showroom-store';
 import type {
   ProductViewerEngine,
@@ -31,7 +33,7 @@ const VIEW_PRESETS: readonly { id: ProductViewPreset; label: string }[] = [
 
 @Component({
   selector: 'app-product-3d-viewer',
-  imports: [MatIconModule],
+  imports: [MatIconModule, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '(document:fullscreenchange)': 'onFullscreenChange()',
@@ -272,12 +274,28 @@ const VIEW_PRESETS: readonly { id: ProductViewPreset; label: string }[] = [
         }
       }
     </div>
+
+    @if (product().modelRepresentation !== 'exact') {
+      <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#686259]">
+        <p class="flex items-center gap-1.5">
+          <mat-icon class="!h-3.5 !w-3.5 !text-[14px] text-[#8E6C34]">info</mat-icon>
+          <span>{{ prefs.t('illustrativePreviewNotice') }}</span>
+        </p>
+        <a
+          routerLink="/asset-credits"
+          class="font-semibold text-[#8E6C34] underline underline-offset-2 hover:text-[#171513] whitespace-nowrap shrink-0"
+        >
+          {{ prefs.t('assetCredits') }}
+        </a>
+      </div>
+    }
   `,
 })
 export class Product3dViewer implements OnDestroy {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly assetLoader = inject(AssetLoader);
   protected readonly showroom = inject(ShowroomStore);
+  protected readonly prefs = inject(PreferencesService);
 
   readonly product = input.required<Product>();
   readonly tintHex = input.required<string>();

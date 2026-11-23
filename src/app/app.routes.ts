@@ -52,6 +52,11 @@ export const routes: Routes = [
       import('./pages/checkout-page').then((m) => m.CheckoutPage),
   },
   {
+    path: 'asset-credits',
+    loadComponent: () =>
+      import('./pages/asset-credits').then((m) => m.AssetCreditsPage),
+  },
+  {
     path: '**',
     loadComponent: () =>
       import('./pages/not-found').then((m) => m.NotFoundPage),

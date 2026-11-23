@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -50,6 +51,16 @@ const CANONICAL_BONES = [
   'RightToeBase',
 ];
 
+// Meaningful LOD reduction thresholds (rejects duplicate copies or negligible optimization)
+const AVATAR_LOD_MAX_BYTE_RATIO = 0.75; // LOD must be at least 25% smaller in bytes
+const AVATAR_LOD_MAX_TRI_RATIO = 0.7; // LOD must have at least 30% fewer triangles
+const CATALOG_LOD_MAX_BYTE_RATIO = 0.92; // Display/wearable LOD must be smaller than full
+const CATALOG_LOD_MAX_TRI_RATIO = 0.8; // Display/wearable LOD must reduce polygons by >=20%
+
+function sha256Hex(buffer) {
+  return createHash('sha256').update(buffer).digest('hex');
+}
+
 function checkGlbHeader(filePath) {
   if (!existsSync(filePath)) {
     return { ok: false, error: `MISSING GLB: ${filePath}` };
@@ -63,7 +74,7 @@ function checkGlbHeader(filePath) {
   if (magic !== 0x46546c67 || version !== 2) {
     return { ok: false, error: `INVALID GLB HEADER: ${filePath}` };
   }
-  return { ok: true, buffer: raw };
+  return { ok: true, buffer: raw, sha256: sha256Hex(raw) };
 }
 
 async function parseGlb(loader, rawBuffer) {
@@ -132,7 +143,7 @@ function inspectScene(gltf) {
                       : k === 2
                         ? skinWt.getZ(i)
                         : skinWt.getW(i);
-                if (w > 0.05) {
+                if (w > 0.01) {
                   const bi =
                     k === 0
                       ? skinIdx.getX(i)
@@ -245,10 +256,13 @@ async function main() {
       entry.proceduralFallback !== false ||
       !entry.creator ||
       !entry.license ||
+      !entry.licenseUrl ||
       !entry.sourceUrl ||
+      !Array.isArray(entry.modifications) ||
+      entry.modifications.length === 0 ||
       String(entry.creator).toLowerCase().includes('gebeya')
     ) {
-      console.error(`MISSING OR PROCEDURAL DISPLAY PROVENANCE: ${entry.filename}`);
+      console.error(`MISSING OR PROCEDURAL DISPLAY PROVENANCE/ATTRIBUTION: ${entry.filename}`);
       failures++;
     }
     const fullPath = path.join(ROOT, 'public', entry.url);
@@ -267,6 +281,20 @@ async function main() {
       continue;
     }
 
+    // Verify SHA-256 registry integrity & reject duplicate full/LOD copies
+    if (entry.sha256 && entry.sha256 !== fullCheck.sha256) {
+      console.error(`DISPLAY SHA-256 MISMATCH: ${entry.filename}`);
+      failures++;
+    }
+    if (entry.lodSha256 && entry.lodSha256 !== lodCheck.sha256) {
+      console.error(`DISPLAY LOD SHA-256 MISMATCH: ${entry.lodFilename}`);
+      failures++;
+    }
+    if (fullCheck.sha256 === lodCheck.sha256) {
+      console.error(`DUPLICATE DISPLAY FULL & LOD FILE: ${entry.filename}`);
+      failures++;
+    }
+
     displayFullBytes += fullCheck.buffer.byteLength;
     displayLodBytes += lodCheck.buffer.byteLength;
 
@@ -278,7 +306,6 @@ async function main() {
     const fullInfo = inspectScene(fullParsed.gltf);
     const lodInfo = inspectScene(lodParsed.gltf);
 
-    // Authentic Khronos display models (e.g. SunglassesKhronos) preserve original PBR material names
     const isThirdPartyOriginal = entry.filename === 'horizon-sunglasses.glb';
     if (
       fullInfo.meshCount === 0 ||
@@ -296,7 +323,19 @@ async function main() {
       console.error(`INVALID DISPLAY LOD GLB: ${entry.lodFilename}`);
       failures++;
     }
-    // Balanced realism + fast web load budget: max 3 MB full display GLB (1K WebP + Meshopt)
+    if (lodCheck.buffer.byteLength >= fullCheck.buffer.byteLength * CATALOG_LOD_MAX_BYTE_RATIO) {
+      console.error(
+        `DISPLAY LOD NOT MEANINGFULLY SMALLER: ${entry.lodFilename} (${lodCheck.buffer.byteLength}B vs ${fullCheck.buffer.byteLength}B)`,
+      );
+      failures++;
+    }
+    if (lodInfo.triangleCount > fullInfo.triangleCount * CATALOG_LOD_MAX_TRI_RATIO) {
+      console.error(
+        `DISPLAY LOD INSUFFICIENT TRIANGLE REDUCTION: ${entry.lodFilename} (${lodInfo.triangleCount} vs ${fullInfo.triangleCount})`,
+      );
+      failures++;
+    }
+
     const maxDisplayBytes = 3 * 1024 * 1024;
     if (fullCheck.buffer.byteLength > maxDisplayBytes) {
       console.error(
@@ -312,14 +351,16 @@ async function main() {
       fullKB: +(fullCheck.buffer.byteLength / 1024).toFixed(1),
       lodKB: +(lodCheck.buffer.byteLength / 1024).toFixed(1),
       tris: fullInfo.triangleCount,
+      lodTris: lodInfo.triangleCount,
       textures: fullInfo.textureCount,
       parseMs: +fullParsed.parseMs.toFixed(2),
       boundsM: fullInfo.bounds,
     });
   }
 
-  // 3. Verify all 6 realistic VALID rigged avatars + LODs + real JPG portraits + MIT provenance
+  // 3. Verify all 6 realistic VALID rigged avatars + genuine LODs + portraits + MIT provenance
   const avatarResults = [];
+  const avatarBoneSets = new Map();
   let avatarFullBytes = 0;
   let avatarLodBytes = 0;
 
@@ -330,9 +371,6 @@ async function main() {
     const fullPath = avatar.url
       ? path.join(ROOT, 'public', avatar.url)
       : path.join(ROOT, 'public/assets/tryon/avatars', file);
-    const lodPath = avatar.lodUrl
-      ? path.join(ROOT, 'public', avatar.lodUrl)
-      : path.join(ROOT, 'public/assets/tryon/avatars', lodFile);
     const thumbPath = avatar.thumbnailUrl
       ? path.join(ROOT, 'public', avatar.thumbnailUrl)
       : path.join(ROOT, 'public/assets/tryon/thumbnails', thumbFile);
@@ -341,34 +379,38 @@ async function main() {
       console.error(`MISSING AVATAR THUMBNAIL: ${thumbPath}`);
       failures++;
     }
-    if (!avatar.license || !avatar.creator || !avatar.sourceUrl) {
-      console.error(`MISSING AVATAR LICENSE/PROVENANCE: ${avatar.id}`);
+    if (
+      !avatar.license ||
+      !avatar.licenseUrl ||
+      !avatar.creator ||
+      !avatar.sourceUrl ||
+      !Array.isArray(avatar.modifications) ||
+      avatar.modifications.length === 0
+    ) {
+      console.error(`MISSING AVATAR LICENSE/PROVENANCE/MODIFICATIONS: ${avatar.id}`);
       failures++;
     }
 
     const fullCheck = checkGlbHeader(fullPath);
-    const lodCheck = checkGlbHeader(lodPath);
-    if (!fullCheck.ok || !lodCheck.ok) {
-      console.error(fullCheck.error || lodCheck.error);
+    if (!fullCheck.ok) {
+      console.error(fullCheck.error);
       failures++;
       continue;
     }
 
+    if (avatar.sha256 && avatar.sha256 !== fullCheck.sha256) {
+      console.error(`AVATAR SHA-256 MISMATCH: ${file}`);
+      failures++;
+    }
+
     avatarFullBytes += fullCheck.buffer.byteLength;
-    avatarLodBytes += lodCheck.buffer.byteLength;
-
     const fullParsed = await parseGlb(loader, fullCheck.buffer);
-    const lodParsed = await parseGlb(loader, lodCheck.buffer);
-    totalParseMs += fullParsed.parseMs + lodParsed.parseMs;
-    parsedGlbCount += 2;
-
+    totalParseMs += fullParsed.parseMs;
+    parsedGlbCount += 1;
     const fullInfo = inspectScene(fullParsed.gltf);
-    const lodInfo = inspectScene(lodParsed.gltf);
+    avatarBoneSets.set(`${avatar.id}:full`, fullInfo.boneNames);
 
     const missingBones = CANONICAL_BONES.filter((b) => !fullInfo.boneNames.has(b));
-    const missingLodBones = CANONICAL_BONES.filter((b) => !lodInfo.boneNames.has(b));
-
-    // Authentic high-res VALID human avatars must have >40k tris, skinned meshes, all 22 core bones, and textures
     if (
       fullInfo.skinnedMeshCount === 0 ||
       fullInfo.triangleCount < 40000 ||
@@ -381,23 +423,108 @@ async function main() {
       );
       failures++;
     }
-
-    if (lodInfo.skinnedMeshCount === 0 || missingLodBones.length > 0 || !lodInfo.hasValidBounds) {
-      console.error(`INVALID AVATAR LOD GLB: ${lodFile}`);
-      failures++;
-    }
-
     if (fullCheck.buffer.byteLength > 3 * 1024 * 1024) {
       console.error(`AVATAR SIZE BUDGET EXCEEDED (>3MB): ${file}`);
       failures++;
     }
 
+    let lodKB = null;
+    let lodTris = null;
+    let sizeReductionPct = null;
+    let triReductionPct = null;
+
+    if (avatar.hasLod !== false) {
+      if (!lodFile && !avatar.lodUrl) {
+        console.error(`AVATAR MARKED hasLod=true BUT MISSING lodUrl: ${avatar.id}`);
+        failures++;
+      } else {
+        const lodPath = avatar.lodUrl
+          ? path.join(ROOT, 'public', avatar.lodUrl)
+          : path.join(ROOT, 'public/assets/tryon/avatars', lodFile);
+        const lodCheck = checkGlbHeader(lodPath);
+        if (!lodCheck.ok) {
+          console.error(lodCheck.error);
+          failures++;
+        } else {
+          if (avatar.lodSha256 && avatar.lodSha256 !== lodCheck.sha256) {
+            console.error(`AVATAR LOD SHA-256 MISMATCH: ${lodFile}`);
+            failures++;
+          }
+          // CRITICAL: Reject duplicate / copied avatar LODs
+          if (lodCheck.sha256 === fullCheck.sha256) {
+            console.error(
+              `DUPLICATE AVATAR FULL & LOD GLB DETECTED (identical SHA-256): ${file} === ${lodFile}`,
+            );
+            failures++;
+          }
+
+          avatarLodBytes += lodCheck.buffer.byteLength;
+          const lodParsed = await parseGlb(loader, lodCheck.buffer);
+          totalParseMs += lodParsed.parseMs;
+          parsedGlbCount += 1;
+          const lodInfo = inspectScene(lodParsed.gltf);
+          avatarBoneSets.set(`${avatar.id}:lod`, lodInfo.boneNames);
+
+          const missingLodBones = CANONICAL_BONES.filter((b) => !lodInfo.boneNames.has(b));
+          if (
+            lodInfo.skinnedMeshCount === 0 ||
+            lodInfo.textureCount === 0 ||
+            missingLodBones.length > 0 ||
+            !lodInfo.hasValidBounds
+          ) {
+            console.error(
+              `INVALID AVATAR LOD GLB: ${lodFile} (skinned=${lodInfo.skinnedMeshCount}, textures=${lodInfo.textureCount}, missingBones=${missingLodBones.join(',')})`,
+            );
+            failures++;
+          }
+
+          // Enforce meaningful size & polygon reduction thresholds
+          if (lodCheck.buffer.byteLength > fullCheck.buffer.byteLength * AVATAR_LOD_MAX_BYTE_RATIO) {
+            console.error(
+              `AVATAR LOD FAILED SIZE REDUCTION THRESHOLD (<=75%): ${lodFile} (${(lodCheck.buffer.byteLength / 1024).toFixed(1)}KB vs ${(fullCheck.buffer.byteLength / 1024).toFixed(1)}KB)`,
+            );
+            failures++;
+          }
+          if (lodInfo.triangleCount > fullInfo.triangleCount * AVATAR_LOD_MAX_TRI_RATIO) {
+            console.error(
+              `AVATAR LOD FAILED TRIANGLE REDUCTION THRESHOLD (<=70%): ${lodFile} (${lodInfo.triangleCount} vs ${fullInfo.triangleCount})`,
+            );
+            failures++;
+          }
+
+          // Registry accuracy checks
+          if (avatar.lodBytes && avatar.lodBytes !== lodCheck.buffer.byteLength) {
+            console.error(
+              `AVATAR LOD BYTE COUNT MISMATCH IN REGISTRY: ${avatar.id} (${avatar.lodBytes} vs ${lodCheck.buffer.byteLength})`,
+            );
+            failures++;
+          }
+          if (avatar.lodTriangles && avatar.lodTriangles !== lodInfo.triangleCount) {
+            console.error(
+              `AVATAR LOD TRIANGLE COUNT MISMATCH IN REGISTRY: ${avatar.id} (${avatar.lodTriangles} vs ${lodInfo.triangleCount})`,
+            );
+            failures++;
+          }
+
+          lodKB = +(lodCheck.buffer.byteLength / 1024).toFixed(1);
+          lodTris = lodInfo.triangleCount;
+          sizeReductionPct = +((1 - lodCheck.buffer.byteLength / fullCheck.buffer.byteLength) * 100).toFixed(1);
+          triReductionPct = +((1 - lodInfo.triangleCount / fullInfo.triangleCount) * 100).toFixed(1);
+        }
+      }
+    }
+
     avatarResults.push({
       id: avatar.id,
       file,
+      hasLod: avatar.hasLod !== false,
       license: avatar.license,
       fullKB: +(fullCheck.buffer.byteLength / 1024).toFixed(1),
+      lodKB,
+      sizeReductionPct,
       tris: fullInfo.triangleCount,
+      lodTris,
+      triReductionPct,
       bones: fullInfo.boneNames.size,
       textures: fullInfo.textureCount,
       skinnedMeshes: fullInfo.skinnedMeshCount,
@@ -406,10 +533,11 @@ async function main() {
     });
   }
 
-  // 4. Verify all 8 rigged wearable garments / footwear / eyewear + LODs
+  // 4. Verify all 8 rigged wearable garments / footwear / eyewear + LODs + cross-avatar compatibility
   const garmentResults = [];
   let garmentFullBytes = 0;
   let garmentLodBytes = 0;
+  let verifiedCrossAvatarPairs = 0;
 
   for (const garment of tryOnRegister.garments) {
     const file = garment.file || garment.filename;
@@ -426,8 +554,11 @@ async function main() {
       !garment.isRealWorldAsset ||
       garment.proceduralFallback !== false ||
       !garment.license ||
+      !garment.licenseUrl ||
       !garment.creator ||
       !garment.sourceUrl ||
+      !Array.isArray(garment.modifications) ||
+      garment.modifications.length === 0 ||
       String(garment.creator).toLowerCase().includes('gebeya')
     ) {
       console.error(`MISSING OR PROCEDURAL WEARABLE PROVENANCE: ${garment.id}`);
@@ -440,6 +571,19 @@ async function main() {
       console.error(fullCheck.error || lodCheck.error);
       failures++;
       continue;
+    }
+
+    if (garment.sha256 && garment.sha256 !== fullCheck.sha256) {
+      console.error(`WEARABLE SHA-256 MISMATCH: ${file}`);
+      failures++;
+    }
+    if (garment.lodSha256 && garment.lodSha256 !== lodCheck.sha256) {
+      console.error(`WEARABLE LOD SHA-256 MISMATCH: ${lodFile}`);
+      failures++;
+    }
+    if (fullCheck.sha256 === lodCheck.sha256) {
+      console.error(`DUPLICATE WEARABLE FULL & LOD FILE: ${file}`);
+      failures++;
     }
 
     garmentFullBytes += fullCheck.buffer.byteLength;
@@ -476,6 +620,28 @@ async function main() {
     ) {
       console.error(`INVALID WEARABLE LOD GLB: ${lodFile}`);
       failures++;
+    }
+
+    if (lodCheck.buffer.byteLength >= fullCheck.buffer.byteLength * CATALOG_LOD_MAX_BYTE_RATIO) {
+      console.error(`WEARABLE LOD NOT MEANINGFULLY SMALLER: ${lodFile}`);
+      failures++;
+    }
+    if (lodInfo.triangleCount > fullInfo.triangleCount * CATALOG_LOD_MAX_TRI_RATIO) {
+      console.error(`WEARABLE LOD INSUFFICIENT TRIANGLE REDUCTION: ${lodFile}`);
+      failures++;
+    }
+
+    // Strict cross-avatar required-bone compatibility check across all 6 avatars (full + LOD)
+    for (const [avatarKey, boneSet] of avatarBoneSets.entries()) {
+      const missingReq = [...fullInfo.usedSkinBoneNames].filter((b) => !boneSet.has(b));
+      if (missingReq.length > 0) {
+        console.error(
+          `SKELETON BINDING FAILURE: ${garment.id} requires [${missingReq.join(',')}] missing from ${avatarKey}`,
+        );
+        failures++;
+      } else if (avatarKey.endsWith(':full')) {
+        verifiedCrossAvatarPairs++;
+      }
     }
 
     if (slot === 'footwear') {
@@ -520,7 +686,6 @@ async function main() {
       }
     }
 
-    // Balanced realism wearable budget: max 3 MB full rigged GLB (1K WebP + Meshopt)
     const maxWearableBytes = 3 * 1024 * 1024;
     if (fullCheck.buffer.byteLength > maxWearableBytes) {
       console.error(`WEARABLE SIZE BUDGET EXCEEDED (>3MB): ${file}`);
@@ -533,7 +698,9 @@ async function main() {
       file,
       license: garment.license,
       fullKB: +(fullCheck.buffer.byteLength / 1024).toFixed(1),
+      lodKB: +(lodCheck.buffer.byteLength / 1024).toFixed(1),
       tris: fullInfo.triangleCount,
+      lodTris: lodInfo.triangleCount,
       textures: fullInfo.textureCount,
       bones: fullInfo.boneNames.size,
       usedBones: [...fullInfo.usedSkinBoneNames].sort(),
@@ -546,16 +713,21 @@ async function main() {
     JSON.stringify(
       {
         summary: {
+          pipelineVersion: tryOnRegister.schemaVersion,
           canonicalSkeletonId: tryOnRegister.canonicalSkeletonId,
           canonicalRigVersion: tryOnRegister.canonicalRigVersion,
           verifiedDisplayModels: displayResults.length,
           verifiedAvatars: avatarResults.length,
           verifiedWearables: garmentResults.length,
+          verifiedCrossAvatarBindings: verifiedCrossAvatarPairs,
           totalParsedGlbs: parsedGlbCount,
           verifiedDecoders: DECODER_FILES.length,
           displayTotalFullKB: +(displayFullBytes / 1024).toFixed(1),
+          displayTotalLodKB: +(displayLodBytes / 1024).toFixed(1),
           avatarTotalFullKB: +(avatarFullBytes / 1024).toFixed(1),
+          avatarTotalLodKB: +(avatarLodBytes / 1024).toFixed(1),
           garmentTotalFullKB: +(garmentFullBytes / 1024).toFixed(1),
+          garmentTotalLodKB: +(garmentLodBytes / 1024).toFixed(1),
           avgParseMsPerGlb: +(totalParseMs / Math.max(1, parsedGlbCount)).toFixed(2),
           failures,
         },

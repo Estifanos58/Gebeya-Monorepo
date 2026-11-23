@@ -2081,7 +2081,7 @@ function buildMarketplaceData(): {
     });
   });
 
-  // Normalize displayModelUrl / lodDisplayModelUrl on every product
+  // Normalize displayModelUrl / lodDisplayModelUrl and representation metadata on every product
   for (const product of products) {
     if (!product.displayModelUrl && product.modelUrl) {
       product.displayModelUrl = product.modelUrl;
@@ -2089,6 +2089,11 @@ function buildMarketplaceData(): {
     if (!product.lodDisplayModelUrl && product.lodModelUrl) {
       product.lodDisplayModelUrl = product.lodModelUrl;
     }
+    product.modelRepresentation ??= 'illustrative';
+    product.sellerAssetMetadata ??= {
+      providedBySeller: false,
+      attributionNote: 'Representative open-licensed 3D preview — see 3D Asset Credits.',
+    };
   }
 
   return { vendors, products };
