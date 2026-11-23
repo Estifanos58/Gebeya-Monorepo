@@ -11,12 +11,14 @@ import {
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 import { Router, RouterLink } from '@angular/router';
+import { FocusTrapDirective } from '../directives/focus-trap';
 import { CatalogRepository } from '../services/catalog';
+import { PreferencesService } from '../services/preferences';
 import { ShowroomStore } from '../services/showroom-store';
 
 @Component({
   selector: 'app-global-search',
-  imports: [ReactiveFormsModule, RouterLink, MatIconModule],
+  imports: [ReactiveFormsModule, RouterLink, MatIconModule, FocusTrapDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '(window:keydown.escape)': 'onEscape()',
@@ -37,6 +39,7 @@ import { ShowroomStore } from '../services/showroom-store';
         ></button>
 
         <div
+          appFocusTrap
           class="relative z-10 w-full max-w-2xl overflow-hidden rounded-2xl border border-[#171513]/15 bg-[#FAF8F5] shadow-xl"
         >
           <!-- Search Bar -->
@@ -204,7 +207,7 @@ import { ShowroomStore } from '../services/showroom-store';
                             {{ vendorName(p.vendorId) }}
                           </p>
                           <p class="mt-0.5 tabular-nums text-[11px] font-semibold text-[#947034]">
-                            \${{ p.price.toLocaleString() }}
+                            {{ prefs.formatPrice(p.price) }}
                           </p>
                         </div>
                       </button>
@@ -229,6 +232,7 @@ import { ShowroomStore } from '../services/showroom-store';
 export class GlobalSearch {
   private readonly catalog = inject(CatalogRepository);
   protected readonly showroom = inject(ShowroomStore);
+  protected readonly prefs = inject(PreferencesService);
   private readonly router = inject(Router);
 
   private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('searchInput');

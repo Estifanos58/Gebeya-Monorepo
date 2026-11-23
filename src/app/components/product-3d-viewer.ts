@@ -16,9 +16,18 @@ import { MatIconModule } from '@angular/material/icon';
 import { Product, QUALITY_PROFILE_LABELS, QualityProfile } from '../models/marketplace';
 import { AssetLoader } from '../services/asset-loader';
 import { ShowroomStore } from '../services/showroom-store';
-import type { ProductViewerEngine } from '../showroom/three/product-viewer-engine';
+import type {
+  ProductViewerEngine,
+  ProductViewPreset,
+} from '../showroom/three/product-viewer-engine';
 
 const QUALITY_MODES: readonly QualityProfile[] = ['lite', 'balanced', 'high'];
+const VIEW_PRESETS: readonly { id: ProductViewPreset; label: string }[] = [
+  { id: 'front', label: 'Front' },
+  { id: 'back', label: 'Back' },
+  { id: 'left', label: 'Left' },
+  { id: 'right', label: 'Right' },
+];
 
 @Component({
   selector: 'app-product-3d-viewer',
@@ -95,6 +104,40 @@ const QUALITY_MODES: readonly QualityProfile[] = ['lite', 'balanced', 'high'];
             </div>
             <button
               type="button"
+              (click)="toggleAutoRotate()"
+              [attr.aria-pressed]="autoRotate()"
+              class="inline-flex items-center justify-center rounded-lg p-1.5 transition-colors cursor-pointer"
+              [class.bg-[#171513]]="autoRotate()"
+              [class.text-[#FAF8F5]]="autoRotate()"
+              [class.text-[#524C44]]="!autoRotate()"
+              [class.hover:bg-[#171513]/6]="!autoRotate()"
+              [attr.aria-label]="autoRotate() ? 'Pause auto-rotate' : 'Start auto-rotate'"
+              [title]="autoRotate() ? 'Pause auto-rotate' : 'Auto-rotate 360°'"
+            >
+              <mat-icon class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px]">
+                {{ autoRotate() ? 'pause' : 'play_arrow' }}
+              </mat-icon>
+            </button>
+            <button
+              type="button"
+              (click)="zoom(0.84)"
+              class="inline-flex items-center justify-center rounded-lg p-1.5 text-[#524C44] hover:bg-[#171513]/6 hover:text-[#171513] transition-colors cursor-pointer"
+              aria-label="Zoom in 3D view"
+              title="Zoom in"
+            >
+              <mat-icon class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px]">add</mat-icon>
+            </button>
+            <button
+              type="button"
+              (click)="zoom(1.18)"
+              class="inline-flex items-center justify-center rounded-lg p-1.5 text-[#524C44] hover:bg-[#171513]/6 hover:text-[#171513] transition-colors cursor-pointer"
+              aria-label="Zoom out 3D view"
+              title="Zoom out"
+            >
+              <mat-icon class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px]">remove</mat-icon>
+            </button>
+            <button
+              type="button"
               (click)="resetCamera()"
               class="inline-flex items-center justify-center rounded-lg p-1.5 text-[#524C44] hover:bg-[#171513]/6 hover:text-[#171513] transition-colors cursor-pointer"
               aria-label="Reset 3D product view"
@@ -151,13 +194,32 @@ const QUALITY_MODES: readonly QualityProfile[] = ['lite', 'balanced', 'high'];
           [attr.aria-label]="'Interactive 3D model of ' + product().name + '. Drag to rotate, scroll or pinch to zoom.'"
         ></div>
 
-        <!-- Bottom Gesture Hint -->
+        <!-- Bottom Angle Presets & Gesture Hint -->
         @if (!isLoading() && !contextLost()) {
-          <div class="pointer-events-none absolute bottom-3 inset-x-0 flex justify-center px-3">
-            <span
-              class="rounded-xl border border-[#171513]/10 bg-[#FAF8F5]/95 px-3 py-1 text-[10px] font-medium tracking-[0.06em] text-[#5C554C]"
+          <div class="pointer-events-none absolute bottom-3 inset-x-3 flex flex-wrap items-center justify-between gap-2">
+            <div
+              class="pointer-events-auto inline-flex items-center gap-0.5 rounded-xl border border-[#171513]/12 bg-[#FAF8F5] p-0.5 shadow-xs"
+              role="group"
+              aria-label="3D camera angle presets"
             >
-              Drag to rotate 360° · Scroll or pinch to zoom · Swatches update 3D finish live
+              @for (preset of viewPresets; track preset.id) {
+                <button
+                  type="button"
+                  (click)="selectPreset(preset.id)"
+                  [attr.aria-pressed]="activePreset() === preset.id"
+                  class="whitespace-nowrap shrink-0 rounded-lg px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] transition-colors cursor-pointer"
+                  [class.bg-[#171513]]="activePreset() === preset.id"
+                  [class.text-[#FAF8F5]]="activePreset() === preset.id"
+                  [class.text-[#5C554C]]="activePreset() !== preset.id"
+                >
+                  {{ preset.label }}
+                </button>
+              }
+            </div>
+            <span
+              class="hidden sm:inline-block rounded-xl border border-[#171513]/10 bg-[#FAF8F5] px-2.5 py-1 text-[10px] font-medium tracking-[0.04em] text-[#5C554C]"
+            >
+              Drag to orbit 360° · Pinch or scroll to zoom
             </span>
           </div>
         }
@@ -224,7 +286,10 @@ export class Product3dViewer implements OnDestroy {
   private readonly viewerShell = viewChild<ElementRef<HTMLElement>>('viewerShell');
 
   protected readonly qualityModes = QUALITY_MODES;
+  protected readonly viewPresets = VIEW_PRESETS;
   protected readonly viewMode = signal<'3d' | 'photo'>('3d');
+  protected readonly activePreset = signal<ProductViewPreset>('front');
+  protected readonly autoRotate = signal<boolean>(true);
   protected readonly isLoading = signal<boolean>(false);
   protected readonly loadingProgress = signal<number>(0);
   protected readonly viewerError = signal<boolean>(false);
@@ -293,7 +358,23 @@ export class Product3dViewer implements OnDestroy {
     this.viewMode.set(mode);
   }
 
+  protected selectPreset(preset: ProductViewPreset): void {
+    this.activePreset.set(preset);
+    this.engine?.setViewPreset(preset);
+  }
+
+  protected toggleAutoRotate(): void {
+    const next = !this.autoRotate();
+    this.autoRotate.set(next);
+    this.engine?.setAutoRotate(next);
+  }
+
+  protected zoom(factor: number): void {
+    this.engine?.zoomBy(factor);
+  }
+
   protected resetCamera(): void {
+    this.activePreset.set('front');
     this.engine?.resetView();
   }
 

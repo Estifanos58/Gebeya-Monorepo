@@ -32,6 +32,16 @@ export const routes: Routes = [
       import('./pages/product-detail').then((m) => m.ProductDetailPage),
   },
   {
+    path: 'try-on',
+    loadComponent: () =>
+      import('./pages/try-on-studio').then((m) => m.TryOnStudioPage),
+  },
+  {
+    path: 'try-on/:productSlug',
+    loadComponent: () =>
+      import('./pages/try-on-studio').then((m) => m.TryOnStudioPage),
+  },
+  {
     path: 'cart',
     loadComponent: () =>
       import('./pages/cart-page').then((m) => m.CartPage),

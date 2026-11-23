@@ -3,6 +3,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { CartStore } from '../services/cart-store';
 import { CatalogRepository } from '../services/catalog';
+import { PreferencesService } from '../services/preferences';
 import { ShowroomStore } from '../services/showroom-store';
 import { UserActivityStore } from '../services/user-activity';
 
@@ -54,6 +55,16 @@ import { UserActivityStore } from '../services/user-activity';
             Vendors ({{ vendorCount }})
           </a>
           <a
+            routerLink="/try-on"
+            routerLinkActive="text-[#171513] border-[#B08948]"
+            class="inline-flex items-center gap-1 whitespace-nowrap shrink-0 border-b-2 border-transparent px-3 py-1.5 text-[12px] font-medium tracking-[0.12em] uppercase text-[#686259] hover:text-[#171513] transition-colors"
+          >
+            <mat-icon class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px] text-[#B08948]">
+              checkroom
+            </mat-icon>
+            <span>{{ prefs.t('tryOnStudio') }}</span>
+          </a>
+          <a
             routerLink="/categories/fashion"
             routerLinkActive="text-[#171513] border-[#B08948]"
             class="whitespace-nowrap shrink-0 border-b-2 border-transparent px-3 py-1.5 text-[12px] font-medium tracking-[0.12em] uppercase text-[#686259] hover:text-[#171513] transition-colors"
@@ -61,23 +72,36 @@ import { UserActivityStore } from '../services/user-activity';
             Fashion
           </a>
           <a
-            routerLink="/categories/leather-goods"
+            routerLink="/categories/footwear"
             routerLinkActive="text-[#171513] border-[#B08948]"
             class="whitespace-nowrap shrink-0 border-b-2 border-transparent px-3 py-1.5 text-[12px] font-medium tracking-[0.12em] uppercase text-[#686259] hover:text-[#171513] transition-colors"
           >
-            Leather
-          </a>
-          <a
-            routerLink="/categories/fine-jewelry"
-            routerLinkActive="text-[#171513] border-[#B08948]"
-            class="whitespace-nowrap shrink-0 border-b-2 border-transparent px-3 py-1.5 text-[12px] font-medium tracking-[0.12em] uppercase text-[#686259] hover:text-[#171513] transition-colors"
-          >
-            Jewelry
+            Footwear
           </a>
         </nav>
 
-        <!-- Zone 3: Search, Wishlist, Bag & Mobile Menu -->
+        <!-- Zone 3: Preferences, Search, Wishlist, Bag & Mobile Menu -->
         <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            (click)="prefs.toggleCurrency()"
+            class="hidden xl:inline-flex items-center whitespace-nowrap shrink-0 rounded-xl border border-[#171513]/14 bg-[#FAF8F5] px-2.5 py-2 text-[11px] font-semibold tracking-[0.08em] text-[#524C44] hover:border-[#B08948] hover:text-[#171513] transition-colors cursor-pointer"
+            aria-label="Switch display currency between USD and ETB"
+            title="Switch currency (USD / ETB)"
+          >
+            {{ prefs.currency() }}
+          </button>
+
+          <button
+            type="button"
+            (click)="prefs.toggleLocale()"
+            class="hidden xl:inline-flex items-center whitespace-nowrap shrink-0 rounded-xl border border-[#171513]/14 bg-[#FAF8F5] px-2.5 py-2 text-[11px] font-semibold tracking-[0.06em] text-[#524C44] hover:border-[#B08948] hover:text-[#171513] transition-colors cursor-pointer"
+            aria-label="Switch language between English and Amharic"
+            title="Switch language (EN / አማ)"
+          >
+            {{ prefs.locale() === 'en' ? 'EN' : 'አማ' }}
+          </button>
+
           <button
             type="button"
             (click)="showroom.openSearch()"
@@ -150,6 +174,14 @@ import { UserActivityStore } from '../services/user-activity';
             >
               Vendor Directory ({{ vendorCount }})
             </a>
+            <a
+              routerLink="/try-on"
+              (click)="mobileMenuOpen.set(false)"
+              class="flex items-center gap-2 rounded-lg px-3 py-2.5 text-xs font-semibold uppercase tracking-[0.12em] text-[#947034] hover:bg-[#171513]/5"
+            >
+              <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">checkroom</mat-icon>
+              <span>{{ prefs.t('tryOnStudio') }}</span>
+            </a>
             <div class="my-1 border-t border-[#171513]/10"></div>
             @for (cat of categories; track cat.slug) {
               <a
@@ -161,6 +193,22 @@ import { UserActivityStore } from '../services/user-activity';
               </a>
             }
             <div class="my-1 border-t border-[#171513]/10"></div>
+            <div class="flex items-center gap-2 px-3 py-2">
+              <button
+                type="button"
+                (click)="prefs.toggleCurrency()"
+                class="rounded-lg border border-[#171513]/15 bg-white px-3 py-1.5 text-[11px] font-semibold text-[#171513]"
+              >
+                Currency: {{ prefs.currency() }}
+              </button>
+              <button
+                type="button"
+                (click)="prefs.toggleLocale()"
+                class="rounded-lg border border-[#171513]/15 bg-white px-3 py-1.5 text-[11px] font-semibold text-[#171513]"
+              >
+                Language: {{ prefs.locale() === 'en' ? 'English' : 'አማርኛ' }}
+              </button>
+            </div>
             <button
               type="button"
               (click)="mobileMenuOpen.set(false); activity.openWishlistDrawer()"
@@ -186,6 +234,7 @@ export class TopBar {
   protected readonly cart = inject(CartStore);
   protected readonly showroom = inject(ShowroomStore);
   protected readonly activity = inject(UserActivityStore);
+  protected readonly prefs = inject(PreferencesService);
 
   protected readonly categories = this.catalog.getCategories();
   protected readonly vendorCount = this.catalog.getVendorCount();

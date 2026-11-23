@@ -18,9 +18,17 @@ import { AssetLoader } from '../../services/asset-loader';
 import { buildGrandAtriumArchitecture, GatewayRig } from './atrium-architecture';
 import { ShowroomMaterials } from './materials';
 import { buildProductDisplayRig, ProductDisplayRig } from './product-displays';
+import {
+  detectWebGLSupport,
+  ResolvedQualitySettings,
+  resolveQualitySettings,
+} from './render-quality';
 import { sharedRenderResourceCache } from './resource-cache';
 import { ProceduralTextureSet } from './textures';
 import { buildVendorShowroomTemplate } from './vendor-templates';
+
+export { resolveQualitySettings };
+export type { ResolvedQualitySettings };
 
 export type SceneDescriptor =
   | {
@@ -49,98 +57,10 @@ export interface ShowroomEngineCallbacks {
   onWebglError: () => void;
 }
 
-export interface ResolvedQualitySettings {
-  profile: QualityProfile;
-  dpr: number;
-  shadowsEnabled: boolean;
-  shadowMapSize: number;
-  useRectAreaLight: boolean;
-  preferLodModels: boolean;
-  enableAntialias: boolean;
-}
-
-/**
- * Pure quality profile resolver used by ShowroomEngine, ProductViewerEngine, and unit tests.
- */
-export function resolveQualitySettings(
-  profile: QualityProfile,
-  isSoftwareGl: boolean,
-  devicePixelRatio: number,
-  isMobileViewport = false,
-): ResolvedQualitySettings {
-  const safeDpr = Math.max(1, devicePixelRatio || 1);
-  if (isSoftwareGl) {
-    return {
-      profile: 'lite',
-      dpr: 1,
-      shadowsEnabled: false,
-      shadowMapSize: 512,
-      useRectAreaLight: false,
-      preferLodModels: true,
-      enableAntialias: false,
-    };
-  }
-
-  switch (profile) {
-    case 'high':
-      return {
-        profile: 'high',
-        dpr: Math.min(safeDpr, isMobileViewport ? 1.5 : 2),
-        shadowsEnabled: true,
-        shadowMapSize: isMobileViewport ? 1024 : 2048,
-        useRectAreaLight: !isMobileViewport,
-        preferLodModels: false,
-        enableAntialias: true,
-      };
-    case 'lite':
-      return {
-        profile: 'lite',
-        dpr: 1,
-        shadowsEnabled: false,
-        shadowMapSize: 512,
-        useRectAreaLight: false,
-        preferLodModels: true,
-        enableAntialias: false,
-      };
-    case 'balanced':
-    default:
-      return {
-        profile: 'balanced',
-        dpr: Math.min(safeDpr, isMobileViewport ? 1.25 : 1.5),
-        shadowsEnabled: !isMobileViewport,
-        shadowMapSize: 1024,
-        useRectAreaLight: !isMobileViewport,
-        preferLodModels: isMobileViewport,
-        enableAntialias: true,
-      };
-  }
-}
-
 const _projVec = new THREE.Vector3();
 const _targetCamPos = new THREE.Vector3();
 const _targetLookAt = new THREE.Vector3();
 const _pointerNdc = new THREE.Vector2();
-
-function detectSoftwareWebGL(): { supported: boolean; isSoftwareGl: boolean } {
-  try {
-    const probeCanvas = document.createElement('canvas');
-    const gl =
-      probeCanvas.getContext('webgl2') ??
-      (probeCanvas.getContext('webgl') as WebGLRenderingContext | null);
-    if (!gl) {
-      return { supported: false, isSoftwareGl: true };
-    }
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param) ?? '');
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    const isSoftwareGl =
-      /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-    return { supported: true, isSoftwareGl };
-  } catch {
-    return { supported: false, isSoftwareGl: true };
-  }
-}
 
 export class ShowroomEngine {
   private readonly container: HTMLElement;
@@ -172,6 +92,8 @@ export class ShowroomEngine {
   private readonly hitProxies: THREE.Object3D[] = [];
   private readonly raycaster = new THREE.Raycaster();
   private readonly loadAbortController = new AbortController();
+  private readonly productLoadTokens = new Map<string, number>();
+  private readonly productLoadControllers = new Map<string, AbortController>();
 
   private defaultCameraPos: Vec3Tuple = { x: 0, y: 4.1, z: 12.2 };
   private defaultCameraTarget: Vec3Tuple = { x: 0, y: 1.5, z: -1.5 };
@@ -227,7 +149,7 @@ export class ShowroomEngine {
   }
 
   init(descriptor: SceneDescriptor): boolean {
-    const probe = detectSoftwareWebGL();
+    const probe = detectWebGLSupport();
     if (!probe.supported) {
       this.callbacks.onWebglError();
       return false;
@@ -506,14 +428,27 @@ export class ShowroomEngine {
 
   private loadProductModelForRig(rig: ProductDisplayRig): void {
     const product = rig.product;
-    const isLod = this.activeQuality.preferLodModels && Boolean(product.lodModelUrl);
-    const targetUrl = isLod ? product.lodModelUrl : product.modelUrl;
+    const fullUrl = product.displayModelUrl ?? product.modelUrl;
+    const lodUrl = product.lodDisplayModelUrl ?? product.lodModelUrl;
+    const isLod = this.activeQuality.preferLodModels && Boolean(lodUrl);
+    const targetUrl = isLod ? lodUrl : fullUrl;
     if (!targetUrl) return;
     if (rig.getLoadedGlbUrl() === targetUrl) return;
 
+    // Increment per-product request token and abort any superseded in-flight request
+    const prevController = this.productLoadControllers.get(product.id);
+    if (prevController) {
+      prevController.abort();
+    }
+    const requestToken = (this.productLoadTokens.get(product.id) ?? 0) + 1;
+    this.productLoadTokens.set(product.id, requestToken);
+
+    const requestController = new AbortController();
+    this.productLoadControllers.set(product.id, requestController);
+
     this.assetLoader
       .acquireModel(targetUrl, {
-        signal: this.loadAbortController.signal,
+        signal: requestController.signal,
         renderer: this.renderer ?? undefined,
         isLod,
         modelScale: product.modelScale,
@@ -522,7 +457,13 @@ export class ShowroomEngine {
         modelRotationY: product.modelRotationY,
       })
       .then((handle) => {
-        if (this.disposed || this.loadAbortController.signal.aborted) {
+        const isStale =
+          this.disposed ||
+          this.loadAbortController.signal.aborted ||
+          requestController.signal.aborted ||
+          this.productLoadTokens.get(product.id) !== requestToken;
+
+        if (isStale) {
           handle.release();
           return;
         }
@@ -1016,6 +957,11 @@ export class ShowroomEngine {
     if (this.disposed) return;
     this.disposed = true;
     this.loadAbortController.abort();
+    for (const ctrl of this.productLoadControllers.values()) {
+      ctrl.abort();
+    }
+    this.productLoadControllers.clear();
+    this.productLoadTokens.clear();
     this.cancelScheduledFrame();
 
     document.removeEventListener('visibilitychange', this.onVisibilityChange);

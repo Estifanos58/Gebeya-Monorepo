@@ -5,15 +5,17 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 import { Product3dViewer } from '../components/product-3d-viewer';
 import { ProductCard } from '../components/product-card';
+import { SizeGuideModal } from '../components/size-guide-modal';
 import { COLOR_FAMILY_LABELS, MATERIAL_LABELS } from '../models/marketplace';
 import { CartStore } from '../services/cart-store';
 import { CatalogRepository } from '../services/catalog';
+import { PreferencesService } from '../services/preferences';
 import { ShowroomStore } from '../services/showroom-store';
 import { UserActivityStore } from '../services/user-activity';
 
 @Component({
   selector: 'app-product-detail',
-  imports: [MatIconModule, RouterLink, ProductCard, Product3dViewer],
+  imports: [MatIconModule, RouterLink, ProductCard, Product3dViewer, SizeGuideModal],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="min-h-screen bg-[#F4F1EC] text-[#171513]">
@@ -128,8 +130,10 @@ import { UserActivityStore } from '../services/user-activity';
                     {{ item.tagline }}
                   </p>
                   <p class="mt-4 tabular-nums text-2xl font-semibold text-[#171513]">
-                    \${{ activePrice().toLocaleString() }}
-                    <span class="ml-1 text-xs font-normal text-[#686259]">USD (Demo Pricing)</span>
+                    {{ prefs.formatPrice(activePrice()) }}
+                    <span class="ml-1 text-xs font-normal text-[#686259]">
+                      {{ prefs.currency() }} (Demo Pricing)
+                    </span>
                   </p>
                 </div>
 
@@ -172,7 +176,19 @@ import { UserActivityStore } from '../services/user-activity';
                     <span class="font-semibold uppercase tracking-[0.14em] text-[#686259]">
                       Size / Fit
                     </span>
-                    <span class="font-medium text-[#171513]">{{ selectedSize() }}</span>
+                    <div class="flex items-center gap-3">
+                      <span class="font-medium text-[#171513]">{{ selectedSize() }}</span>
+                      @if (item.categorySlug === 'fashion' || item.categorySlug === 'footwear') {
+                        <button
+                          type="button"
+                          (click)="openSizeGuide(item.categorySlug === 'footwear' ? 'footwear' : 'apparel')"
+                          class="inline-flex items-center gap-1 text-[11px] font-medium text-[#947034] underline underline-offset-2 hover:text-[#171513] cursor-pointer"
+                        >
+                          <mat-icon class="!text-[13px] !w-[13px] !h-[13px] !leading-[13px]">straighten</mat-icon>
+                          <span>Size Guide</span>
+                        </button>
+                      }
+                    </div>
                   </div>
                   <div class="flex flex-wrap gap-2">
                     @for (sz of item.sizes; track sz) {
@@ -224,7 +240,7 @@ import { UserActivityStore } from '../services/user-activity';
                     <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px] text-[#E4C992]">
                       shopping_bag
                     </mat-icon>
-                    <span>Add · \${{ (activePrice() * quantity()).toLocaleString() }}</span>
+                    <span>Add · {{ prefs.formatPrice(activePrice() * quantity()) }}</span>
                   </button>
 
                   <button
@@ -243,6 +259,21 @@ import { UserActivityStore } from '../services/user-activity';
                     </mat-icon>
                   </button>
                 </div>
+
+                <!-- Virtual Try-On CTA (Shown ONLY when product has a verified rigged wearable GLB) -->
+                @if (item.wearableModelUrl) {
+                  <div class="mt-3">
+                    <a
+                      [routerLink]="['/try-on', item.slug]"
+                      class="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#B08948] bg-[#FBF4E4] px-4 text-xs font-semibold uppercase tracking-[0.14em] text-[#5C4319] hover:bg-[#B08948] hover:text-white transition-colors"
+                    >
+                      <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px]">
+                        checkroom
+                      </mat-icon>
+                      <span>{{ prefs.t('tryOnAvatar') }} in 3D Fashion Studio</span>
+                    </a>
+                  </div>
+                }
 
                 <div class="mt-4 flex items-center justify-between text-[11px] text-[#686259]">
                   <span>Frontend demonstration · Simulated checkout only</span>
@@ -306,6 +337,12 @@ import { UserActivityStore } from '../services/user-activity';
         </section>
       }
     </main>
+
+    <app-size-guide-modal
+      [open]="sizeGuideOpen()"
+      [initialTab]="sizeGuideTab()"
+      (closed)="sizeGuideOpen.set(false)"
+    />
   `,
 })
 export class ProductDetailPage {
@@ -314,6 +351,7 @@ export class ProductDetailPage {
   private readonly cart = inject(CartStore);
   private readonly showroom = inject(ShowroomStore);
   private readonly activity = inject(UserActivityStore);
+  protected readonly prefs = inject(PreferencesService);
 
   private readonly productSlug = toSignal(
     this.route.paramMap.pipe(map((params) => params.get('productSlug') ?? '')),
@@ -322,6 +360,8 @@ export class ProductDetailPage {
 
   protected readonly selectedSize = signal<string>('One Size');
   protected readonly quantity = signal<number>(1);
+  protected readonly sizeGuideOpen = signal<boolean>(false);
+  protected readonly sizeGuideTab = signal<'apparel' | 'footwear'>('apparel');
 
   protected readonly product = computed(() =>
     this.catalog.getProductBySlug(this.productSlug()) ?? null,
@@ -414,6 +454,11 @@ export class ProductDetailPage {
 
   protected decrementQty(): void {
     this.quantity.update((q) => Math.max(1, q - 1));
+  }
+
+  protected openSizeGuide(tab: 'apparel' | 'footwear'): void {
+    this.sizeGuideTab.set(tab);
+    this.sizeGuideOpen.set(true);
   }
 
   protected addToCart(): void {

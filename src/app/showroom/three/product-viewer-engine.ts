@@ -3,7 +3,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Product, QualityProfile } from '../../models/marketplace';
 import { AssetLoader, ModelInstanceHandle } from '../../services/asset-loader';
-import { resolveQualitySettings } from './showroom-engine';
+import { detectWebGLSupport, resolveQualitySettings } from './render-quality';
+
+export type ProductViewPreset = 'front' | 'back' | 'left' | 'right';
 
 export interface ProductViewerCallbacks {
   onLoadingProgress: (loading: boolean, progress: number) => void;
@@ -12,29 +14,14 @@ export interface ProductViewerCallbacks {
   onContextRestored: () => void;
 }
 
-function detectWebGLSupport(): { supported: boolean; isSoftwareGl: boolean } {
-  try {
-    const probe = document.createElement('canvas');
-    const gl =
-      probe.getContext('webgl2') ??
-      (probe.getContext('webgl') as WebGLRenderingContext | null);
-    if (!gl) return { supported: false, isSoftwareGl: true };
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param) ?? '');
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return {
-      supported: true,
-      isSoftwareGl: /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu),
-    };
-  } catch {
-    return { supported: false, isSoftwareGl: true };
-  }
-}
+const _camGoal = new THREE.Vector3();
+const _targetGoal = new THREE.Vector3();
+const _zoomVec = new THREE.Vector3();
 
 /**
  * Lightweight standalone Three.js studio turntable engine for inspecting an individual
- * product's GLB model directly on /products/:productSlug.
+ * product's display GLB model directly on /products/:productSlug.
+ * Completely decoupled from ShowroomEngine (Grand Atrium & vendor showrooms).
  */
 export class ProductViewerEngine {
   private readonly container: HTMLElement;
@@ -57,9 +44,13 @@ export class ProductViewerEngine {
 
   private defaultCamPos = new THREE.Vector3(0, 0.75, 2.2);
   private defaultTarget = new THREE.Vector3(0, 0.45, 0);
+  private framingDistance = 2.2;
+  private framingCenter = new THREE.Vector3(0, 0.45, 0);
 
   private qualityProfile: QualityProfile = 'balanced';
   private isSoftwareGl = false;
+  private autoRotate = false;
+  private transitionActive = false;
   private disposed = false;
   private paused = false;
   private tabHidden = false;
@@ -67,10 +58,12 @@ export class ProductViewerEngine {
   private contextLostActive = false;
 
   private frameId = 0;
+  private lastTickAt = 0;
   private renderBusy = false;
   private renderDirty = false;
   private inRenderFrame = false;
 
+  private loadToken = 0;
   private loadAbortController: AbortController | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private intersectionObserver: IntersectionObserver | null = null;
@@ -132,7 +125,6 @@ export class ProductViewerEngine {
     scene.background = new THREE.Color(0xefeae2);
     this.scene = scene;
 
-    // PMREM gallery reflections
     const pmrem = new THREE.PMREMGenerator(renderer);
     const env = new RoomEnvironment();
     this.envTarget = pmrem.fromScene(env, 0.04);
@@ -141,7 +133,6 @@ export class ProductViewerEngine {
     scene.environmentIntensity = 0.88;
     pmrem.dispose();
 
-    // 3-point studio lighting
     const hemi = new THREE.HemisphereLight(0xf6f8ff, 0xcabaa5, 0.95);
     scene.add(hemi);
 
@@ -164,7 +155,7 @@ export class ProductViewerEngine {
     rim.position.set(-3.2, 2.5, -2.8);
     scene.add(rim);
 
-    // Subtle travertine gallery disc plinth
+    // Travertine gallery turntable disc
     const discGeo = new THREE.CylinderGeometry(0.72, 0.76, 0.06, 48);
     const discMat = new THREE.MeshStandardMaterial({
       color: 0xe3dbd0,
@@ -206,6 +197,7 @@ export class ProductViewerEngine {
     controls.maxDistance = 5.0;
     controls.minPolarAngle = 0.18;
     controls.maxPolarAngle = Math.PI / 2 - 0.04;
+    controls.addEventListener('start', this.onControlsStart);
     controls.addEventListener('change', this.onControlsChange);
     controls.update();
     this.controls = controls;
@@ -225,6 +217,7 @@ export class ProductViewerEngine {
     this.loadAbortController?.abort();
     const controller = new AbortController();
     this.loadAbortController = controller;
+    const token = ++this.loadToken;
 
     const settings = resolveQualitySettings(
       this.qualityProfile,
@@ -232,8 +225,10 @@ export class ProductViewerEngine {
       window.devicePixelRatio || 1,
       window.innerWidth < 768,
     );
-    const isLod = settings.preferLodModels && Boolean(product.lodModelUrl);
-    const url = isLod ? product.lodModelUrl : product.modelUrl;
+    const fullUrl = product.displayModelUrl ?? product.modelUrl;
+    const lodUrl = product.lodDisplayModelUrl ?? product.lodModelUrl;
+    const isLod = settings.preferLodModels && Boolean(lodUrl);
+    const url = isLod ? lodUrl : fullUrl;
     if (!url) {
       this.callbacks.onWebglError();
       return;
@@ -251,13 +246,13 @@ export class ProductViewerEngine {
         modelPivot: product.modelPivot,
         modelRotationY: product.modelRotationY,
         onProgress: (pct) => {
-          if (!this.disposed && !controller.signal.aborted) {
+          if (!this.disposed && !controller.signal.aborted && token === this.loadToken) {
             this.callbacks.onLoadingProgress(true, Math.max(20, pct));
           }
         },
       });
 
-      if (this.disposed || controller.signal.aborted) {
+      if (this.disposed || controller.signal.aborted || token !== this.loadToken) {
         handle.release();
         return;
       }
@@ -267,12 +262,12 @@ export class ProductViewerEngine {
         this.activeHandle.release();
       }
       this.activeHandle = handle;
+      this.anchor.rotation.y = 0;
       for (const mat of handle.tintMaterials) {
         mat.color.set(this.currentTintHex);
       }
       this.anchor.add(handle.scene);
 
-      // Frame camera cleanly around the loaded model's bounding box
       this.frameCameraToObject(handle.scene);
 
       if (this.renderer.shadowMap.enabled) {
@@ -282,7 +277,7 @@ export class ProductViewerEngine {
       this.callbacks.onLoadingProgress(false, 100);
       this.requestRender();
     } catch {
-      if (!this.disposed && !controller.signal.aborted) {
+      if (!this.disposed && !controller.signal.aborted && token === this.loadToken) {
         this.callbacks.onLoadingProgress(false, 100);
         this.callbacks.onWebglError();
       }
@@ -302,11 +297,13 @@ export class ProductViewerEngine {
     const fovRad = THREE.MathUtils.degToRad(this.camera.fov);
     const dist = Math.max(0.95, (maxDim / (2 * Math.tan(fovRad / 2))) * 1.68);
 
-    this.defaultTarget.set(center.x, center.y, center.z);
+    this.framingDistance = dist;
+    this.framingCenter.copy(center);
+    this.defaultTarget.copy(center);
     this.defaultCamPos.set(
-      center.x + dist * 0.42,
-      center.y + dist * 0.28,
-      center.z + dist * 0.94,
+      center.x + dist * 0.32,
+      center.y + dist * 0.22,
+      center.z + dist * 0.96,
     );
 
     this.controls.minDistance = Math.max(0.55, maxDim * 0.9);
@@ -314,8 +311,58 @@ export class ProductViewerEngine {
     this.resetView();
   }
 
+  setViewPreset(preset: ProductViewPreset): void {
+    if (!this.camera || !this.controls) return;
+    this.anchor.rotation.y = 0;
+    const d = this.framingDistance;
+    const c = this.framingCenter;
+    _targetGoal.copy(c);
+    switch (preset) {
+      case 'front':
+        _camGoal.set(c.x, c.y + d * 0.16, c.z + d);
+        break;
+      case 'back':
+        _camGoal.set(c.x, c.y + d * 0.16, c.z - d);
+        break;
+      case 'left':
+        _camGoal.set(c.x - d, c.y + d * 0.16, c.z);
+        break;
+      case 'right':
+        _camGoal.set(c.x + d, c.y + d * 0.16, c.z);
+        break;
+    }
+    this.transitionActive = true;
+    this.requestRender();
+  }
+
+  setAutoRotate(enabled: boolean): void {
+    this.autoRotate = enabled && !this.isSoftwareGl;
+    if (this.autoRotate) {
+      this.lastTickAt = performance.now();
+      this.requestRender();
+    }
+  }
+
+  zoomBy(factor: number): void {
+    if (!this.camera || !this.controls) return;
+    this.transitionActive = false;
+    _zoomVec.copy(this.camera.position).sub(this.controls.target);
+    const currentDist = _zoomVec.length();
+    const nextDist = THREE.MathUtils.clamp(
+      currentDist * factor,
+      this.controls.minDistance,
+      this.controls.maxDistance,
+    );
+    _zoomVec.normalize().multiplyScalar(nextDist);
+    this.camera.position.copy(this.controls.target).add(_zoomVec);
+    this.controls.update();
+    this.requestRender();
+  }
+
   resetView(): void {
     if (!this.camera || !this.controls) return;
+    this.anchor.rotation.y = 0;
+    this.transitionActive = false;
     this.camera.position.copy(this.defaultCamPos);
     this.controls.target.copy(this.defaultTarget);
     this.controls.update();
@@ -353,7 +400,8 @@ export class ProductViewerEngine {
     }
 
     if (prev !== profile && this.activeProduct) {
-      const wantLod = settings.preferLodModels && Boolean(this.activeProduct.lodModelUrl);
+      const lodUrl = this.activeProduct.lodDisplayModelUrl ?? this.activeProduct.lodModelUrl;
+      const wantLod = settings.preferLodModels && Boolean(lodUrl);
       if (this.activeHandle && this.activeHandle.isLod !== wantLod) {
         void this.loadProduct(this.activeProduct, this.currentTintHex);
         return;
@@ -392,6 +440,7 @@ export class ProductViewerEngine {
       cancelAnimationFrame(this.frameId);
       this.renderBusy = false;
     } else {
+      this.lastTickAt = performance.now();
       this.requestRender();
     }
   }
@@ -415,6 +464,10 @@ export class ProductViewerEngine {
     }
     this.callbacks.onContextRestored();
     this.updatePauseState();
+  };
+
+  private readonly onControlsStart = (): void => {
+    this.transitionActive = false;
   };
 
   private readonly onControlsChange = (): void => {
@@ -445,7 +498,7 @@ export class ProductViewerEngine {
     this.frameId = requestAnimationFrame(this.renderFrame);
   }
 
-  private readonly renderFrame = (): void => {
+  private readonly renderFrame = (now: number): void => {
     if (
       this.disposed ||
       this.paused ||
@@ -458,15 +511,42 @@ export class ProductViewerEngine {
       return;
     }
 
+    const dt = this.lastTickAt > 0 ? Math.min(0.06, Math.max(0.001, (now - this.lastTickAt) / 1000)) : 0.016;
+    this.lastTickAt = now;
+
     this.renderDirty = false;
     this.inRenderFrame = true;
+
+    if (this.transitionActive) {
+      const alpha = 1 - Math.exp(-7 * dt);
+      this.camera.position.lerp(_camGoal, alpha);
+      this.controls.target.lerp(_targetGoal, alpha);
+      if (
+        this.camera.position.distanceToSquared(_camGoal) < 0.0004 &&
+        this.controls.target.distanceToSquared(_targetGoal) < 0.0004
+      ) {
+        this.camera.position.copy(_camGoal);
+        this.controls.target.copy(_targetGoal);
+        this.transitionActive = false;
+      }
+    }
+
+    if (this.autoRotate && !this.transitionActive) {
+      this.anchor.rotation.y += dt * 0.45;
+    }
+
     const moved = this.controls.update();
     this.inRenderFrame = false;
 
     this.renderer.render(this.scene, this.camera);
 
     this.renderBusy = false;
-    if (!this.paused && (this.renderDirty || (moved && !this.isSoftwareGl))) {
+    const keepAnimating =
+      this.renderDirty ||
+      this.transitionActive ||
+      this.autoRotate ||
+      (moved && !this.isSoftwareGl);
+    if (!this.paused && keepAnimating) {
       this.requestRender();
     }
   };
@@ -474,6 +554,7 @@ export class ProductViewerEngine {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.loadToken++;
     this.loadAbortController?.abort();
     cancelAnimationFrame(this.frameId);
 
@@ -484,6 +565,7 @@ export class ProductViewerEngine {
     this.intersectionObserver = null;
 
     if (this.controls) {
+      this.controls.removeEventListener('start', this.onControlsStart);
       this.controls.removeEventListener('change', this.onControlsChange);
       this.controls.dispose();
       this.controls = null;

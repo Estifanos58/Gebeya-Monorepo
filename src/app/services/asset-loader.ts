@@ -5,11 +5,15 @@ import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { AssetLoadingStatus, Vec3Tuple } from '../models/marketplace';
 
+export const ASSET_CACHE_VERSION = '2026.1';
+
 export interface ModelTransformOptions {
   targetDimensionsM?: Vec3Tuple;
   modelScale?: number;
   modelPivot?: Vec3Tuple;
   modelRotationY?: number;
+  /** Skip bounding-box normalization for canonical rigged avatars/garments in real-world meters */
+  preserveRigSpace?: boolean;
 }
 
 export interface ModelAcquireOptions extends ModelTransformOptions {
@@ -17,14 +21,23 @@ export interface ModelAcquireOptions extends ModelTransformOptions {
   signal?: AbortSignal;
   renderer?: THREE.WebGLRenderer;
   isLod?: boolean;
+  /** Optional asset cache-busting version appended as query parameter */
+  assetVersion?: string;
 }
 
 export interface ModelInstanceHandle {
   scene: THREE.Group;
   sourceUrl: string;
   isLod: boolean;
+  isRigged: boolean;
+  /** Cloned Skeleton instances owned exclusively by this model instance */
+  skeletons: THREE.Skeleton[];
+  /** Shared immutable AnimationClips safe to play on independent AnimationMixers */
+  animations: THREE.AnimationClip[];
   /** Isolated cloned primary materials safe to tint per product/vendor instance */
   tintMaterials: THREE.MeshStandardMaterial[];
+  /** Isolated cloned secondary/accent materials keyed by name */
+  materialsByName: Map<string, THREE.MeshStandardMaterial>;
   /** Decrements reference count on shared geometries/textures and disposes instance-cloned materials */
   release: () => void;
 }
@@ -32,6 +45,8 @@ export interface ModelInstanceHandle {
 interface CachedModelEntry {
   url: string;
   template: THREE.Group;
+  animations: THREE.AnimationClip[];
+  isRigged: boolean;
   sharedGeometries: Set<THREE.BufferGeometry>;
   sharedTextures: Set<THREE.Texture>;
   templateMaterials: Set<THREE.Material>;
@@ -39,7 +54,21 @@ interface CachedModelEntry {
   lastUsedAt: number;
 }
 
-const MAX_IDLE_CACHE_ENTRIES = 16;
+interface PendingFetchEntry {
+  promise: Promise<CachedModelEntry>;
+  controller: AbortController;
+  waiters: Set<AbortSignal | undefined>;
+}
+
+const MAX_IDLE_CACHE_ENTRIES = 20;
+
+export function buildVersionedAssetUrl(url: string, version = ASSET_CACHE_VERSION): string {
+  if (!url || url.startsWith('data:') || url.startsWith('blob:')) {
+    return url;
+  }
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}v=${encodeURIComponent(version)}`;
+}
 
 function collectTexturesFromMaterial(
   material: THREE.Material,
@@ -72,26 +101,24 @@ function disposeTextureWithBitmap(texture: THREE.Texture): void {
 }
 
 /**
- * Reference-counted GLB/glTF asset manager with local Draco, KTX2/Basis, and Meshopt decoder support.
- *
- * Resource ownership model:
- * - Shared geometries and textures live in a ref-counted cache entry per URL.
- * - Every acquired instance clones its own Materials so per-product/vendor color variants
- *   never mutate another instance or shared cache entry.
- * - Calling handle.release() disposes the instance's cloned materials and decrements refCount.
- * - Shared geometries, textures, and ImageBitmaps are ONLY disposed during eviction/clear
- *   when refCount === 0, preventing premature disposal of in-use GPU resources.
+ * Reference-counted GLB/glTF asset manager with:
+ * - Local Draco, KTX2/Basis, and Meshopt decoder support (zero external CDNs).
+ * - True HTTP download cancellation via AbortController when all callers abort.
+ * - Per-instance SkeletonUtils.clone() for rigged SkinnedMesh avatars and garments.
+ * - Isolated per-instance Material cloning for safe variant tinting.
+ * - Safe ref-counted disposal of shared geometries, textures, and ImageBitmaps.
  */
 @Injectable({ providedIn: 'root' })
 export class AssetLoader {
   private readonly cache = new Map<string, CachedModelEntry>();
-  private readonly pending = new Map<string, Promise<CachedModelEntry>>();
+  private readonly pending = new Map<string, PendingFetchEntry>();
 
   private gltfLoaderPromise: Promise<{
     THREE_MOD: typeof import('three');
     gltfLoader: GLTFLoader;
     dracoLoader: DRACOLoader;
     ktx2Loader: KTX2Loader;
+    cloneSkinned: (source: THREE.Object3D) => THREE.Object3D;
   }> | null = null;
 
   private readonly ktx2ConfiguredRenderer = new WeakSet<THREE.WebGLRenderer>();
@@ -106,10 +133,23 @@ export class AssetLoader {
   getCacheStats(): {
     cachedUrls: number;
     activeRefCount: number;
-    entries: { url: string; refCount: number; geometries: number; textures: number }[];
+    pendingDownloads: number;
+    entries: {
+      url: string;
+      refCount: number;
+      geometries: number;
+      textures: number;
+      isRigged: boolean;
+    }[];
   } {
     let activeRefCount = 0;
-    const entries: { url: string; refCount: number; geometries: number; textures: number }[] = [];
+    const entries: {
+      url: string;
+      refCount: number;
+      geometries: number;
+      textures: number;
+      isRigged: boolean;
+    }[] = [];
     for (const entry of this.cache.values()) {
       activeRefCount += entry.refCount;
       entries.push({
@@ -117,11 +157,13 @@ export class AssetLoader {
         refCount: entry.refCount,
         geometries: entry.sharedGeometries.size,
         textures: entry.sharedTextures.size,
+        isRigged: entry.isRigged,
       });
     }
     return {
       cachedUrls: this.cache.size,
       activeRefCount,
+      pendingDownloads: this.pending.size,
       entries,
     };
   }
@@ -141,12 +183,14 @@ export class AssetLoader {
           { DRACOLoader },
           { KTX2Loader },
           meshoptMod,
+          skeletonUtils,
         ] = await Promise.all([
           import('three'),
           import('three/addons/loaders/GLTFLoader.js'),
           import('three/addons/loaders/DRACOLoader.js'),
           import('three/addons/loaders/KTX2Loader.js'),
           import('three/addons/libs/meshopt_decoder.module.js'),
+          import('three/addons/utils/SkeletonUtils.js'),
         ]);
 
         const dracoLoader = new DRACOLoader();
@@ -162,7 +206,13 @@ export class AssetLoader {
           gltfLoader.setMeshoptDecoder(meshoptMod.MeshoptDecoder);
         }
 
-        return { THREE_MOD, gltfLoader, dracoLoader, ktx2Loader };
+        return {
+          THREE_MOD,
+          gltfLoader,
+          dracoLoader,
+          ktx2Loader,
+          cloneSkinned: skeletonUtils.clone,
+        };
       })();
     }
 
@@ -180,7 +230,7 @@ export class AssetLoader {
 
   /**
    * Acquires a reference-counted instance of a local GLB model.
-   * Respects AbortSignal so stale async loads never modify a destroyed showroom.
+   * Cancels the underlying download if all callers waiting on that URL abort.
    */
   async acquireModel(
     url: string,
@@ -193,17 +243,48 @@ export class AssetLoader {
     let entry = this.cache.get(url);
     if (!entry) {
       this.setStatus(url, 'loading');
-      let request = this.pending.get(url);
-      if (!request) {
-        request = this.fetchAndCacheEntry(url, options.renderer, options.onProgress);
-        this.pending.set(url, request);
+      let pendingEntry = this.pending.get(url);
+      if (!pendingEntry) {
+        const controller = new AbortController();
+        const waiters = new Set<AbortSignal | undefined>();
+        const versionedUrl = buildVersionedAssetUrl(url, options.assetVersion);
+        const promise = this.fetchAndCacheEntry(
+          url,
+          versionedUrl,
+          controller.signal,
+          options.renderer,
+          options.onProgress,
+        );
+        pendingEntry = { promise, controller, waiters };
+        this.pending.set(url, pendingEntry);
       }
+
+      pendingEntry.waiters.add(options.signal);
+      const onCallerAbort = () => {
+        if (!pendingEntry) return;
+        pendingEntry.waiters.delete(options.signal);
+        // Cancel the underlying network request if no active callers remain
+        const hasLiveWaiter = Array.from(pendingEntry.waiters).some(
+          (sig) => !sig || !sig.aborted,
+        );
+        if (!hasLiveWaiter) {
+          pendingEntry.controller.abort();
+        }
+      };
+
+      options.signal?.addEventListener('abort', onCallerAbort, { once: true });
+
       try {
-        entry = await request;
+        entry = await pendingEntry.promise;
         this.setStatus(url, 'loaded');
       } catch (err) {
-        this.setStatus(url, 'error');
+        if (!options.signal?.aborted) {
+          this.setStatus(url, 'error');
+        }
         throw err;
+      } finally {
+        options.signal?.removeEventListener('abort', onCallerAbort);
+        pendingEntry.waiters.delete(options.signal);
       }
     } else {
       options.onProgress?.(100);
@@ -215,13 +296,13 @@ export class AssetLoader {
       throw new DOMException('Asset load aborted after resolve', 'AbortError');
     }
 
-    const { THREE_MOD } = await this.ensureLoaders(options.renderer);
-    return this.instantiateFromEntry(THREE_MOD, entry, options);
+    const { THREE_MOD, cloneSkinned } = await this.ensureLoaders(options.renderer);
+    return this.instantiateFromEntry(THREE_MOD, cloneSkinned, entry, options);
   }
 
   /**
    * Parses a binary GLB ArrayBuffer directly into the reference-counted cache.
-   * Useful for offline verification and unit tests without network fetches.
+   * Supports both static meshes and rigged SkinnedMesh models.
    */
   async parseGlbBuffer(
     buffer: ArrayBuffer,
@@ -232,19 +313,32 @@ export class AssetLoader {
       throw new DOMException('Asset parse aborted', 'AbortError');
     }
 
-    const { THREE_MOD, gltfLoader } = await this.ensureLoaders(options.renderer);
+    const { THREE_MOD, gltfLoader, cloneSkinned } = await this.ensureLoaders(
+      options.renderer,
+    );
     let entry = this.cache.get(cacheKey);
     if (!entry) {
       this.setStatus(cacheKey, 'loading');
-      const root = await new Promise<THREE.Group>((resolve, reject) => {
+      const parsed = await new Promise<{
+        scene: THREE.Group;
+        animations: THREE.AnimationClip[];
+      }>((resolve, reject) => {
         gltfLoader.parse(
           buffer,
           '',
-          (gltf) => resolve(gltf.scene),
+          (gltf) => resolve({ scene: gltf.scene, animations: gltf.animations ?? [] }),
           (err) => reject(err),
         );
       });
-      entry = this.registerTemplateEntry(THREE_MOD, cacheKey, root);
+      if (options.signal?.aborted) {
+        throw new DOMException('Asset parse aborted after parse', 'AbortError');
+      }
+      entry = this.registerTemplateEntry(
+        THREE_MOD,
+        cacheKey,
+        parsed.scene,
+        parsed.animations,
+      );
       this.setStatus(cacheKey, 'loaded');
     }
 
@@ -252,32 +346,76 @@ export class AssetLoader {
       throw new DOMException('Asset parse aborted after resolve', 'AbortError');
     }
 
-    return this.instantiateFromEntry(THREE_MOD, entry, options);
+    return this.instantiateFromEntry(THREE_MOD, cloneSkinned, entry, options);
   }
 
   private async fetchAndCacheEntry(
-    url: string,
+    cacheKey: string,
+    fetchUrl: string,
+    signal: AbortSignal,
     renderer?: THREE.WebGLRenderer,
     onProgress?: (percent: number) => void,
   ): Promise<CachedModelEntry> {
     const { THREE_MOD, gltfLoader } = await this.ensureLoaders(renderer);
     try {
-      const root = await new Promise<THREE.Group>((resolve, reject) => {
-        gltfLoader.load(
-          url,
-          (gltf) => resolve(gltf.scene),
-          (event) => {
-            if (event.lengthComputable && event.total > 0) {
-              onProgress?.(Math.min(99, Math.round((event.loaded / event.total) * 100)));
-            }
-          },
+      const response = await fetch(fetchUrl, { signal });
+      if (!response.ok) {
+        throw new Error(`Failed to fetch GLB asset (${response.status}): ${cacheKey}`);
+      }
+
+      const contentLengthHeader = response.headers.get('content-length');
+      const totalBytes = contentLengthHeader ? Number(contentLengthHeader) : 0;
+      let buffer: ArrayBuffer;
+
+      if (response.body && totalBytes > 0 && onProgress) {
+        const reader = response.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let received = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            chunks.push(value);
+            received += value.byteLength;
+            onProgress(Math.min(96, Math.round((received / totalBytes) * 100)));
+          }
+        }
+        const merged = new Uint8Array(received);
+        let offset = 0;
+        for (const chunk of chunks) {
+          merged.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        buffer = merged.buffer;
+      } else {
+        buffer = await response.arrayBuffer();
+      }
+
+      if (signal.aborted) {
+        throw new DOMException('Asset fetch aborted before parse', 'AbortError');
+      }
+
+      const parsed = await new Promise<{
+        scene: THREE.Group;
+        animations: THREE.AnimationClip[];
+      }>((resolve, reject) => {
+        gltfLoader.parse(
+          buffer,
+          '',
+          (gltf) => resolve({ scene: gltf.scene, animations: gltf.animations ?? [] }),
           (error) => reject(error),
         );
       });
+
       onProgress?.(100);
-      return this.registerTemplateEntry(THREE_MOD, url, root);
+      return this.registerTemplateEntry(
+        THREE_MOD,
+        cacheKey,
+        parsed.scene,
+        parsed.animations,
+      );
     } finally {
-      this.pending.delete(url);
+      this.pending.delete(cacheKey);
     }
   }
 
@@ -285,12 +423,17 @@ export class AssetLoader {
     THREE_MOD: typeof import('three'),
     url: string,
     root: THREE.Group,
+    animations: THREE.AnimationClip[],
   ): CachedModelEntry {
     const sharedGeometries = new Set<THREE.BufferGeometry>();
     const sharedTextures = new Set<THREE.Texture>();
     const templateMaterials = new Set<THREE.Material>();
+    let isRigged = false;
 
     root.traverse((child) => {
+      if ((child as THREE.SkinnedMesh).isSkinnedMesh) {
+        isRigged = true;
+      }
       if (child instanceof THREE_MOD.Mesh) {
         child.castShadow = true;
         child.receiveShadow = true;
@@ -309,6 +452,8 @@ export class AssetLoader {
     const entry: CachedModelEntry = {
       url,
       template: root,
+      animations,
+      isRigged,
       sharedGeometries,
       sharedTextures,
       templateMaterials,
@@ -322,21 +467,34 @@ export class AssetLoader {
 
   private instantiateFromEntry(
     THREE_MOD: typeof import('three'),
+    cloneSkinned: (source: THREE.Object3D) => THREE.Object3D,
     entry: CachedModelEntry,
     options: ModelAcquireOptions,
   ): ModelInstanceHandle {
     entry.refCount += 1;
     entry.lastUsedAt = Date.now();
 
-    const clonedModel = entry.template.clone(true);
+    // Use SkeletonUtils.clone for rigged assets so every instance owns an independent Skeleton & Bone tree
+    const clonedModel = (
+      entry.isRigged ? cloneSkinned(entry.template) : entry.template.clone(true)
+    ) as THREE.Group;
+
     const clonedMaterials: THREE.Material[] = [];
     const tintMaterials: THREE.MeshStandardMaterial[] = [];
     const allStandardMats: THREE.MeshStandardMaterial[] = [];
+    const materialsByName = new Map<string, THREE.MeshStandardMaterial>();
+    const skeletonsSet = new Set<THREE.Skeleton>();
 
-    // Clone materials per instance so tinting & vendor overrides remain strictly isolated
     const matCloneMap = new Map<THREE.Material, THREE.Material>();
 
     clonedModel.traverse((child) => {
+      if ((child as THREE.SkinnedMesh).isSkinnedMesh) {
+        const skinned = child as THREE.SkinnedMesh;
+        skinned.frustumCulled = false;
+        if (skinned.skeleton) {
+          skeletonsSet.add(skinned.skeleton);
+        }
+      }
       if (!(child instanceof THREE_MOD.Mesh)) return;
       child.castShadow = true;
       child.receiveShadow = true;
@@ -353,6 +511,9 @@ export class AssetLoader {
           cloned instanceof THREE_MOD.MeshPhysicalMaterial
         ) {
           allStandardMats.push(cloned);
+          if (cloned.name) {
+            materialsByName.set(cloned.name, cloned);
+          }
           const lowerName = (cloned.name || '').toLowerCase();
           if (lowerName.includes('primary_tint')) {
             tintMaterials.push(cloned);
@@ -368,8 +529,7 @@ export class AssetLoader {
       }
     });
 
-    // Fallback: if an imported external GLB has no primary_tint material name, tint all non-neutral materials
-    if (tintMaterials.length === 0 && allStandardMats.length > 0) {
+    if (tintMaterials.length === 0 && allStandardMats.length > 0 && !entry.isRigged) {
       for (const m of allStandardMats) {
         const name = (m.name || '').toLowerCase();
         if (!name.includes('neutral_') && !name.includes('accent_')) {
@@ -381,22 +541,30 @@ export class AssetLoader {
       }
     }
 
-    // Apply physical dimension normalization, scale, bottom-center pivot, and orientation
     const wrapper = new THREE_MOD.Group();
     wrapper.name = `Instance_${entry.url}`;
     wrapper.add(clonedModel);
-    this.applyPhysicalNormalization(THREE_MOD, clonedModel, wrapper, options);
 
+    if (!options.preserveRigSpace) {
+      this.applyPhysicalNormalization(THREE_MOD, clonedModel, wrapper, options);
+    }
+
+    const skeletons = Array.from(skeletonsSet);
     let released = false;
     const release = () => {
       if (released) return;
       released = true;
-      // Only dispose instance-owned cloned materials (never shared geometries/textures still referenced)
+      for (const skel of skeletons) {
+        skel.dispose();
+      }
+      skeletons.length = 0;
+
       for (const mat of clonedMaterials) {
         mat.dispose();
       }
       clonedMaterials.length = 0;
       tintMaterials.length = 0;
+      materialsByName.clear();
 
       entry.refCount = Math.max(0, entry.refCount - 1);
       entry.lastUsedAt = Date.now();
@@ -407,7 +575,11 @@ export class AssetLoader {
       scene: wrapper,
       sourceUrl: entry.url,
       isLod: Boolean(options.isLod),
+      isRigged: entry.isRigged,
+      skeletons,
+      animations: entry.animations,
       tintMaterials,
+      materialsByName,
       release,
     };
   }

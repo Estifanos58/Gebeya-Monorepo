@@ -1,15 +1,18 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
+import { FocusTrapDirective } from '../directives/focus-trap';
 import { Product } from '../models/marketplace';
 import { CartStore } from '../services/cart-store';
 import { CatalogRepository } from '../services/catalog';
+import { PreferencesService } from '../services/preferences';
 import { ShowroomStore } from '../services/showroom-store';
+import { TryOnStore } from '../services/tryon-store';
 import { UserActivityStore } from '../services/user-activity';
 
 @Component({
   selector: 'app-wishlist-drawer',
-  imports: [RouterLink, MatIconModule],
+  imports: [RouterLink, MatIconModule, FocusTrapDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '(window:keydown.escape)': 'onEscape()',
@@ -30,6 +33,7 @@ import { UserActivityStore } from '../services/user-activity';
         ></button>
 
         <aside
+          appFocusTrap
           class="relative z-10 flex h-full w-full max-w-md flex-col border-l border-[#171513]/12 bg-[#FAF8F5] shadow-xl"
         >
           <header
@@ -120,7 +124,7 @@ import { UserActivityStore } from '../services/user-activity';
 
                       <div class="mt-2 flex items-center justify-between gap-2">
                         <span class="tabular-nums text-xs font-semibold text-[#171513]">
-                          \${{ item.price.toLocaleString() }}
+                          {{ prefs.formatPrice(item.price) }}
                         </span>
                         <button
                           type="button"
@@ -138,6 +142,31 @@ import { UserActivityStore } from '../services/user-activity';
                 }
               </div>
             }
+
+            @if (tryOn.savedLooks().length > 0) {
+              <div class="mt-6 border-t border-[#171513]/10 pt-5">
+                <p class="mb-2.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#B08948]">
+                  Saved Try-On Looks ({{ tryOn.savedLooks().length }})
+                </p>
+                <div class="space-y-2">
+                  @for (look of tryOn.savedLooks(); track look.id) {
+                    <div class="flex items-center justify-between gap-2 rounded-xl border border-[#171513]/10 bg-[#F4F1EC]/70 px-3 py-2.5">
+                      <div class="min-w-0">
+                        <p class="truncate text-xs font-semibold text-[#171513]">{{ look.name }}</p>
+                        <p class="text-[11px] text-[#686259]">Saved {{ look.savedAt }}</p>
+                      </div>
+                      <a
+                        routerLink="/try-on"
+                        (click)="openSavedLook(look.id)"
+                        class="whitespace-nowrap shrink-0 rounded-lg bg-[#171513] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#FAF8F5] hover:bg-[#B08948] transition-colors"
+                      >
+                        Try On
+                      </a>
+                    </div>
+                  }
+                </div>
+              </div>
+            }
           </div>
 
           <footer class="border-t border-[#171513]/10 bg-[#F4F1EC] px-6 py-3.5 text-[11px] text-[#686259]">
@@ -150,12 +179,19 @@ import { UserActivityStore } from '../services/user-activity';
 })
 export class WishlistDrawer {
   protected readonly activity = inject(UserActivityStore);
+  protected readonly tryOn = inject(TryOnStore);
+  protected readonly prefs = inject(PreferencesService);
   private readonly catalog = inject(CatalogRepository);
   private readonly cart = inject(CartStore);
   private readonly showroom = inject(ShowroomStore);
 
   protected vendorName(vendorId: string): string {
     return this.catalog.getVendorById(vendorId)?.name ?? 'Gebeya House';
+  }
+
+  protected openSavedLook(lookId: string): void {
+    this.tryOn.applySavedLook(lookId);
+    this.activity.closeWishlistDrawer();
   }
 
   protected moveToBag(product: Product): void {

@@ -3,14 +3,25 @@ import { provideRouter, Router } from '@angular/router';
 import * as THREE from 'three';
 import { App } from './app';
 import { routes } from './app.routes';
-import { AssetLoader } from './services/asset-loader';
+import {
+  CANONICAL_BONE_NAMES,
+  formatShoeSizeLabel,
+  isGarmentCompatibleWithAvatar,
+} from './models/try-on';
+import { AssetLoader, buildVersionedAssetUrl } from './services/asset-loader';
 import { CartStore } from './services/cart-store';
 import { CatalogRepository } from './services/catalog';
+import { PreferencesService } from './services/preferences';
 import { ShowroomStore } from './services/showroom-store';
+import { TryOnStore } from './services/tryon-store';
 import { UserActivityStore } from './services/user-activity';
 import { buildProductDisplayRig } from './showroom/three/product-displays';
+import { resolveQualitySettings } from './showroom/three/render-quality';
 import { sharedRenderResourceCache } from './showroom/three/resource-cache';
-import { resolveQualitySettings } from './showroom/three/showroom-engine';
+import {
+  bindGarmentToAvatarSkeleton,
+  TRYON_VIEW_PRESETS,
+} from './showroom/three/tryon-studio-engine';
 
 /**
  * Builds a standards-compliant glTF 2.0 binary (.glb) ArrayBuffer in memory
@@ -493,5 +504,316 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     expect(order?.orderNumber).toMatch(/^GBY-\d{4}$/);
     expect(order?.vendorCount).toBe(2);
     expect(cart.totalCount()).toBe(0);
+  });
+
+  it('should clone rigged SkinnedMesh models independently via SkeletonUtils and bind footwear to both LeftFoot and RightFoot bones', async () => {
+    const loader = TestBed.inject(AssetLoader);
+
+    // Build a real in-memory canonical 20-bone SkinnedMesh GLB using GLTFExporter?
+    // Even faster & deterministic in JSDOM: construct a valid glTF 2.0 rigged binary with Root + LeftFoot + RightFoot bones
+    const positions = new Float32Array([
+      0.1, 0.02, 0.05, 0.14, 0.02, 0.05, 0.12, 0.12, 0.05,
+      -0.1, 0.02, 0.05, -0.14, 0.02, 0.05, -0.12, 0.12, 0.05,
+    ]);
+    const normals = new Float32Array([
+      0, 0, 1, 0, 0, 1, 0, 0, 1,
+      0, 0, 1, 0, 0, 1, 0, 0, 1,
+    ]);
+    const joints = new Uint16Array([
+      1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0,
+      2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0,
+    ]);
+    const weights = new Float32Array([
+      1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0,
+      1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0,
+    ]);
+    const indices = new Uint16Array([0, 1, 2, 3, 4, 5]);
+    const ibms = new Float32Array(3 * 16);
+    for (let i = 0; i < 3; i++) {
+      ibms[i * 16 + 0] = 1;
+      ibms[i * 16 + 5] = 1;
+      ibms[i * 16 + 10] = 1;
+      ibms[i * 16 + 15] = 1;
+    }
+
+    const parts = [
+      new Uint8Array(positions.buffer),
+      new Uint8Array(normals.buffer),
+      new Uint8Array(joints.buffer),
+      new Uint8Array(weights.buffer),
+      new Uint8Array(indices.buffer),
+      new Uint8Array(ibms.buffer),
+    ];
+    const offsets: number[] = [];
+    let cursor = 0;
+    for (const p of parts) {
+      offsets.push(cursor);
+      cursor += Math.ceil(p.byteLength / 4) * 4;
+    }
+    const binBuf = new Uint8Array(cursor);
+    parts.forEach((p, idx) => binBuf.set(p, offsets[idx]));
+
+    const gltfJson = {
+      asset: { version: '2.0', generator: 'gebeya-rigged-test' },
+      scene: 0,
+      scenes: [{ nodes: [0, 3] }],
+      nodes: [
+        { name: 'Root', children: [1, 2] },
+        { name: 'LeftFoot', translation: [0.1, 0.04, 0.02] },
+        { name: 'RightFoot', translation: [-0.1, 0.04, 0.02] },
+        { name: 'FootwearPairMesh', mesh: 0, skin: 0 },
+      ],
+      skins: [{ inverseBindMatrices: 5, joints: [0, 1, 2], skeleton: 0 }],
+      materials: [
+        {
+          name: 'primary_tint_leather',
+          pbrMetallicRoughness: { baseColorFactor: [0.5, 0.3, 0.2, 1], roughnessFactor: 0.5 },
+        },
+      ],
+      meshes: [
+        {
+          name: 'FootwearPair',
+          primitives: [
+            {
+              attributes: { POSITION: 0, NORMAL: 1, JOINTS_0: 2, WEIGHTS_0: 3 },
+              indices: 4,
+              material: 0,
+            },
+          ],
+        },
+      ],
+      buffers: [{ byteLength: cursor }],
+      bufferViews: parts.map((p, idx) => ({
+        buffer: 0,
+        byteOffset: offsets[idx],
+        byteLength: p.byteLength,
+      })),
+      accessors: [
+        { bufferView: 0, componentType: 5126, count: 6, type: 'VEC3', min: [-0.14, 0.02, 0.05], max: [0.14, 0.12, 0.05] },
+        { bufferView: 1, componentType: 5126, count: 6, type: 'VEC3' },
+        { bufferView: 2, componentType: 5123, count: 6, type: 'VEC4' },
+        { bufferView: 3, componentType: 5126, count: 6, type: 'VEC4' },
+        { bufferView: 4, componentType: 5123, count: 6, type: 'SCALAR' },
+        { bufferView: 5, componentType: 5126, count: 3, type: 'MAT4' },
+      ],
+    };
+
+    const rawJson = new TextEncoder().encode(JSON.stringify(gltfJson));
+    const jsonPad = (4 - (rawJson.byteLength % 4)) % 4;
+    const jsonBytes = new Uint8Array(rawJson.byteLength + jsonPad);
+    jsonBytes.set(rawJson);
+    jsonBytes.fill(0x20, rawJson.byteLength);
+
+    const totalLength = 12 + 8 + jsonBytes.byteLength + 8 + binBuf.byteLength;
+    const riggedGlb = new ArrayBuffer(totalLength);
+    const view = new DataView(riggedGlb);
+    const out = new Uint8Array(riggedGlb);
+    view.setUint32(0, 0x46546c67, true);
+    view.setUint32(4, 2, true);
+    view.setUint32(8, totalLength, true);
+    view.setUint32(12, jsonBytes.byteLength, true);
+    view.setUint32(16, 0x4e4f534a, true);
+    out.set(jsonBytes, 20);
+    const binOffset = 20 + jsonBytes.byteLength;
+    view.setUint32(binOffset, binBuf.byteLength, true);
+    view.setUint32(binOffset + 4, 0x004e4942, true);
+    out.set(binBuf, binOffset + 8);
+
+    const instA = await loader.parseGlbBuffer(riggedGlb, '/assets/tryon/test-rig.glb', {
+      preserveRigSpace: true,
+    });
+    const instB = await loader.parseGlbBuffer(riggedGlb, '/assets/tryon/test-rig.glb', {
+      preserveRigSpace: true,
+    });
+
+    expect(instA.isRigged).toBe(true);
+    expect(instB.isRigged).toBe(true);
+    expect(instA.skeletons.length).toBe(1);
+    expect(instB.skeletons.length).toBe(1);
+    // SkeletonUtils.clone produces independent skeletons & bone objects
+    expect(instA.skeletons[0]).not.toBe(instB.skeletons[0]);
+    expect(instA.skeletons[0].bones[1]).not.toBe(instB.skeletons[0].bones[1]);
+
+    // Rebind footwear instance B directly onto avatar skeleton A (matching LeftFoot & RightFoot by name)
+    const boundCount = bindGarmentToAvatarSkeleton(instB.scene, instA.skeletons[0]);
+    expect(boundCount).toBe(1);
+
+    let reboundSkinned: THREE.SkinnedMesh | null = null;
+    instB.scene.traverse((obj) => {
+      if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+        reboundSkinned = obj as THREE.SkinnedMesh;
+      }
+    });
+    expect(reboundSkinned).not.toBeNull();
+    const avatarLeftFoot = instA.skeletons[0].bones.find((b) => b.name === 'LeftFoot');
+    const avatarRightFoot = instA.skeletons[0].bones.find((b) => b.name === 'RightFoot');
+    expect(reboundSkinned!.skeleton.bones).toContain(avatarLeftFoot);
+    expect(reboundSkinned!.skeleton.bones).toContain(avatarRightFoot);
+
+    // Releasing disposes cloned skeleton & materials without errors
+    const skelDisposeSpy = vi.spyOn(instA.skeletons[0], 'dispose');
+    instA.release();
+    instB.release();
+    expect(skelDisposeSpy).toHaveBeenCalledTimes(1);
+    loader.clearCache();
+  });
+
+  it('should enforce Try-On compatibility, garment slot exclusivity, avatar switching preserving outfits, footwear sizing, and saved looks', async () => {
+    const tryOn = TestBed.inject(TryOnStore);
+    const catalog = TestBed.inject(CatalogRepository);
+    const cart = TestBed.inject(CartStore);
+    const router = TestBed.inject(Router);
+
+    // 1. All 6 diverse avatars & 8 verified wearables share canonical gebeya-humanoid-v1
+    expect(tryOn.avatars.length).toBe(6);
+    expect(tryOn.wearables.length).toBe(8);
+    expect(CANONICAL_BONE_NAMES.length).toBe(20);
+
+    for (const avatar of tryOn.avatars) {
+      for (const wearable of tryOn.wearables) {
+        expect(isGarmentCompatibleWithAvatar(wearable, avatar)).toBe(true);
+      }
+    }
+
+    // Mismatched rig compatibility is cleanly rejected
+    const incompatible = {
+      ...tryOn.wearables[0],
+      compatibleSkeletonId: 'legacy-unknown-rig' as typeof tryOn.wearables[0]['compatibleSkeletonId'],
+    };
+    expect(isGarmentCompatibleWithAvatar(incompatible, tryOn.avatars[0])).toBe(false);
+
+    // 2. Strict separation: non-wearable products do NOT claim wearableModelUrl
+    const tote = catalog.getProductById('prod-saddle-tote');
+    const coat = catalog.getProductById('prod-shemma-coat');
+    expect(tote?.displayModelUrl).toBeTruthy();
+    expect(tote?.wearableModelUrl).toBeUndefined();
+    expect(coat?.displayModelUrl).toBeTruthy();
+    expect(coat?.wearableModelUrl).toMatch(/^\/assets\/tryon\/garments\/.+\.glb$/);
+
+    // 3. Dress vs Top/Bottom exclusivity & removal
+    tryOn.clearOutfit();
+    expect(tryOn.wornCount()).toBe(0);
+
+    expect(tryOn.wearGarment('garment-linen-tunic-shirt', { size: 'L' }).ok).toBe(true);
+    expect(tryOn.wearGarment('garment-pleated-trousers', { size: 'M' }).ok).toBe(true);
+    expect(tryOn.wearGarment('garment-chelsea-boots', { size: 'EU 42', shoeWidth: 'wide' }).ok).toBe(true);
+    expect(tryOn.wornCount()).toBe(3);
+
+    // Wearing a dress replaces top & bottom while keeping footwear
+    expect(tryOn.wearGarment('garment-habesha-midi-dress').ok).toBe(true);
+    expect(tryOn.wornGarments().dress?.garmentId).toBe('garment-habesha-midi-dress');
+    expect(tryOn.wornGarments().top).toBeUndefined();
+    expect(tryOn.wornGarments().bottom).toBeUndefined();
+    expect(tryOn.wornGarments().footwear?.garmentId).toBe('garment-chelsea-boots');
+
+    // 4. Switching avatars preserves the complete worn outfit, variants, sizes, and widths
+    const prevWornSnapshot = { ...tryOn.wornGarments() };
+    expect(tryOn.selectAvatar('avatar-dawit')).toBe(true);
+    expect(tryOn.selectedAvatar().id).toBe('avatar-dawit');
+    expect(tryOn.wornGarments()).toEqual(prevWornSnapshot);
+    expect(tryOn.selectAvatar('avatar-amara')).toBe(true);
+    expect(tryOn.wornGarments()).toEqual(prevWornSnapshot);
+
+    // 5. Camera presets (Full-body + Footwear Sole Inspection) & auto-rotate pause/resume
+    expect(TRYON_VIEW_PRESETS.front.turntableYaw).toBe(0);
+    expect(TRYON_VIEW_PRESETS.back.turntableYaw).toBe(Math.PI);
+    expect(TRYON_VIEW_PRESETS.shoeSole.soleInspectionPose).toBe(true);
+
+    tryOn.setViewPreset('back');
+    expect(tryOn.activeViewPreset()).toBe('back');
+    expect(tryOn.footwearFocusMode()).toBe(false);
+
+    tryOn.setViewPreset('shoeSole');
+    expect(tryOn.footwearFocusMode()).toBe(true);
+    expect(tryOn.autoRotate()).toBe(false);
+
+    tryOn.setViewPreset('threeSixty');
+    expect(tryOn.autoRotate()).toBe(true);
+    tryOn.toggleAutoRotate();
+    expect(tryOn.autoRotate()).toBe(false);
+
+    // 6. Footwear EU / UK / US conversion & width updates
+    expect(formatShoeSizeLabel('EU 41', 'EU')).toBe('EU 41');
+    expect(formatShoeSizeLabel('EU 41', 'UK')).toBe('UK 7');
+    expect(formatShoeSizeLabel('EU 41', 'US')).toBe('US 8');
+    tryOn.setShoeSizeSystem('US');
+    tryOn.setSlotWidth('footwear', 'narrow');
+    expect(tryOn.wornGarments().footwear?.shoeWidth).toBe('narrow');
+
+    // 7. Deep-linking wearable vs non-wearable slugs
+    const bootLink = tryOn.openWithProductSlug('entoto-burnished-chelsea-boot');
+    expect(bootLink.matched).toBe(true);
+    expect(bootLink.isWearable).toBe(true);
+    expect(tryOn.footwearFocusMode()).toBe(true);
+
+    const toteLink = tryOn.openWithProductSlug('lalibela-architectural-tote');
+    expect(toteLink.matched).toBe(true);
+    expect(toteLink.isWearable).toBe(false);
+
+    // 8. Save Look locally & Add Entire Outfit to multi-vendor Cart
+    const saved = tryOn.saveCurrentLook('Addis Gala');
+    expect(saved).not.toBeNull();
+    expect(window.localStorage.getItem('gebeya3d_saved_looks_v1')).toContain('Addis Gala');
+
+    cart.clearCart();
+    const addedCount = tryOn.addEntireOutfitToCart();
+    expect(addedCount).toBe(tryOn.wornCount());
+    expect(cart.totalCount()).toBe(addedCount);
+
+    // 9. Route navigation to /try-on works cleanly
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    expect(await router.navigateByUrl('/try-on')).toBe(true);
+    fixture.detectChanges();
+    expect(router.url).toBe('/try-on');
+    fixture.destroy();
+  });
+
+  it('should support versioned asset URLs, real AbortController download cancellation, and USD/ETB + EN/AM preferences', async () => {
+    const loader = TestBed.inject(AssetLoader);
+    const prefs = TestBed.inject(PreferencesService);
+
+    // Versioned cache URLs
+    expect(buildVersionedAssetUrl('/assets/models/shemma-overcoat.glb')).toContain('?v=2026.1');
+    expect(buildVersionedAssetUrl('/assets/models/test.glb?foo=1')).toContain('&v=2026.1');
+
+    // Real HTTP download cancellation via AbortController when all waiters abort
+    let capturedSignal: AbortSignal | undefined;
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
+        capturedSignal = init?.signal ?? undefined;
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        });
+      });
+
+    const controller = new AbortController();
+    const pendingPromise = loader.acquireModel('/assets/models/slow-test.glb', {
+      signal: controller.signal,
+    });
+    // Allow ensureLoaders microtask to invoke fetch
+    await new Promise((r) => setTimeout(r, 25));
+    controller.abort();
+
+    await expect(pendingPromise).rejects.toThrow();
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(loader.getCacheStats().pendingDownloads).toBe(0);
+    fetchSpy.mockRestore();
+
+    // Currency & Localization preferences
+    prefs.setCurrency('USD');
+    expect(prefs.formatPrice(100)).toBe('$100');
+    prefs.toggleCurrency();
+    expect(prefs.currency()).toBe('ETB');
+    expect(prefs.formatPrice(100)).toBe('ETB 12,800');
+
+    prefs.setLocale('en');
+    expect(prefs.t('tryOnStudio')).toBe('Try-On Studio');
+    prefs.toggleLocale();
+    expect(prefs.locale()).toBe('am');
+    expect(prefs.t('tryOnStudio')).toBe('የልብስ ሙከራ');
   });
 });

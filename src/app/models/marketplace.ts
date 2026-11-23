@@ -160,10 +160,20 @@ export interface Product {
   editionNote: string;
   imageUrl: string;
   fallbackTone: string;
-  /** Local GLB path under /assets/models/*.glb */
+  /** Standalone display GLB path under /assets/models/*.glb (may include pedestal/mannequin) */
+  displayModelUrl?: string;
+  /** Companion LOD standalone display GLB path */
+  lodDisplayModelUrl?: string;
+  /** Backward-compatible alias for displayModelUrl */
   modelUrl?: string;
-  /** Optional low-detail / LOD GLB path for Lite quality or low-power devices */
+  /** Backward-compatible alias for lodDisplayModelUrl */
   lodModelUrl?: string;
+  /** Rigged SkinnedMesh wearable GLB path under /assets/tryon/garments/*.glb (ONLY when truly wearable) */
+  wearableModelUrl?: string;
+  /** Companion LOD rigged wearable GLB path */
+  lodWearableModelUrl?: string;
+  /** Linked WearableGarment ID when this product supports virtual try-on */
+  wearableGarmentId?: string;
   /** Model-specific uniform scale multiplier applied after physical-size normalization */
   modelScale?: number;
   /** Target physical bounding-box dimensions in meters */
