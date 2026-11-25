@@ -154,6 +154,49 @@ export interface SellerAssetMetadata {
   attributionNote?: string;
 }
 
+export type ModelPhotoAngle = 'front' | 'back' | 'side' | 'detail';
+
+export interface ProductModelPhotoView {
+  /** Relative or absolute image URL for this angle */
+  url: string;
+  /** Accessible descriptive alt text identifying the product, colorway, and viewing angle */
+  alt: string;
+}
+
+/**
+ * Product-specific human model photography set bound strictly to a single product,
+ * color variant, model, and studio photography shoot (`photoSetId`).
+ * Front and back photographs must belong to the same set; unrelated images are never mixed.
+ */
+export interface ProductModelPhotoSet {
+  photoSetId: string;
+  productId: string;
+  variantId: string;
+  /** Model height in cm, displayed only when supplied by the photography metadata */
+  modelHeightCm?: number;
+  /** Size photographed on the model (e.g. 'M', 'EU 41'), displayed only when supplied */
+  modelWearingSize?: string;
+  /** Optional studio or photography set provenance note */
+  shootNote?: string;
+  front: ProductModelPhotoView;
+  back?: ProductModelPhotoView;
+  side?: ProductModelPhotoView;
+  detail?: ProductModelPhotoView;
+}
+
+export interface ProductSizeChartRow {
+  size: string;
+  measurements: Record<string, string>;
+}
+
+export interface ProductSizeChart {
+  title: string;
+  unit: 'cm' | 'mm';
+  columns: readonly { key: string; label: string }[];
+  rows: readonly ProductSizeChartRow[];
+  sourceNote: string;
+}
+
 export interface Product {
   id: string;
   slug: string;
@@ -171,6 +214,10 @@ export interface Product {
   editionNote: string;
   imageUrl: string;
   fallbackTone: string;
+  /** Optional product- and variant-specific human model photography sets (single source of truth) */
+  modelPhotoSets?: readonly ProductModelPhotoSet[];
+  /** Optional vendor-supplied product measurement chart */
+  sizeChart?: ProductSizeChart;
   /** Standalone display GLB path under /assets/models/*.glb (may include pedestal/mannequin) */
   displayModelUrl?: string;
   /** Companion LOD standalone display GLB path */
@@ -179,11 +226,11 @@ export interface Product {
   modelUrl?: string;
   /** Backward-compatible alias for lodDisplayModelUrl */
   lodModelUrl?: string;
-  /** Rigged SkinnedMesh wearable GLB path under /assets/tryon/garments/*.glb (ONLY when truly wearable) */
+  /** Rigged SkinnedMesh wearable GLB path under /assets/tryon/garments/*.glb */
   wearableModelUrl?: string;
   /** Companion LOD rigged wearable GLB path */
   lodWearableModelUrl?: string;
-  /** Linked WearableGarment ID when this product supports virtual try-on */
+  /** Linked Model Studio garment ID when this product belongs to the apparel/footwear/eyewear studio */
   wearableGarmentId?: string;
   /** Distinguishes exact seller-provided 3D models from illustrative representative third-party previews */
   modelRepresentation?: ProductModelRepresentation;

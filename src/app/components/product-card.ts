@@ -33,7 +33,7 @@ import { ProductCard3dPreview } from './product-card-3d-preview';
           class="block h-full w-full"
           [attr.aria-label]="
             preferTryOnNavigation() && isWearable()
-              ? 'Try on ' + product().name + ' in Virtual Fashion Studio'
+              ? 'Open ' + product().name + ' in Model View Studio'
               : 'Inspect ' + product().name + ' in 3D'
           "
         >
@@ -93,7 +93,7 @@ import { ProductCard3dPreview } from './product-card-3d-preview';
               {{ vendorName() }}
             </a>
             <span class="shrink-0 text-[#B08948]">
-              {{ categoryShortLabel() }}@if (isWearable()) { · Try-On } @else if (product().modelUrl) { · 3D }
+              {{ categoryShortLabel() }}@if (isWearable()) { · Model View } @else if (product().modelUrl) { · 3D }
             </span>
           </div>
 
@@ -130,7 +130,7 @@ import { ProductCard3dPreview } from './product-card-3d-preview';
               <a
                 [routerLink]="['/try-on', product().slug]"
                 class="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg bg-[#171513] px-2.5 py-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-[#FAF8F5] hover:bg-[#2E2A26] transition-colors"
-                [attr.aria-label]="'Try on ' + product().name"
+                [attr.aria-label]="'View ' + product().name + ' in Model View Studio'"
               >
                 <mat-icon class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px]">checkroom</mat-icon>
                 <span>{{ prefs.t('tryOnAction') }}</span>

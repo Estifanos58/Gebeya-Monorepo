@@ -1,74 +1,13 @@
 import { expect, Page, test } from '@playwright/test';
 
-interface TryOnDebugSnapshot {
-  avatarId: string | null;
-  avatarReady: boolean;
-  loadingSlots: number;
-  mountedSlots: string[];
-  activePreset: string;
-  activePose?: string;
-  coverageMask?: {
-    tuckTorsoMeters: number;
-    tuckArmMeters: number;
-    tuckLegMeters: number;
-    tuckFootMeters: number;
-  };
-  autoRotate: boolean;
-  turntableYawRad: number;
-  soleInspectionActive: boolean;
-  triangles: number;
-  drawCalls: number;
-}
-
-async function getTryOnDebug(page: Page): Promise<TryOnDebugSnapshot | null> {
-  return page.evaluate(() => {
-    const fn = (window as unknown as { __gebeyaTryOnDebug?: () => TryOnDebugSnapshot | null })
-      .__gebeyaTryOnDebug;
-    return typeof fn === 'function' ? fn() : null;
-  });
-}
-
-async function waitForTryOnReady(
-  page: Page,
-  expected?: { avatarId?: string; minMountedSlots?: number; requiredSlot?: string },
-): Promise<TryOnDebugSnapshot> {
-  await expect
-    .poll(
-      async () => {
-        const snap = await getTryOnDebug(page);
-        if (!snap || !snap.avatarReady || snap.loadingSlots > 0) return false;
-        if (expected?.avatarId && snap.avatarId !== expected.avatarId) return false;
-        if (
-          expected?.minMountedSlots !== undefined &&
-          snap.mountedSlots.length < expected.minMountedSlots
-        ) {
-          return false;
-        }
-        if (expected?.requiredSlot && !snap.mountedSlots.includes(expected.requiredSlot)) {
-          return false;
-        }
-        return true;
-      },
-      { timeout: 35_000, intervals: [300, 500, 800] },
-    )
-    .toBe(true);
-
-  // Give WebGL 2 animation frames to flush the freshly mounted meshes
-  await page.waitForTimeout(350);
-  const finalSnap = await getTryOnDebug(page);
-  expect(finalSnap).not.toBeNull();
-  return finalSnap!;
-}
-
 /**
- * Verifies a rendered canvas (2D blitted card preview or WebGL runway) contains non-blank visual pixels.
+ * Verifies a rendered 2D blitted card preview canvas contains non-blank visual pixels.
  */
 async function measureCanvasNonBlankPixels(page: Page, selector: string): Promise<number> {
   return page.evaluate((sel) => {
     const canvas = document.querySelector<HTMLCanvasElement>(sel);
     if (!canvas || canvas.width === 0 || canvas.height === 0) return 0;
 
-    // For 2D canvases (card previews), read pixel data directly
     const ctx2d = canvas.getContext('2d');
     if (ctx2d) {
       const data = ctx2d.getImageData(0, 0, canvas.width, canvas.height).data;
@@ -85,12 +24,24 @@ async function measureCanvasNonBlankPixels(page: Page, selector: string): Promis
       return nonBg;
     }
 
-    // For WebGL canvases, confirm bounding box & non-empty frame buffer via screenshot fallback check
     return canvas.clientWidth > 50 && canvas.clientHeight > 50 ? 100 : 0;
   }, selector);
 }
 
-test.describe('Gebeya 3D Marketplace — Real Browser 3D & UX Verification', () => {
+/**
+ * Generates an unmistakable SVG data-URL test fixture for E2E manifest interception
+ * (strictly test-only — never used as production photography).
+ */
+function makeTestFixtureSvg(label: string, bgHex: string, accentHex: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="750" viewBox="0 0 600 750">
+    <rect width="600" height="750" fill="${bgHex}"/>
+    <rect x="80" y="90" width="440" height="570" rx="18" fill="none" stroke="${accentHex}" stroke-width="6"/>
+    <text x="300" y="385" text-anchor="middle" font-family="sans-serif" font-size="30" font-weight="700" fill="${accentHex}">${label}</text>
+  </svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+test.describe('Gebeya Marketplace — Model View Studio & Preserved 3D Viewers', () => {
   test('Fashion category defers offscreen GLBs, renders visible 3D LOD previews, and shows illustrative notice', async ({
     page,
   }) => {
@@ -112,14 +63,12 @@ test.describe('Gebeya 3D Marketplace — Real Browser 3D & UX Verification', () 
     const totalCards = await page.locator('app-product-card').count();
     expect(totalCards).toBeGreaterThanOrEqual(8);
 
-    // Cards begin below the Resident Houses grid — verify ZERO offscreen GLBs download eagerly!
+    // Cards begin below the Resident Houses grid — verify ZERO offscreen GLBs download eagerly
     await page.waitForTimeout(500);
     expect(requestedGlbs.length).toBe(0);
 
-    // Scroll first product card row into the viewport so IntersectionObserver triggers lazy LOD loading
     await firstCard.scrollIntoViewIfNeeded();
 
-    // Wait for visible top-row 3D card preview canvases to paint actual model pixels
     await expect
       .poll(
         async () =>
@@ -129,109 +78,238 @@ test.describe('Gebeya 3D Marketplace — Real Browser 3D & UX Verification', () 
       .toBeGreaterThan(25);
 
     const uniqueInitialGlbs = new Set(requestedGlbs.map((u) => new URL(u).pathname));
-    // Every card preview must request LOD assets and must NOT eagerly download all cards at once
     for (const glbPath of uniqueInitialGlbs) {
       expect(glbPath).toMatch(/\.lod\.glb$/);
     }
     expect(uniqueInitialGlbs.size).toBeGreaterThan(0);
     expect(uniqueInitialGlbs.size).toBeLessThan(totalCards);
 
-    // Trustworthy product representation notice is visible on fashion cards
     await expect(
       page.getByText('Illustrative 3D preview – actual product may differ.').first(),
     ).toBeVisible();
 
-    // Scrolling lower cards into view triggers lazy loading for newly visible models
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await page.waitForTimeout(1200);
     expect(requestedGlbs.length).toBeGreaterThanOrEqual(uniqueInitialGlbs.size);
     expect(pageErrors).toEqual([]);
   });
 
-  test('Try-On Studio mounts fashion garments across all 6 VALID avatars and supports front, back, and 360 rotation', async ({
+  test('Model View Studio initializes ZERO WebGL contexts, renders honest fallback when model photos are unavailable, and omits misleading avatar/fit UI', async ({
     page,
   }) => {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    await page.goto('/categories/fashion', { waitUntil: 'domcontentloaded' });
-    const tryOnLink = page.locator('app-product-card a[href*="/try-on/"]').first();
-    await expect(tryOnLink).toBeVisible();
-    await tryOnLink.click();
+    // Spy on every WebGL context request before navigation
+    await page.addInitScript(() => {
+      const w = window as unknown as { __webglRequests?: string[] };
+      w.__webglRequests = [];
+      const orig = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (
+        this: HTMLCanvasElement,
+        type: string,
+        ...args: unknown[]
+      ) {
+        if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
+          w.__webglRequests?.push(type);
+        }
+        return (orig as (...a: unknown[]) => unknown).apply(this, [type, ...args]);
+      } as typeof HTMLCanvasElement.prototype.getContext;
+    });
 
-    await expect(page).toHaveURL(/\/try-on\/.+/);
-    const initialSnap = await waitForTryOnReady(page, { minMountedSlots: 1 });
-    expect(initialSnap.triangles).toBeGreaterThan(10_000);
-    expect(initialSnap.drawCalls).toBeGreaterThan(0);
+    await page.goto('/try-on', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('model-photo-gallery')).toBeVisible();
 
-    // Studio transparency notice & fit-ease disclaimer are clearly shown
-    await expect(
-      page.getByText('Illustrative 3D preview – actual product may differ.').first(),
-    ).toBeVisible();
-    await expect(
-      page.getByText('Visual proportion ease preview only', { exact: false }).first(),
-    ).toBeVisible();
+    // Zero <canvas> elements & zero WebGL context calls on /try-on
+    expect(await page.locator('canvas').count()).toBe(0);
+    const webglCalls = await page.evaluate(
+      () => (window as unknown as { __webglRequests?: string[] }).__webglRequests ?? [],
+    );
+    expect(webglCalls).toEqual([]);
 
-    // Pause rotation for deterministic Front / Back / Avatar fit captures
-    const pauseBtn = page.getByRole('button', { name: /Pause/i });
-    if (await pauseBtn.isVisible()) {
-      await pauseBtn.click();
-    }
+    // Honest missing-model-photography fallback displays standard product image + clear notice
+    const img = page.getByTestId('active-model-image');
+    await expect(img).toBeVisible();
+    await expect(img).toHaveAttribute('data-photo-source', 'product-fallback');
+    const imgOk = await img.evaluate(
+      (el: HTMLImageElement) => el.complete && el.naturalWidth > 0 && el.src.includes('/assets/products/'),
+    );
+    expect(imgOk).toBe(true);
+    await expect(page.getByTestId('model-photo-unavailable-notice')).toBeVisible();
+    await expect(page.getByTestId('angle-back-btn')).toBeDisabled();
 
-    const stage = page.locator('section[aria-label="3D Virtual Try-On Runway"]');
-    await page.getByRole('button', { name: /^Front$/i }).click();
-    await page.waitForTimeout(450);
-    const frontShot = await stage.screenshot({ path: 'test-results/fit-front.png' });
+    // Product details, description, materials, and expandable size chart are present
+    await expect(page.getByTestId('active-product-title')).toBeVisible();
+    await expect(page.getByTestId('active-product-description')).toBeVisible();
+    await expect(page.getByTestId('active-product-materials')).toBeVisible();
+    await expect(page.getByTestId('product-size-chart')).toBeVisible();
 
-    await page.getByRole('button', { name: /^Back$/i }).click();
-    await page.waitForTimeout(550);
-    const backShot = await stage.screenshot({ path: 'test-results/fit-back.png' });
-    expect(Buffer.compare(frontShot, backShot)).not.toBe(0);
-
-    // Return to Front and validate garment fit across ALL 6 VALID avatars
-    await page.getByRole('button', { name: /^Front$/i }).click();
-    await page.waitForTimeout(350);
-
-    const avatars = [
-      { id: 'avatar-selam', name: 'Selam' },
-      { id: 'avatar-dawit', name: 'Dawit' },
-      { id: 'avatar-hana', name: 'Hana' },
-      { id: 'avatar-tariq', name: 'Tariq' },
-      { id: 'avatar-amara', name: 'Amara' },
-      { id: 'avatar-noa', name: 'Noa' },
-    ];
-
-    for (const av of avatars) {
-      await page.locator('aside[aria-label="Virtual fashion models"] button', { hasText: av.name }).click();
-      const snap = await waitForTryOnReady(page, {
-        avatarId: av.id,
-        minMountedSlots: 1,
-      });
-      expect(snap.mountedSlots.length).toBeGreaterThanOrEqual(1);
-      await stage.screenshot({ path: `test-results/fit-${av.id}.png` });
-    }
-
-    // Verify 360° turntable rotation advances yaw smoothly
-    await page.getByRole('button', { name: /360°/i }).click();
-    const beforeYaw = (await getTryOnDebug(page))!.turntableYawRad;
-    await page.waitForTimeout(700);
-    const afterYaw = (await getTryOnDebug(page))!.turntableYawRad;
-    expect(afterYaw).toBeGreaterThan(beforeYaw);
+    // Misleading retired 3D try-on controls must NOT exist
+    await expect(page.getByText('Zone Fit Comfort')).toHaveCount(0);
+    await expect(page.getByText('Apply Recommended Fit')).toHaveCount(0);
+    await expect(page.getByText('3D Avatar Try-On')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^360°$/ })).toHaveCount(0);
 
     expect(pageErrors).toEqual([]);
   });
 
-  test('Footwear category 3D previews and Try-On footwear presets (including Sole Inspection) work across avatars', async ({
+  test('Model View Studio switches Front/Back photographs within the same set, matches variant photos strictly, displays model height & wearing size, and zooms', async ({
     page,
   }) => {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
+    const ivoryFront = makeTestFixtureSvg('COAT IVORY FRONT', '#EFEAE1', '#171513');
+    const ivoryBack = makeTestFixtureSvg('COAT IVORY BACK', '#E4DDD0', '#171513');
+    const ivorySide = makeTestFixtureSvg('COAT IVORY SIDE', '#EAE3D6', '#8E6C34');
+    const slateFront = makeTestFixtureSvg('COAT SLATE FRONT', '#2D3035', '#FAF8F5');
+    const slateBack = makeTestFixtureSvg('COAT SLATE BACK', '#212429', '#E4C992');
+
+    // Supply deterministic verified-format test manifest strictly inside this E2E test
+    await page.route('**/assets/model-photos/manifest.json', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          schemaVersion: '1.0.0',
+          sets: [
+            {
+              photoSetId: 'TEST-SET-COAT-IVORY',
+              productId: 'prod-shemma-coat',
+              variantId: 'var-coat-ivory',
+              modelHeightCm: 179,
+              modelWearingSize: 'M',
+              front: { url: ivoryFront, alt: 'Shemma Tailored Overcoat Ivory — Front view' },
+              back: { url: ivoryBack, alt: 'Shemma Tailored Overcoat Ivory — Back view' },
+              side: { url: ivorySide, alt: 'Shemma Tailored Overcoat Ivory — Side view' },
+            },
+            {
+              photoSetId: 'TEST-SET-COAT-SLATE',
+              productId: 'prod-shemma-coat',
+              variantId: 'var-coat-slate',
+              modelHeightCm: 182,
+              modelWearingSize: 'L',
+              front: { url: slateFront, alt: 'Shemma Tailored Overcoat Slate — Front view' },
+              back: { url: slateBack, alt: 'Shemma Tailored Overcoat Slate — Back view' },
+            },
+          ],
+        }),
+      });
+    });
+
+    await page.goto('/try-on/shemma-tailored-overcoat', { waitUntil: 'domcontentloaded' });
+    const img = page.getByTestId('active-model-image');
+    await expect(img).toHaveAttribute('data-photo-source', 'model-photo');
+    await expect(img).toHaveAttribute('data-photo-set-id', 'TEST-SET-COAT-IVORY');
+    await expect(img).toHaveAttribute('data-photo-angle', 'front');
+    await expect(img).toHaveAttribute('src', ivoryFront);
+
+    // Model height & photographed wearing size displayed cleanly from set metadata
+    await expect(page.getByTestId('model-height-info')).toContainText('179 cm');
+    await expect(page.getByTestId('model-wearing-size-info')).toContainText('M');
+
+    // Switch to Back view within the exact same set
+    await page.getByTestId('angle-back-btn').click();
+    await expect(img).toHaveAttribute('data-photo-angle', 'back');
+    await expect(img).toHaveAttribute('data-photo-set-id', 'TEST-SET-COAT-IVORY');
+    await expect(img).toHaveAttribute('src', ivoryBack);
+
+    // Optional Side view from same set
+    await page.getByTestId('angle-side-btn').click();
+    await expect(img).toHaveAttribute('data-photo-angle', 'side');
+    await expect(img).toHaveAttribute('src', ivorySide);
+
+    // Interactive zoom in, readout check, and reset
+    await page.getByTestId('zoom-in-btn').click();
+    await expect(page.getByTestId('zoom-level-readout')).toHaveText('175%');
+    await page.getByTestId('zoom-in-btn').click();
+    await expect(page.getByTestId('zoom-level-readout')).toHaveText('250%');
+    await page.getByTestId('zoom-reset-btn').click();
+    await expect(page.getByTestId('zoom-level-readout')).toHaveText('100%');
+
+    // Switching variant to Slate switches strictly to Slate's own set and resets angle to Front
+    await page.getByTestId('variant-btn-var-coat-slate').click();
+    await expect(img).toHaveAttribute('data-photo-set-id', 'TEST-SET-COAT-SLATE');
+    await expect(img).toHaveAttribute('data-photo-angle', 'front');
+    await expect(img).toHaveAttribute('src', slateFront);
+    await expect(page.getByTestId('model-height-info')).toContainText('182 cm');
+    await expect(page.getByTestId('model-wearing-size-info')).toContainText('L');
+
+    // Slate's Back view belongs strictly to Slate's set
+    await page.getByTestId('angle-back-btn').click();
+    await expect(img).toHaveAttribute('src', slateBack);
+
+    // Variant without model photography (var-coat-espresso) falls back honestly to standard product photo
+    await page.getByTestId('variant-btn-var-coat-espresso').click();
+    await expect(img).toHaveAttribute('data-photo-source', 'product-fallback');
+    await expect(page.getByTestId('model-photo-unavailable-notice')).toBeVisible();
+    await expect(page.getByTestId('angle-back-btn')).toBeDisabled();
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('Product deep links, multi-product outfit list, saved looks persistence, Amharic translation, and simulated checkout work end-to-end', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    // 1. Deep-link footwear product into Model View Studio
+    await page.goto('/try-on/entoto-burnished-chelsea-boot', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('active-product-title')).toContainText('Chelsea Boot');
+    await expect(page.locator('canvas')).toHaveCount(0);
+
+    // 2. Non-apparel deep-link shows clear notice linking to standalone product page
+    await page.goto('/try-on/lalibela-architectural-tote', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('non-wearable-notice')).toBeVisible();
+    await expect(page.locator('a[href="/products/lalibela-architectural-tote"]').first()).toBeVisible();
+
+    // 3. Open Outfit Builder tab, verify individual multi-product photography list, save a look, and reload
+    await page.goto('/try-on', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('desktop-tab-outfit').click();
+    await expect(page.getByTestId('outfit-look-panel')).toBeVisible();
+    await expect(page.getByTestId('multi-product-honesty-note')).toBeVisible();
+    const outfitItemsCount = await page.locator('[data-testid="outfit-items-list"] > li').count();
+    expect(outfitItemsCount).toBeGreaterThanOrEqual(2);
+
+    await page.getByTestId('save-look-input').fill('Highland Autumn Edit');
+    await page.getByTestId('save-look-btn').click();
+    await expect(page.getByTestId('saved-looks-section')).toContainText('Highland Autumn Edit');
+
+    // Reload and verify Saved Look persists in localStorage
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByTestId('desktop-tab-outfit').click();
+    await expect(page.getByTestId('saved-looks-section')).toContainText('Highland Autumn Edit');
+
+    // 4. Switch language to Amharic and back to English cleanly
+    const localeBtn = page.getByRole('button', { name: /Switch language between English and Amharic/i });
+    await localeBtn.click();
+    await expect(page.locator('header')).toContainText('ዋና አዳራሽ');
+    await localeBtn.click();
+    await expect(page.locator('header')).toContainText('Grand Atrium');
+
+    // 5. Add Entire Outfit to Bag & verify transparent Simulated Checkout
+    await page.getByTestId('add-entire-outfit-btn').click();
+    await page.goto('/checkout', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(/Simulated Demo Checkout — No Real Payment/i)).toBeVisible();
+    await page.getByRole('button', { name: /Confirm Simulated Order/i }).click();
+    await expect(page.getByText(/Simulated Order Confirmed/i)).toBeVisible();
+    await expect(page.getByText(/GBY-\d{4}/).first()).toBeVisible();
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('Existing 3D product viewers, footwear 3D previews, vendor showrooms, and asset credits continue working without regression', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    // 1. Footwear category 3D card previews remain operational
     await page.goto('/categories/footwear', { waitUntil: 'domcontentloaded' });
     const firstFootwearPreview = page.locator('app-product-card-3d-preview').first();
     await firstFootwearPreview.scrollIntoViewIfNeeded();
     await expect(firstFootwearPreview).toBeVisible();
-
     await expect
       .poll(
         async () =>
@@ -240,44 +318,36 @@ test.describe('Gebeya 3D Marketplace — Real Browser 3D & UX Verification', () 
       )
       .toBeGreaterThan(25);
 
-    const bootTryOn = page.locator('a[href="/try-on/entoto-burnished-chelsea-boot"]').first();
-    await expect(bootTryOn).toBeVisible();
-    await bootTryOn.click();
+    // 2. Standalone Product Detail 3D viewer renders intact and links cleanly into /try-on/:slug
+    await page.goto('/products/shemma-tailored-overcoat', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('app-product-3d-viewer')).toBeVisible();
+    await expect(page.locator('a[href="/try-on/shemma-tailored-overcoat"]').first()).toBeVisible();
 
-    await expect(page).toHaveURL(/\/try-on\/entoto-burnished-chelsea-boot/);
-    await waitForTryOnReady(page, { requiredSlot: 'footwear' });
+    // 3. Site footer links to 3D Asset Credits & USD/ETB switching works
+    const creditsLink = page.locator('footer a[href="/asset-credits"]');
+    await expect(creditsLink).toBeVisible();
+    await creditsLink.click();
+    await expect(page).toHaveURL(/\/asset-credits$/);
+    await expect(page.getByRole('heading', { name: '3D Asset Credits' })).toBeVisible();
+    await expect(page.getByText('CC-BY-4.0').first()).toBeVisible();
 
-    const stage = page.locator('section[aria-label="3D Virtual Try-On Runway"]');
-    const presetNames = ['Front', 'Back', 'Side', 'Top', 'Sole Inspection'];
-    for (const label of presetNames) {
-      await page.getByRole('button', { name: new RegExp(`^${label}$`, 'i') }).click();
-      await page.waitForTimeout(450);
-    }
-
-    const soleSnap = await getTryOnDebug(page);
-    expect(soleSnap?.soleInspectionActive).toBe(true);
-    await stage.screenshot({ path: 'test-results/fit-footwear-sole.png' });
-
-    await page.getByRole('button', { name: /^Side$/i }).click();
-    await page.waitForTimeout(450);
-    await stage.screenshot({ path: 'test-results/fit-footwear-side.png' });
-
-    // Switch avatars and confirm footwear stays mounted on both feet
-    await page.locator('aside[aria-label="Virtual fashion models"] button', { hasText: 'Dawit' }).click();
-    await waitForTryOnReady(page, { avatarId: 'avatar-dawit', requiredSlot: 'footwear' });
-
-    await page.locator('aside[aria-label="Virtual fashion models"] button', { hasText: 'Amara' }).click();
-    await waitForTryOnReady(page, { avatarId: 'avatar-amara', requiredSlot: 'footwear' });
+    await page.goto('/categories/fashion', { waitUntil: 'domcontentloaded' });
+    const firstCard = page.locator('app-product-card').first();
+    await expect(firstCard).toContainText('$');
+    await page.getByRole('button', { name: /Switch display currency/i }).click();
+    await expect(firstCard).toContainText('ETB');
 
     expect(pageErrors).toEqual([]);
   });
 
-  test('Handles throttled GLB network loading gracefully without freezing UI', async ({ page }) => {
+  test('Handles throttled GLB network loading gracefully on 3D category cards without freezing UI', async ({
+    page,
+  }) => {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
     await page.route('**/*.glb*', async (route) => {
-      await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, 400));
       await route.continue();
     });
 
@@ -285,7 +355,6 @@ test.describe('Gebeya 3D Marketplace — Real Browser 3D & UX Verification', () 
     const firstCard = page.locator('app-product-card').first();
     await firstCard.scrollIntoViewIfNeeded();
     await expect(firstCard).toBeVisible();
-    // Interactive UI remains responsive while GLBs stream in
     await expect(page.locator('a[href*="/try-on/"]').first()).toBeEnabled();
     await expect
       .poll(
@@ -297,7 +366,7 @@ test.describe('Gebeya 3D Marketplace — Real Browser 3D & UX Verification', () 
     expect(pageErrors).toEqual([]);
   });
 
-  test('Falls back gracefully to 2D photography and 2D Lookbook when WebGL is unavailable', async ({
+  test('Falls back gracefully to 2D product photography when WebGL is unavailable', async ({
     page,
   }) => {
     const pageErrors: string[] = [];
@@ -321,53 +390,19 @@ test.describe('Gebeya 3D Marketplace — Real Browser 3D & UX Verification', () 
     const fallbackImg = page.locator('app-product-card img').first();
     await fallbackImg.scrollIntoViewIfNeeded();
     await expect(fallbackImg).toBeVisible();
-    // Confirm the 1-to-1 rendered studio JPEG loaded cleanly
     const imgLoaded = await fallbackImg.evaluate(
       (el: HTMLImageElement) => el.complete && el.naturalWidth > 0 && el.src.includes('/assets/products/'),
     );
     expect(imgLoaded).toBe(true);
 
+    // /try-on works seamlessly with zero WebGL dependency
     await page.goto('/try-on', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('2D Studio Lookbook Fallback').first()).toBeVisible();
+    await expect(page.getByTestId('model-photo-gallery')).toBeVisible();
+    await expect(page.getByTestId('active-model-image')).toBeVisible();
     expect(pageErrors).toEqual([]);
   });
 
-  test('Site footer links to 3D Asset Credits, route leave disposes Try-On engine, and USD/ETB updates catalog prices', async ({
-    page,
-  }) => {
-    const pageErrors: string[] = [];
-    page.on('pageerror', (err) => pageErrors.push(err.message));
-
-    await page.goto('/try-on', { waitUntil: 'domcontentloaded' });
-    await waitForTryOnReady(page);
-
-    // Click site-wide footer link to 3D Asset Credits
-    const creditsLink = page.locator('footer a[href="/asset-credits"]');
-    await expect(creditsLink).toBeVisible();
-    await creditsLink.click();
-
-    await expect(page).toHaveURL(/\/asset-credits$/);
-    // Confirm Try-On 3D engine cleaned up its hook & resources on route leave
-    expect(await getTryOnDebug(page)).toBeNull();
-
-    // Verify manifest-powered attribution data
-    await expect(page.getByRole('heading', { name: '3D Asset Credits' })).toBeVisible();
-    await expect(page.getByText('Tiffany Do / Google Research & UCF VALID Dataset').first()).toBeVisible();
-    await expect(page.getByText('CC-BY-4.0').first()).toBeVisible();
-    await expect(page.getByText('Modifications Made by Gebeya').first()).toBeVisible();
-
-    // Verify USD <-> ETB currency switching updates product card prices consistently
-    await page.goto('/categories/fashion', { waitUntil: 'domcontentloaded' });
-    const firstCard = page.locator('app-product-card').first();
-    await expect(firstCard).toContainText('$');
-
-    await page.getByRole('button', { name: /Switch display currency/i }).click();
-    await expect(firstCard).toContainText('ETB');
-
-    expect(pageErrors).toEqual([]);
-  });
-
-  test('Mobile viewport (390x844) keeps Fashion catalog and Try-On Studio responsive without horizontal overflow', async ({
+  test('Mobile viewport (390x844) keeps Fashion catalog and Model View Studio responsive without horizontal overflow', async ({
     page,
   }) => {
     const pageErrors: string[] = [];
@@ -383,97 +418,22 @@ test.describe('Gebeya 3D Marketplace — Real Browser 3D & UX Verification', () 
     expect(fashionOverflow).toBeLessThanOrEqual(2);
 
     await page.goto('/try-on', { waitUntil: 'domcontentloaded' });
-    await waitForTryOnReady(page);
+    await expect(page.getByTestId('model-photo-gallery')).toBeVisible();
 
     const tryOnOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(tryOnOverflow).toBeLessThanOrEqual(2);
 
-    // Switch mobile studio panels cleanly
-    await page.getByRole('button', { name: /Models \(6\)/i }).click();
-    await expect(page.locator('aside[aria-label="Virtual fashion models"]')).toBeVisible();
+    // Switch mobile studio tabs cleanly: Catalog -> Outfit -> Model View
+    await page.getByTestId('mobile-tab-catalog').click();
+    await expect(page.getByTestId('studio-catalog-panel')).toBeVisible();
 
-    await page.getByRole('button', { name: /Wardrobe/i }).click();
-    await expect(page.locator('aside[aria-label="Wardrobe and Outfit Builder"]')).toBeVisible();
+    await page.getByTestId('mobile-tab-outfit').click();
+    await expect(page.getByTestId('outfit-look-panel')).toBeVisible();
 
-    await page.getByRole('button', { name: /3D Runway/i }).click();
-    await expect(page.locator('section[aria-label="3D Virtual Try-On Runway"]')).toBeVisible();
-
-    expect(pageErrors).toEqual([]);
-  });
-
-  test('Fixed views stay stationary, My Measurements recommends fit, Amharic translates UI, and simulated checkout stays transparent', async ({
-    page,
-  }) => {
-    const pageErrors: string[] = [];
-    page.on('pageerror', (err) => pageErrors.push(err.message));
-
-    await page.goto('/try-on', { waitUntil: 'domcontentloaded' });
-    await waitForTryOnReady(page);
-
-    // 1. Switch to 360° (rotates) then Back (locks fixed view & stops autoRotate)
-    const threeSixtyBtn = page
-      .locator('section[aria-label="3D Virtual Try-On Runway"] button', { hasText: '360°' })
-      .first();
-    await threeSixtyBtn.click();
-    await page.waitForTimeout(500);
-    const dbg360 = await getTryOnDebug(page);
-    expect(dbg360?.autoRotate).toBe(true);
-
-    const backBtn = page
-      .locator('section[aria-label="3D Virtual Try-On Runway"] button', { hasText: 'Back' })
-      .first();
-    await backBtn.click();
-    await page.waitForTimeout(700);
-    const dbgBack1 = await getTryOnDebug(page);
-    expect(dbgBack1?.autoRotate).toBe(false);
-    await page.waitForTimeout(500);
-    const dbgBack2 = await getTryOnDebug(page);
-    expect(Math.abs((dbgBack2?.turntableYawRad ?? 0) - (dbgBack1?.turntableYawRad ?? 0))).toBeLessThan(0.08);
-
-    // 1b. Switch Studio Pose modes (Walk -> Turn -> Neutral -> Editorial) with active base-body zone tucking
-    const stageSection = page.locator('section[aria-label="3D Virtual Try-On Runway"]');
-    for (const poseBtn of [
-      { label: 'Walk', expected: 'walk' },
-      { label: 'Turn', expected: 'turn' },
-      { label: 'Neutral', expected: 'neutral' },
-      { label: 'Editorial', expected: 'editorial' },
-    ]) {
-      await stageSection.getByRole('button', { name: new RegExp(`^${poseBtn.label}$`, 'i') }).click();
-      await page.waitForTimeout(250);
-      const poseDbg = await getTryOnDebug(page);
-      expect(poseDbg?.activePose).toBe(poseBtn.expected);
-    }
-    const maskDbg = await getTryOnDebug(page);
-    expect((maskDbg?.coverageMask?.tuckTorsoMeters ?? 0) + (maskDbg?.coverageMask?.tuckLegMeters ?? 0)).toBeGreaterThan(0);
-
-    // 2. Open My Measurements panel, verify zone-by-zone fit comfort readout, and apply recommended fit
-    const measurementsToggle = page.locator('aside[aria-label="Virtual fashion models"] summary', {
-      hasText: /My Measurements/i,
-    });
-    await expect(measurementsToggle).toBeVisible();
-    await measurementsToggle.click();
-    await expect(page.getByText(/Zone Fit Comfort/i)).toBeVisible();
-    const applyBtn = page.getByRole('button', { name: /Apply Recommended Fit/i });
-    await expect(applyBtn).toBeVisible();
-    await applyBtn.click();
-
-    // 3. Switch language to Amharic and verify localized navigation & labels render cleanly
-    const localeBtn = page.getByRole('button', { name: /Switch language between English and Amharic/i });
-    await localeBtn.click();
-    await expect(page.locator('header')).toContainText('ዋና አዳራሽ');
-    // Toggle back to English so subsequent checks stay deterministic
-    await localeBtn.click();
-    await expect(page.locator('header')).toContainText('Grand Atrium');
-
-    // 4. Add outfit to bag and verify Simulated Checkout clearly indicates no real payment
-    await page.getByRole('button', { name: /Add Entire Outfit to Bag/i }).click();
-    await page.goto('/checkout', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText(/Simulated Demo Checkout — No Real Payment/i)).toBeVisible();
-    await page.getByRole('button', { name: /Confirm Simulated Order/i }).click();
-    await expect(page.getByText(/Simulated Order Confirmed/i)).toBeVisible();
-    await expect(page.getByText(/GBY-\d{4}/).first()).toBeVisible();
+    await page.getByTestId('mobile-tab-viewer').click();
+    await expect(page.getByTestId('model-photo-gallery')).toBeVisible();
 
     expect(pageErrors).toEqual([]);
   });

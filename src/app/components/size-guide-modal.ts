@@ -78,10 +78,9 @@ import { PreferencesService } from '../services/preferences';
           <div class="max-h-[65vh] overflow-y-auto px-6 py-5">
             @if (activeTab() === 'apparel') {
               <p class="mb-4 text-xs leading-relaxed text-[#5C544B]">
-                Reference body dimensions are shown in centimeters. Changing apparel size in the
-                Virtual Fashion Studio adjusts <strong>illustrative visual proportion ease</strong>
-                on the 3D silhouette only — it is not a physical cloth-simulation or tailored
-                body-measurement scan.
+                Standard apparel reference dimensions are shown in centimeters. Actual garment
+                measurements may vary by silhouette, fabric weave, and tailoring house; no
+                personalized body-fit guarantee is implied.
               </p>
               <div class="overflow-x-auto rounded-xl border border-[#181614]/10 bg-white">
                 <table class="w-full text-left text-xs">
@@ -107,10 +106,8 @@ import { PreferencesService } from '../services/preferences';
               </div>
             } @else {
               <p class="mb-4 text-xs leading-relaxed text-[#5C544B]">
-                Footwear size conversions follow standard EU/UK/US charts. Selecting Narrow (C),
-                Standard (D), or Wide (EE) in the Virtual Try-On Studio applies an
-                <strong>illustrative visual proportion ease</strong> preview only — actual shoe
-                lasts and physical fit vary by maker.
+                Footwear size conversions follow standard EU/UK/US reference charts. Actual shoe
+                lasts and physical fit vary by maker and leather construction.
               </p>
               <div class="overflow-x-auto rounded-xl border border-[#181614]/10 bg-white">
                 <table class="w-full text-left text-xs">

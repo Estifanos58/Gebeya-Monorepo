@@ -1,36 +1,30 @@
 import { isPlatformBrowser } from '@angular/common';
 import { computed, inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
-import { AVATAR_CATALOG, buildWearableGarmentCatalog } from '../data/tryon-catalog';
-import { Product, ProductVariant, Vendor } from '../models/marketplace';
+import { buildWearableGarmentCatalog } from '../data/tryon-catalog';
 import {
-  AvatarDefinition,
-  BodyMeasurementRecommendation,
-  computeZoneFitAssessment,
-  DEFAULT_BODY_MEASUREMENTS,
+  ModelPhotoAngle,
+  Product,
+  ProductModelPhotoSet,
+  ProductVariant,
+  Vendor,
+} from '../models/marketplace';
+import {
   formatShoeSizeLabel,
   GarmentSlot,
-  isFixedViewPreset,
-  isGarmentCompatibleWithAvatar,
+  getAvailablePhotoAngles,
   OutfitState,
-  recommendApparelSize,
-  recommendClosestAvatar,
-  recommendShoeSizeEu,
   SavedOutfitLook,
   ShoeSizeSystem,
   ShoeWidth,
-  TryOnPoseMode,
-  TryOnViewPreset,
-  UserBodyMeasurements,
   WearableGarment,
   WornGarmentEntry,
-  ZoneFitAssessment,
 } from '../models/try-on';
 import { CartStore } from './cart-store';
 import { CatalogRepository } from './catalog';
+import { ModelPhotoCatalogService } from './model-photo-catalog';
 
 const SAVED_LOOKS_KEY = 'gebeya3d_saved_looks_v1';
 const ACTIVE_OUTFIT_KEY = 'gebeya3d_active_outfit_v1';
-const BODY_MEASUREMENTS_KEY = 'gebeya3d_body_measurements_v1';
 
 export interface HydratedWearable {
   garment: WearableGarment;
@@ -46,6 +40,8 @@ export interface HydratedWornSlot {
   vendor: Vendor;
   variant: ProductVariant;
   unitPrice: number;
+  photoSet: ProductModelPhotoSet | null;
+  thumbnailUrl: string;
 }
 
 export interface DeepLinkResult {
@@ -61,8 +57,8 @@ export class TryOnStore {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly catalog = inject(CatalogRepository);
   private readonly cart = inject(CartStore);
+  private readonly modelPhotos = inject(ModelPhotoCatalogService);
 
-  readonly avatars: readonly AvatarDefinition[] = AVATAR_CATALOG;
   readonly wearables: readonly WearableGarment[] = buildWearableGarmentCatalog(
     this.catalog.getProducts(),
   );
@@ -86,48 +82,87 @@ export class TryOnStore {
     })
     .filter((item): item is HydratedWearable => item !== null);
 
-  readonly selectedAvatarId = signal<string>(AVATAR_CATALOG[0].id);
+  readonly activeGarmentId = signal<string>(this.wearables[0]?.id ?? '');
+  readonly activeAngle = signal<ModelPhotoAngle>('front');
+  readonly selectedVariantsByGarment = signal<Record<string, string>>({});
+  readonly selectedSizesByGarment = signal<Record<string, string>>({});
+  readonly selectedWidthsByGarment = signal<Record<string, ShoeWidth>>({});
   readonly wornGarments = signal<Partial<Record<GarmentSlot, WornGarmentEntry>>>({});
-  readonly activeViewPreset = signal<TryOnViewPreset>('front');
-  readonly activePose = signal<TryOnPoseMode>('editorial');
-  readonly footwearFocusMode = signal<boolean>(false);
-  readonly autoRotate = signal<boolean>(false);
   readonly shoeSizeSystem = signal<ShoeSizeSystem>('EU');
   readonly savedLooks = signal<SavedOutfitLook[]>([]);
   readonly activeCategoryFilter = signal<'all' | GarmentSlot>('all');
-  readonly selectedWardrobeGarmentId = signal<string>(this.wearables[0]?.id ?? '');
-  readonly bodyMeasurements = signal<UserBodyMeasurements>({ ...DEFAULT_BODY_MEASUREMENTS });
 
-  readonly selectedAvatar = computed<AvatarDefinition>(
-    () =>
-      this.avatars.find((a) => a.id === this.selectedAvatarId()) ?? this.avatars[0],
-  );
-
-  readonly measurementRecommendation = computed<BodyMeasurementRecommendation>(() => {
-    const m = this.bodyMeasurements();
-    const closest = recommendClosestAvatar(this.avatars, m);
-    return {
-      apparelSize: recommendApparelSize(m),
-      shoeSizeEu: recommendShoeSizeEu(m.footLengthCm),
-      recommendedAvatarId: closest.id,
-      recommendedAvatarName: closest.name,
-    };
+  readonly activePiece = computed<HydratedWearable | null>(() => {
+    const id = this.activeGarmentId();
+    return (
+      this.hydratedWearables.find((item) => item.garment.id === id) ??
+      this.hydratedWearables[0] ??
+      null
+    );
   });
 
-  readonly zoneFitAssessment = computed<ZoneFitAssessment>(() => {
-    const m = this.bodyMeasurements();
-    const worn = this.wornGarments();
-    const apparelEntry = worn.top ?? worn.dress ?? worn.outerwear ?? worn.bottom;
-    const footwearEntry = worn.footwear;
-    return computeZoneFitAssessment(m, apparelEntry?.size, footwearEntry?.size);
+  readonly activeVariant = computed<ProductVariant | null>(() => {
+    const piece = this.activePiece();
+    if (!piece) return null;
+    const chosenId =
+      this.selectedVariantsByGarment()[piece.garment.id] ??
+      this.getWornEntryForGarment(piece.garment.id)?.variantId ??
+      piece.garment.defaultVariantId;
+    return (
+      piece.product.variants.find((v) => v.id === chosenId) ??
+      piece.product.variants[0] ??
+      null
+    );
+  });
+
+  readonly activeSize = computed<string>(() => {
+    const piece = this.activePiece();
+    if (!piece) return '';
+    return (
+      this.selectedSizesByGarment()[piece.garment.id] ??
+      this.getWornEntryForGarment(piece.garment.id)?.size ??
+      piece.garment.defaultSize
+    );
+  });
+
+  readonly activeShoeWidth = computed<ShoeWidth>(() => {
+    const piece = this.activePiece();
+    if (!piece) return 'standard';
+    return (
+      this.selectedWidthsByGarment()[piece.garment.id] ??
+      this.getWornEntryForGarment(piece.garment.id)?.shoeWidth ??
+      'standard'
+    );
+  });
+
+  readonly activeUnitPrice = computed<number>(() => {
+    const piece = this.activePiece();
+    const variant = this.activeVariant();
+    if (!piece) return 0;
+    return piece.product.price + (variant?.priceDelta ?? 0);
+  });
+
+  readonly activePhotoSet = computed<ProductModelPhotoSet | null>(() => {
+    const piece = this.activePiece();
+    const variant = this.activeVariant();
+    if (!piece || !variant) return null;
+    return this.modelPhotos.resolvePhotoSet(piece.product, variant.id);
+  });
+
+  readonly activeAvailableAngles = computed<readonly ModelPhotoAngle[]>(() =>
+    getAvailablePhotoAngles(this.activePhotoSet()),
+  );
+
+  readonly isActivePieceInOutfit = computed<boolean>(() => {
+    const piece = this.activePiece();
+    if (!piece) return false;
+    return this.isGarmentWorn(piece.garment.id);
   });
 
   readonly outfitState = computed<OutfitState>(() => ({
-    avatarId: this.selectedAvatarId(),
+    activeGarmentId: this.activeGarmentId(),
+    activeAngle: this.activeAngle(),
     wornGarments: this.wornGarments(),
-    activeViewPreset: this.activeViewPreset(),
-    footwearFocusMode: this.footwearFocusMode(),
-    autoRotate: this.autoRotate(),
     shoeSizeSystem: this.shoeSizeSystem(),
   }));
 
@@ -156,6 +191,7 @@ export class TryOnStore {
         product.variants.find((v) => v.id === entry.variantId) ?? product.variants[0];
       if (!variant) continue;
 
+      const photoSet = this.modelPhotos.resolvePhotoSet(product, variant.id);
       result.push({
         slot,
         entry,
@@ -164,6 +200,8 @@ export class TryOnStore {
         vendor,
         variant,
         unitPrice: product.price + variant.priceDelta,
+        photoSet,
+        thumbnailUrl: photoSet?.front.url ?? product.imageUrl,
       });
     }
     return result;
@@ -182,23 +220,11 @@ export class TryOnStore {
   });
 
   constructor() {
-    if (
-      isPlatformBrowser(this.platformId) &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
-      this.activePose.set('neutral');
-    }
     this.hydrateSavedLooks();
-    this.hydrateBodyMeasurements();
     const restored = this.hydrateActiveOutfit();
     if (!restored) {
-      this.applyDefaultRunwayLook();
+      this.applyDefaultLook();
     }
-  }
-
-  setPoseMode(pose: TryOnPoseMode): void {
-    this.activePose.set(pose);
   }
 
   getWearableForProductId(productId: string): WearableGarment | undefined {
@@ -218,37 +244,99 @@ export class TryOnStore {
     return Object.values(worn).some((entry) => entry?.garmentId === garmentId);
   }
 
-  /**
-   * Switches avatar while preserving every compatible worn garment across the outfit.
-   */
-  selectAvatar(avatarId: string): boolean {
-    const nextAvatar = this.avatars.find((a) => a.id === avatarId);
-    if (!nextAvatar) return false;
+  getSelectedVariantIdForGarment(garmentId: string): string {
+    const garment = this.wearableById.get(garmentId);
+    if (!garment) return '';
+    return (
+      this.selectedVariantsByGarment()[garmentId] ??
+      this.getWornEntryForGarment(garmentId)?.variantId ??
+      garment.defaultVariantId
+    );
+  }
 
-    this.selectedAvatarId.set(nextAvatar.id);
+  getSelectedSizeForGarment(garmentId: string): string {
+    const garment = this.wearableById.get(garmentId);
+    if (!garment) return '';
+    return (
+      this.selectedSizesByGarment()[garmentId] ??
+      this.getWornEntryForGarment(garmentId)?.size ??
+      garment.defaultSize
+    );
+  }
 
-    // Filter only if any worn garment were ever incompatible (all canonical garments stay worn)
-    const current = this.wornGarments();
-    const preserved: Partial<Record<GarmentSlot, WornGarmentEntry>> = {};
-    for (const [slotKey, entry] of Object.entries(current) as [
-      GarmentSlot,
-      WornGarmentEntry | undefined,
-    ][]) {
-      if (!entry) continue;
-      const garment = this.wearableById.get(entry.garmentId);
-      if (garment && isGarmentCompatibleWithAvatar(garment, nextAvatar)) {
-        preserved[slotKey] = entry;
-      }
-    }
-
-    this.wornGarments.set(preserved);
+  focusGarment(garmentId: string): boolean {
+    if (!this.wearableById.has(garmentId)) return false;
+    this.activeGarmentId.set(garmentId);
+    this.activeAngle.set('front');
     this.persistActiveOutfit();
     return true;
   }
 
+  setActiveAngle(angle: ModelPhotoAngle): void {
+    if (angle === 'front') {
+      this.activeAngle.set('front');
+      return;
+    }
+    const available = this.activeAvailableAngles();
+    if (available.includes(angle)) {
+      this.activeAngle.set(angle);
+    }
+  }
+
+  selectVariantForGarment(garmentId: string, variantId: string): void {
+    const garment = this.wearableById.get(garmentId);
+    if (!garment) return;
+    const product = this.catalog.getProductById(garment.productId);
+    if (!product || !product.variants.some((v) => v.id === variantId)) return;
+
+    this.selectedVariantsByGarment.update((prev) => ({
+      ...prev,
+      [garmentId]: variantId,
+    }));
+
+    if (this.activeGarmentId() === garmentId) {
+      this.activeAngle.set('front');
+    }
+
+    const worn = this.wornGarments()[garment.garmentSlot];
+    if (worn?.garmentId === garmentId) {
+      this.setSlotVariant(garment.garmentSlot, variantId);
+    }
+  }
+
+  selectSizeForGarment(garmentId: string, size: string): void {
+    const garment = this.wearableById.get(garmentId);
+    if (!garment) return;
+
+    this.selectedSizesByGarment.update((prev) => ({
+      ...prev,
+      [garmentId]: size,
+    }));
+
+    const worn = this.wornGarments()[garment.garmentSlot];
+    if (worn?.garmentId === garmentId) {
+      this.setSlotSize(garment.garmentSlot, size);
+    }
+  }
+
+  selectWidthForGarment(garmentId: string, shoeWidth: ShoeWidth): void {
+    const garment = this.wearableById.get(garmentId);
+    if (!garment || garment.garmentSlot !== 'footwear') return;
+
+    this.selectedWidthsByGarment.update((prev) => ({
+      ...prev,
+      [garmentId]: shoeWidth,
+    }));
+
+    const worn = this.wornGarments().footwear;
+    if (worn?.garmentId === garmentId) {
+      this.setSlotWidth('footwear', shoeWidth);
+    }
+  }
+
   /**
-   * Attaches or replaces a wearable garment in its designated slot on the current avatar.
-   * Respects dress vs top/bottom exclusivity so garments never overlap unnaturally.
+   * Adds or replaces a garment in the active multi-product outfit list and focuses it in the viewer.
+   * Preserves dress vs top/bottom slot exclusivity.
    */
   wearGarment(
     garmentId: string,
@@ -260,20 +348,16 @@ export class TryOnStore {
   ): { ok: boolean; reason?: string } {
     const garment = this.wearableById.get(garmentId);
     if (!garment) {
-      return { ok: false, reason: 'Garment is not available in the wearable catalog.' };
-    }
-    const avatar = this.selectedAvatar();
-    if (!isGarmentCompatibleWithAvatar(garment, avatar)) {
-      return {
-        ok: false,
-        reason: `${garment.name} is not compatible with ${avatar.name}'s rig.`,
-      };
+      return { ok: false, reason: 'Item is not available in the Model View Studio catalog.' };
     }
 
     const product = this.catalog.getProductById(garment.productId);
     const chosenVariantId =
       options?.variantId ??
-      this.wornGarments()[garment.garmentSlot]?.variantId ??
+      this.selectedVariantsByGarment()[garment.id] ??
+      (this.wornGarments()[garment.garmentSlot]?.garmentId === garment.id
+        ? this.wornGarments()[garment.garmentSlot]?.variantId
+        : undefined) ??
       garment.defaultVariantId ??
       product?.variants[0]?.id ??
       '';
@@ -282,13 +366,23 @@ export class TryOnStore {
       product?.variants[0]?.id ??
       chosenVariantId;
 
-    const chosenSize = options?.size ?? garment.defaultSize;
+    const chosenSize =
+      options?.size ??
+      this.selectedSizesByGarment()[garment.id] ??
+      garment.defaultSize;
     const chosenWidth: ShoeWidth | undefined =
       garment.garmentSlot === 'footwear'
         ? (options?.shoeWidth ??
+            this.selectedWidthsByGarment()[garment.id] ??
             this.wornGarments().footwear?.shoeWidth ??
             'standard')
         : undefined;
+
+    this.selectedVariantsByGarment.update((prev) => ({ ...prev, [garment.id]: validVariant }));
+    this.selectedSizesByGarment.update((prev) => ({ ...prev, [garment.id]: chosenSize }));
+    if (chosenWidth) {
+      this.selectedWidthsByGarment.update((prev) => ({ ...prev, [garment.id]: chosenWidth }));
+    }
 
     this.wornGarments.update((current) => {
       const next: Partial<Record<GarmentSlot, WornGarmentEntry>> = { ...current };
@@ -310,7 +404,8 @@ export class TryOnStore {
       return next;
     });
 
-    this.selectedWardrobeGarmentId.set(garment.id);
+    this.activeGarmentId.set(garment.id);
+    this.activeAngle.set('front');
     this.persistActiveOutfit();
     return { ok: true };
   }
@@ -331,71 +426,60 @@ export class TryOnStore {
   }
 
   setSlotVariant(slot: GarmentSlot, variantId: string): void {
+    const entry = this.wornGarments()[slot];
+    if (!entry) return;
+    this.selectedVariantsByGarment.update((prev) => ({
+      ...prev,
+      [entry.garmentId]: variantId,
+    }));
     this.wornGarments.update((current) => {
-      const entry = current[slot];
-      if (!entry) return current;
+      const currentEntry = current[slot];
+      if (!currentEntry) return current;
       return {
         ...current,
-        [slot]: { ...entry, variantId },
+        [slot]: { ...currentEntry, variantId },
       };
     });
+    if (this.activeGarmentId() === entry.garmentId) {
+      this.activeAngle.set('front');
+    }
     this.persistActiveOutfit();
   }
 
   setSlotSize(slot: GarmentSlot, size: string): void {
+    const entry = this.wornGarments()[slot];
+    if (!entry) return;
+    this.selectedSizesByGarment.update((prev) => ({
+      ...prev,
+      [entry.garmentId]: size,
+    }));
     this.wornGarments.update((current) => {
-      const entry = current[slot];
-      if (!entry) return current;
+      const currentEntry = current[slot];
+      if (!currentEntry) return current;
       return {
         ...current,
-        [slot]: { ...entry, size },
+        [slot]: { ...currentEntry, size },
       };
     });
     this.persistActiveOutfit();
   }
 
   setSlotWidth(slot: GarmentSlot, shoeWidth: ShoeWidth): void {
+    const entry = this.wornGarments()[slot];
+    if (!entry) return;
+    this.selectedWidthsByGarment.update((prev) => ({
+      ...prev,
+      [entry.garmentId]: shoeWidth,
+    }));
     this.wornGarments.update((current) => {
-      const entry = current[slot];
-      if (!entry) return current;
+      const currentEntry = current[slot];
+      if (!currentEntry) return current;
       return {
         ...current,
-        [slot]: { ...entry, shoeWidth },
+        [slot]: { ...currentEntry, shoeWidth },
       };
     });
     this.persistActiveOutfit();
-  }
-
-  setViewPreset(preset: TryOnViewPreset): void {
-    this.activeViewPreset.set(preset);
-    // Fixed camera angles stop auto-rotation so the chosen front/back/side/shoe view stays locked;
-    // only the continuous 360° runway preset enables automatic turntable rotation.
-    this.autoRotate.set(!isFixedViewPreset(preset));
-    const isFootwearPreset =
-      preset === 'shoeFront' ||
-      preset === 'shoeBack' ||
-      preset === 'shoeSide' ||
-      preset === 'shoeTop' ||
-      preset === 'shoeSole';
-    this.footwearFocusMode.set(isFootwearPreset);
-  }
-
-  setFootwearFocusMode(enabled: boolean): void {
-    this.footwearFocusMode.set(enabled);
-    this.autoRotate.set(false);
-    if (enabled) {
-      this.activeViewPreset.set('shoeFront');
-    } else {
-      this.activeViewPreset.set('front');
-    }
-  }
-
-  setAutoRotate(enabled: boolean): void {
-    this.autoRotate.set(enabled);
-  }
-
-  toggleAutoRotate(): void {
-    this.autoRotate.update((v) => !v);
   }
 
   setShoeSizeSystem(system: ShoeSizeSystem): void {
@@ -406,77 +490,25 @@ export class TryOnStore {
     this.activeCategoryFilter.set(filter);
   }
 
-  updateBodyMeasurements(partial: Partial<UserBodyMeasurements>): void {
-    const clamp = (val: number | undefined, fallback: number, min: number, max: number) => {
-      const n = typeof val === 'number' && Number.isFinite(val) ? val : fallback;
-      return Math.round(Math.max(min, Math.min(max, n)) * 10) / 10;
-    };
-    this.bodyMeasurements.update((prev) => ({
-      heightCm: clamp(partial.heightCm, prev.heightCm, 145, 205),
-      chestCm: clamp(partial.chestCm, prev.chestCm, 75, 130),
-      waistCm: clamp(partial.waistCm, prev.waistCm, 58, 118),
-      hipCm: clamp(partial.hipCm, prev.hipCm, 80, 136),
-      footLengthCm: clamp(partial.footLengthCm, prev.footLengthCm, 22.0, 31.0),
-      fitPreference: partial.fitPreference ?? prev.fitPreference,
-    }));
-    this.persistBodyMeasurements();
-  }
-
-  resetBodyMeasurements(): void {
-    this.bodyMeasurements.set({ ...DEFAULT_BODY_MEASUREMENTS });
-    this.persistBodyMeasurements();
-  }
-
   /**
-   * Applies the measurement-derived apparel size, shoe size, and closest avatar
-   * to the currently worn ensemble.
+   * Loads a curated multi-piece studio selection (overcoat, linen shirt, trousers, boots)
+   * and focuses the flagship overcoat in Front view.
    */
-  applyRecommendedSizesToOutfit(): BodyMeasurementRecommendation {
-    const rec = this.measurementRecommendation();
-    this.selectAvatar(rec.recommendedAvatarId);
-    this.wornGarments.update((current) => {
-      const next: Partial<Record<GarmentSlot, WornGarmentEntry>> = { ...current };
-      for (const [slotKey, entry] of Object.entries(next) as [
-        GarmentSlot,
-        WornGarmentEntry | undefined,
-      ][]) {
-        if (!entry) continue;
-        const garment = this.wearableById.get(entry.garmentId);
-        if (!garment) continue;
-        if (slotKey === 'footwear') {
-          const targetShoe = garment.availableSizes.includes(rec.shoeSizeEu)
-            ? rec.shoeSizeEu
-            : garment.defaultSize;
-          next[slotKey] = { ...entry, size: targetShoe };
-        } else if (slotKey !== 'accessory') {
-          const targetApparel = garment.availableSizes.includes(rec.apparelSize)
-            ? rec.apparelSize
-            : garment.defaultSize;
-          next[slotKey] = { ...entry, size: targetApparel };
-        }
-      }
-      return next;
-    });
-    this.persistActiveOutfit();
-    return rec;
-  }
-
-  /**
-   * Loads a curated editorial runway look (linen shirt + pleated trousers + chelsea boots).
-   */
-  applyDefaultRunwayLook(): void {
+  applyDefaultLook(): void {
     this.wornGarments.set({});
     this.wearGarment('garment-linen-tunic-shirt');
     this.wearGarment('garment-pleated-trousers');
-    this.wearGarment('garment-shemma-overcoat');
     this.wearGarment('garment-chelsea-boots');
-    this.activeViewPreset.set('front');
-    this.footwearFocusMode.set(false);
+    this.wearGarment('garment-shemma-overcoat');
+    this.activeGarmentId.set('garment-shemma-overcoat');
+    this.activeAngle.set('front');
+    this.persistActiveOutfit();
   }
 
   /**
-   * Deep-links a product slug into the Virtual Fashion Studio.
-   * Only dresses products that have a verified rigged wearable model.
+   * Deep-links a product slug into `/try-on/:productSlug`.
+   * Apparel, footwear, and eyewear pieces are focused and added to the active outfit;
+   * non-apparel items (bags, ceramics, jewelry) return a clear fallback result.
    */
   openWithProductSlug(productSlug: string): DeepLinkResult {
     const product = this.catalog.getProductBySlug(productSlug);
@@ -494,16 +526,9 @@ export class TryOnStore {
     }
 
     this.wearGarment(wearable.id);
-    this.selectedWardrobeGarmentId.set(wearable.id);
-
-    if (wearable.supportsFootwearFocus) {
-      this.setFootwearFocusMode(true);
-      this.setCategoryFilter('footwear');
-    } else {
-      this.setFootwearFocusMode(false);
-      this.setViewPreset('front');
-      this.setCategoryFilter('all');
-    }
+    this.activeGarmentId.set(wearable.id);
+    this.activeAngle.set('front');
+    this.setCategoryFilter('all');
 
     return {
       matched: true,
@@ -518,10 +543,9 @@ export class TryOnStore {
     const slots = this.hydratedWornSlots();
     if (slots.length === 0) return null;
 
-    const avatar = this.selectedAvatar();
     const lookName =
       customName?.trim() ||
-      `${avatar.name} · ${slots[0].product.name.split(' ').slice(0, 2).join(' ')} Look`;
+      `${slots[0].product.name.split(' ').slice(0, 3).join(' ')} (${slots.length} pcs)`;
 
     const look: SavedOutfitLook = {
       id: `look-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -530,7 +554,6 @@ export class TryOnStore {
         month: 'short',
         day: 'numeric',
       }),
-      avatarId: avatar.id,
       wornGarments: { ...this.wornGarments() },
     };
 
@@ -542,8 +565,39 @@ export class TryOnStore {
   applySavedLook(lookId: string): boolean {
     const found = this.savedLooks().find((l) => l.id === lookId);
     if (!found) return false;
-    this.selectedAvatarId.set(found.avatarId);
-    this.wornGarments.set({ ...found.wornGarments });
+
+    const cleaned: Partial<Record<GarmentSlot, WornGarmentEntry>> = {};
+    const nextVariants = { ...this.selectedVariantsByGarment() };
+    const nextSizes = { ...this.selectedSizesByGarment() };
+    const nextWidths = { ...this.selectedWidthsByGarment() };
+
+    let firstGarmentId: string | null = null;
+    for (const [slot, entry] of Object.entries(found.wornGarments) as [
+      GarmentSlot,
+      WornGarmentEntry | undefined,
+    ][]) {
+      if (!entry || !this.wearableById.has(entry.garmentId)) continue;
+      cleaned[slot] = { ...entry };
+      nextVariants[entry.garmentId] = entry.variantId;
+      nextSizes[entry.garmentId] = entry.size;
+      if (entry.shoeWidth) {
+        nextWidths[entry.garmentId] = entry.shoeWidth;
+      }
+      if (!firstGarmentId) {
+        firstGarmentId = entry.garmentId;
+      }
+    }
+
+    this.selectedVariantsByGarment.set(nextVariants);
+    this.selectedSizesByGarment.set(nextSizes);
+    this.selectedWidthsByGarment.set(nextWidths);
+    this.wornGarments.set(cleaned);
+
+    if (firstGarmentId) {
+      this.activeGarmentId.set(firstGarmentId);
+      this.activeAngle.set('front');
+    }
+
     this.persistActiveOutfit();
     return true;
   }
@@ -564,18 +618,21 @@ export class TryOnStore {
     const product = this.catalog.getProductById(garment.productId);
     if (!product) return false;
 
-    const wornEntry = this.wornGarments()[garment.garmentSlot];
+    const wornEntry = this.getWornEntryForGarment(garmentId);
     const resolvedVariant =
       variantId ??
-      (wornEntry?.garmentId === garmentId ? wornEntry.variantId : undefined) ??
+      this.selectedVariantsByGarment()[garmentId] ??
+      wornEntry?.variantId ??
       garment.defaultVariantId;
     const rawSize =
       size ??
-      (wornEntry?.garmentId === garmentId ? wornEntry.size : undefined) ??
+      this.selectedSizesByGarment()[garmentId] ??
+      wornEntry?.size ??
       garment.defaultSize;
     const resolvedWidth =
       shoeWidth ??
-      (wornEntry?.garmentId === garmentId ? wornEntry.shoeWidth : undefined);
+      this.selectedWidthsByGarment()[garmentId] ??
+      wornEntry?.shoeWidth;
 
     const formattedSize =
       garment.garmentSlot === 'footwear'
@@ -603,6 +660,11 @@ export class TryOnStore {
     return added;
   }
 
+  private getWornEntryForGarment(garmentId: string): WornGarmentEntry | undefined {
+    const worn = this.wornGarments();
+    return Object.values(worn).find((entry) => entry?.garmentId === garmentId);
+  }
+
   private hydrateSavedLooks(): void {
     if (!isPlatformBrowser(this.platformId)) return;
     try {
@@ -610,15 +672,25 @@ export class TryOnStore {
       if (!raw) return;
       const parsed = JSON.parse(raw) as unknown;
       if (Array.isArray(parsed)) {
-        const valid = parsed.filter(
-          (x): x is SavedOutfitLook =>
-            typeof x === 'object' &&
-            x !== null &&
-            typeof (x as SavedOutfitLook).id === 'string' &&
-            typeof (x as SavedOutfitLook).name === 'string' &&
-            typeof (x as SavedOutfitLook).avatarId === 'string' &&
-            typeof (x as SavedOutfitLook).wornGarments === 'object',
-        );
+        const valid: SavedOutfitLook[] = [];
+        for (const item of parsed) {
+          if (
+            typeof item === 'object' &&
+            item !== null &&
+            typeof (item as SavedOutfitLook).id === 'string' &&
+            typeof (item as SavedOutfitLook).name === 'string' &&
+            typeof (item as SavedOutfitLook).wornGarments === 'object' &&
+            (item as SavedOutfitLook).wornGarments !== null
+          ) {
+            const look = item as SavedOutfitLook;
+            valid.push({
+              id: look.id,
+              name: look.name,
+              savedAt: typeof look.savedAt === 'string' ? look.savedAt : 'Saved',
+              wornGarments: look.wornGarments,
+            });
+          }
+        }
         this.savedLooks.set(valid);
       }
     } catch {
@@ -641,24 +713,44 @@ export class TryOnStore {
       const raw = window.localStorage.getItem(ACTIVE_OUTFIT_KEY);
       if (!raw) return false;
       const parsed = JSON.parse(raw) as {
-        avatarId?: string;
+        activeGarmentId?: string;
         wornGarments?: Partial<Record<GarmentSlot, WornGarmentEntry>>;
       };
-      if (parsed.avatarId && this.avatars.some((a) => a.id === parsed.avatarId)) {
-        this.selectedAvatarId.set(parsed.avatarId);
-      }
+
       if (parsed.wornGarments && typeof parsed.wornGarments === 'object') {
         const cleaned: Partial<Record<GarmentSlot, WornGarmentEntry>> = {};
+        const nextVariants: Record<string, string> = {};
+        const nextSizes: Record<string, string> = {};
+        const nextWidths: Record<string, ShoeWidth> = {};
+        let firstGarmentId: string | null = null;
+
         for (const [slot, entry] of Object.entries(parsed.wornGarments) as [
           GarmentSlot,
           WornGarmentEntry | undefined,
         ][]) {
           if (entry && this.wearableById.has(entry.garmentId)) {
             cleaned[slot] = entry;
+            nextVariants[entry.garmentId] = entry.variantId;
+            nextSizes[entry.garmentId] = entry.size;
+            if (entry.shoeWidth) {
+              nextWidths[entry.garmentId] = entry.shoeWidth;
+            }
+            if (!firstGarmentId) {
+              firstGarmentId = entry.garmentId;
+            }
           }
         }
+
         if (Object.keys(cleaned).length > 0) {
           this.wornGarments.set(cleaned);
+          this.selectedVariantsByGarment.set(nextVariants);
+          this.selectedSizesByGarment.set(nextSizes);
+          this.selectedWidthsByGarment.set(nextWidths);
+          if (parsed.activeGarmentId && this.wearableById.has(parsed.activeGarmentId)) {
+            this.activeGarmentId.set(parsed.activeGarmentId);
+          } else if (firstGarmentId) {
+            this.activeGarmentId.set(firstGarmentId);
+          }
           return true;
         }
       }
@@ -668,39 +760,13 @@ export class TryOnStore {
     return false;
   }
 
-  private hydrateBodyMeasurements(): void {
-    if (!isPlatformBrowser(this.platformId)) return;
-    try {
-      const raw = window.localStorage.getItem(BODY_MEASUREMENTS_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as Partial<UserBodyMeasurements>;
-      if (parsed && typeof parsed === 'object') {
-        this.updateBodyMeasurements(parsed);
-      }
-    } catch {
-      // Ignore malformed storage
-    }
-  }
-
-  private persistBodyMeasurements(): void {
-    if (!isPlatformBrowser(this.platformId)) return;
-    try {
-      window.localStorage.setItem(
-        BODY_MEASUREMENTS_KEY,
-        JSON.stringify(this.bodyMeasurements()),
-      );
-    } catch {
-      // Ignore storage write errors
-    }
-  }
-
   private persistActiveOutfit(): void {
     if (!isPlatformBrowser(this.platformId)) return;
     try {
       window.localStorage.setItem(
         ACTIVE_OUTFIT_KEY,
         JSON.stringify({
-          avatarId: this.selectedAvatarId(),
+          activeGarmentId: this.activeGarmentId(),
           wornGarments: this.wornGarments(),
         }),
       );

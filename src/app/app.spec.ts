@@ -3,22 +3,17 @@ import { provideRouter, Router } from '@angular/router';
 import * as THREE from 'three';
 import { App } from './app';
 import { routes } from './app.routes';
+import { ModelPhotoGallery } from './components/model-photo-gallery';
 import { Product3dViewer } from './components/product-3d-viewer';
 import { SELLER_ASSET_UPLOAD_SPEC } from './models/asset-management';
+import { ProductModelPhotoSet } from './models/marketplace';
 import {
   CANONICAL_BONE_NAMES,
-  computeAvatarCoverageMask,
-  computeBodyProportionMultipliers,
-  computeMeasurementEaseDelta,
-  computeZoneFitAssessment,
-  DEFAULT_BODY_MEASUREMENTS,
   formatShoeSizeLabel,
-  GarmentSlot,
-  isFixedViewPreset,
-  isGarmentCompatibleWithAvatar,
-  recommendApparelSize,
-  recommendClosestAvatar,
-  recommendShoeSizeEu,
+  getAvailablePhotoAngles,
+  getPhotoViewForAngle,
+  resolveModelPhotoSet,
+  resolveProductSizeChart,
 } from './models/try-on';
 import { AssetLoader, buildVersionedAssetUrl } from './services/asset-loader';
 import { Card3dPreviewPool } from './services/card-3d-preview-pool';
@@ -26,6 +21,7 @@ import { CartStore } from './services/cart-store';
 import { CatalogRepository } from './services/catalog';
 import { GlbValidatorService, validateGlbArrayBuffer } from './services/glb-validator';
 import { CATALOG_API, INVENTORY_API, ORDER_API } from './services/marketplace-api';
+import { ModelPhotoCatalogService } from './services/model-photo-catalog';
 import { PreferencesService, TRANSLATIONS } from './services/preferences';
 import { ShowroomStore } from './services/showroom-store';
 import { TryOnStore } from './services/tryon-store';
@@ -33,17 +29,6 @@ import { UserActivityStore } from './services/user-activity';
 import { buildProductDisplayRig } from './showroom/three/product-displays';
 import { recommendQualityProfile, resolveQualitySettings } from './showroom/three/render-quality';
 import { sharedRenderResourceCache } from './showroom/three/resource-cache';
-import {
-  bindGarmentToAvatarSkeleton,
-  buildValidPoseClip,
-  buildValidRunwayIdleClip,
-  captureAvatarRestPose,
-  GarmentSkeletonBindingError,
-  resolveAvatarModelUrl,
-  resolveGarmentFitProfile,
-  selectPrimaryAvatarSkeleton,
-  TRYON_VIEW_PRESETS,
-} from './showroom/three/tryon-studio-engine';
 
 /**
  * Builds a standards-compliant glTF 2.0 binary (.glb) ArrayBuffer in memory
@@ -671,22 +656,8 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     // SkeletonUtils.clone produces independent skeletons & bone objects
     expect(instA.skeletons[0]).not.toBe(instB.skeletons[0]);
     expect(instA.skeletons[0].bones[1]).not.toBe(instB.skeletons[0].bones[1]);
-
-    // Rebind footwear instance B directly onto avatar skeleton A (matching LeftFoot & RightFoot by name)
-    const boundCount = bindGarmentToAvatarSkeleton(instB.scene, instA.skeletons[0]);
-    expect(boundCount).toBe(1);
-
-    let reboundSkinned: THREE.SkinnedMesh | null = null;
-    instB.scene.traverse((obj) => {
-      if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
-        reboundSkinned = obj as THREE.SkinnedMesh;
-      }
-    });
-    expect(reboundSkinned).not.toBeNull();
-    const avatarLeftFoot = instA.skeletons[0].bones.find((b) => b.name === 'LeftFoot');
-    const avatarRightFoot = instA.skeletons[0].bones.find((b) => b.name === 'RightFoot');
-    expect(reboundSkinned!.skeleton.bones).toContain(avatarLeftFoot);
-    expect(reboundSkinned!.skeleton.bones).toContain(avatarRightFoot);
+    expect(instA.skeletons[0].bones.map((b) => b.name)).toContain('LeftFoot');
+    expect(instA.skeletons[0].bones.map((b) => b.name)).toContain('RightFoot');
 
     // Releasing disposes cloned skeleton & materials without errors
     const skelDisposeSpy = vi.spyOn(instA.skeletons[0], 'dispose');
@@ -696,46 +667,24 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     loader.clearCache();
   });
 
-  it('should enforce Try-On compatibility, garment slot exclusivity, avatar switching preserving outfits, footwear sizing, and saved looks', async () => {
+  it('should enforce Model View Studio slot exclusivity, variant/size sync, footwear conversions, deep links, saved looks, and zero-canvas rendering', async () => {
     const tryOn = TestBed.inject(TryOnStore);
     const catalog = TestBed.inject(CatalogRepository);
     const cart = TestBed.inject(CartStore);
     const router = TestBed.inject(Router);
 
-    // 1. All 6 diverse VALID MIT avatars & expanded verified wearables share canonical valid-humanoid-v2
-    expect(tryOn.avatars.length).toBe(6);
+    // 1. Studio catalog covers apparel, footwear, and eyewear while excluding non-apparel display objects
     expect(tryOn.wearables.length).toBeGreaterThanOrEqual(8);
     expect(CANONICAL_BONE_NAMES.length).toBe(22);
 
-    for (const avatar of tryOn.avatars) {
-      expect(avatar.license).toBe('MIT');
-      expect(avatar.thumbnailUrl).toMatch(/\.jpg$/);
-      expect(avatar.creator).toBeTruthy();
-      for (const wearable of tryOn.wearables) {
-        expect(wearable.license).toBeTruthy();
-        expect(wearable.creator).toBeTruthy();
-        expect((wearable.creator ?? '').toLowerCase()).not.toContain('gebeya');
-        expect(wearable.source).toBeTruthy();
-        expect(isGarmentCompatibleWithAvatar(wearable, avatar)).toBe(true);
-      }
-    }
-
-    // Mismatched rig compatibility is cleanly rejected
-    const incompatible = {
-      ...tryOn.wearables[0],
-      compatibleSkeletonId: 'legacy-unknown-rig' as typeof tryOn.wearables[0]['compatibleSkeletonId'],
-    };
-    expect(isGarmentCompatibleWithAvatar(incompatible, tryOn.avatars[0])).toBe(false);
-
-    // 2. Strict separation: non-wearable products do NOT claim wearableModelUrl
     const tote = catalog.getProductById('prod-saddle-tote');
     const coat = catalog.getProductById('prod-shemma-coat');
     expect(tote?.displayModelUrl).toBeTruthy();
-    expect(tote?.wearableModelUrl).toBeUndefined();
+    expect(tryOn.isProductWearable('prod-saddle-tote')).toBe(false);
     expect(coat?.displayModelUrl).toBeTruthy();
-    expect(coat?.wearableModelUrl).toMatch(/^\/assets\/tryon\/garments\/.+\.glb$/);
+    expect(tryOn.isProductWearable('prod-shemma-coat')).toBe(true);
 
-    // 3. Dress vs Top/Bottom exclusivity & removal
+    // 2. Dress vs Top/Bottom exclusivity & removal
     tryOn.clearOutfit();
     expect(tryOn.wornCount()).toBe(0);
 
@@ -744,40 +693,26 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     expect(tryOn.wearGarment('garment-chelsea-boots', { size: 'EU 42', shoeWidth: 'wide' }).ok).toBe(true);
     expect(tryOn.wornCount()).toBe(3);
 
-    // Wearing a dress replaces top & bottom while keeping footwear
+    // Selecting a dress replaces top & bottom while keeping footwear
     expect(tryOn.wearGarment('garment-habesha-midi-dress').ok).toBe(true);
     expect(tryOn.wornGarments().dress?.garmentId).toBe('garment-habesha-midi-dress');
     expect(tryOn.wornGarments().top).toBeUndefined();
     expect(tryOn.wornGarments().bottom).toBeUndefined();
     expect(tryOn.wornGarments().footwear?.garmentId).toBe('garment-chelsea-boots');
 
-    // 4. Switching avatars preserves the complete worn outfit, variants, sizes, and widths
-    const prevWornSnapshot = { ...tryOn.wornGarments() };
-    expect(tryOn.selectAvatar('avatar-dawit')).toBe(true);
-    expect(tryOn.selectedAvatar().id).toBe('avatar-dawit');
-    expect(tryOn.wornGarments()).toEqual(prevWornSnapshot);
-    expect(tryOn.selectAvatar('avatar-amara')).toBe(true);
-    expect(tryOn.wornGarments()).toEqual(prevWornSnapshot);
+    // 3. Variant & size changes synchronize active selection and equipped outfit slot
+    const coatProduct = catalog.getProductById('prod-shemma-coat')!;
+    const secondCoatVariant = coatProduct.variants[1];
+    expect(secondCoatVariant).toBeTruthy();
+    tryOn.wearGarment('garment-shemma-overcoat');
+    tryOn.selectVariantForGarment('garment-shemma-overcoat', secondCoatVariant.id);
+    tryOn.selectSizeForGarment('garment-shemma-overcoat', 'L');
+    expect(tryOn.activeVariant()?.id).toBe(secondCoatVariant.id);
+    expect(tryOn.activeSize()).toBe('L');
+    expect(tryOn.wornGarments().outerwear?.variantId).toBe(secondCoatVariant.id);
+    expect(tryOn.wornGarments().outerwear?.size).toBe('L');
 
-    // 5. Camera presets (Full-body + Footwear Sole Inspection) & auto-rotate pause/resume
-    expect(TRYON_VIEW_PRESETS.front.turntableYaw).toBe(0);
-    expect(TRYON_VIEW_PRESETS.back.turntableYaw).toBe(Math.PI);
-    expect(TRYON_VIEW_PRESETS.shoeSole.soleInspectionPose).toBe(true);
-
-    tryOn.setViewPreset('back');
-    expect(tryOn.activeViewPreset()).toBe('back');
-    expect(tryOn.footwearFocusMode()).toBe(false);
-
-    tryOn.setViewPreset('shoeSole');
-    expect(tryOn.footwearFocusMode()).toBe(true);
-    expect(tryOn.autoRotate()).toBe(false);
-
-    tryOn.setViewPreset('threeSixty');
-    expect(tryOn.autoRotate()).toBe(true);
-    tryOn.toggleAutoRotate();
-    expect(tryOn.autoRotate()).toBe(false);
-
-    // 6. Footwear EU / UK / US conversion & width updates
+    // 4. Footwear EU / UK / US conversion & width updates
     expect(formatShoeSizeLabel('EU 41', 'EU')).toBe('EU 41');
     expect(formatShoeSizeLabel('EU 41', 'UK')).toBe('UK 7');
     expect(formatShoeSizeLabel('EU 41', 'US')).toBe('US 8');
@@ -785,32 +720,43 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     tryOn.setSlotWidth('footwear', 'narrow');
     expect(tryOn.wornGarments().footwear?.shoeWidth).toBe('narrow');
 
-    // 7. Deep-linking wearable vs non-wearable slugs
+    // 5. Deep-linking studio-supported vs non-apparel slugs
     const bootLink = tryOn.openWithProductSlug('entoto-burnished-chelsea-boot');
     expect(bootLink.matched).toBe(true);
     expect(bootLink.isWearable).toBe(true);
-    expect(tryOn.footwearFocusMode()).toBe(true);
+    expect(tryOn.activeGarmentId()).toBe('garment-chelsea-boots');
+    expect(tryOn.activeAngle()).toBe('front');
 
     const toteLink = tryOn.openWithProductSlug('lalibela-architectural-tote');
     expect(toteLink.matched).toBe(true);
     expect(toteLink.isWearable).toBe(false);
 
-    // 8. Save Look locally & Add Entire Outfit to multi-vendor Cart
+    // 6. Save Look locally, restore, & Add Entire Outfit to multi-vendor Cart
     const saved = tryOn.saveCurrentLook('Addis Gala');
     expect(saved).not.toBeNull();
     expect(window.localStorage.getItem('gebeya3d_saved_looks_v1')).toContain('Addis Gala');
+
+    const expectedCount = tryOn.wornCount();
+    tryOn.clearOutfit();
+    expect(tryOn.wornCount()).toBe(0);
+    expect(tryOn.applySavedLook(saved!.id)).toBe(true);
+    expect(tryOn.wornCount()).toBe(expectedCount);
 
     cart.clearCart();
     const addedCount = tryOn.addEntireOutfitToCart();
     expect(addedCount).toBe(tryOn.wornCount());
     expect(cart.totalCount()).toBe(addedCount);
 
-    // 9. Route navigation to /try-on works cleanly
+    // 7. Route navigation to /try-on renders Model View Studio with ZERO <canvas> elements
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     expect(await router.navigateByUrl('/try-on')).toBe(true);
     fixture.detectChanges();
+    await fixture.whenStable();
     expect(router.url).toBe('/try-on');
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelectorAll('canvas').length).toBe(0);
+    expect(host.querySelector('[data-testid="model-photo-gallery"]')).not.toBeNull();
     fixture.destroy();
   });
 
@@ -819,8 +765,8 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     const prefs = TestBed.inject(PreferencesService);
 
     // Versioned cache URLs
-    expect(buildVersionedAssetUrl('/assets/models/shemma-overcoat.glb')).toContain('?v=2026.4');
-    expect(buildVersionedAssetUrl('/assets/models/test.glb?foo=1')).toContain('&v=2026.4');
+    expect(buildVersionedAssetUrl('/assets/models/shemma-overcoat.glb')).toMatch(/\?v=2026\.\d+/);
+    expect(buildVersionedAssetUrl('/assets/models/test.glb?foo=1')).toMatch(/&v=2026\.\d+/);
 
     // Real HTTP download cancellation via AbortController when all waiters abort
     let capturedSignal: AbortSignal | undefined;
@@ -856,127 +802,73 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     expect(prefs.formatPrice(100)).toBe('ETB 12,800');
 
     prefs.setLocale('en');
-    expect(prefs.t('tryOnStudio')).toBe('Try-On Studio');
+    expect(prefs.t('tryOnStudio')).toBe('Model View');
     expect(prefs.t('assetCredits')).toBe('3D Asset Credits');
     expect(prefs.t('illustrativePreviewNotice')).toBe(
       'Illustrative 3D preview – actual product may differ.',
     );
     prefs.toggleLocale();
     expect(prefs.locale()).toBe('am');
-    expect(prefs.t('tryOnStudio')).toBe('የልብስ ሙከራ');
+    expect(prefs.t('tryOnStudio')).toBe('የሞዴል እይታ');
     expect(prefs.t('assetCredits')).toBe('የ3D ንብረት ምስጋናዎች');
   });
 
-  it('should calibrate VALID 0.01-scaled skeletons for garment & dual-foot binding and generate relaxed runway A-pose animation', () => {
-    // Construct a realistic 0.01-scaled VALID-style avatar skeleton (matching Hips scale = 0.01)
-    const avatarRoot = new THREE.Group();
-    const hips = new THREE.Bone();
-    hips.name = 'Hips';
-    hips.position.set(0, 1.01, -0.015);
-    hips.scale.set(0.01, 0.01, 0.01);
+  it('should enforce strict product, variant, and photoSetId matching for model photography and resolve product size charts', () => {
+    const catalog = TestBed.inject(CatalogRepository);
+    const modelPhotos = TestBed.inject(ModelPhotoCatalogService);
+    const coat = catalog.getProductById('prod-shemma-coat')!;
+    const boot = catalog.getProductById('prod-chelsea-boot')!;
+    const coatVariantA = coat.variants[0];
+    const coatVariantB = coat.variants[1];
 
-    const spine2 = new THREE.Bone();
-    spine2.name = 'Spine2';
-    spine2.position.set(0, 22, 0);
-    hips.add(spine2);
+    const validSetA: ProductModelPhotoSet = {
+      photoSetId: 'SET-SHEMMA-01',
+      productId: coat.id,
+      variantId: coatVariantA.id,
+      modelHeightCm: 179,
+      modelWearingSize: 'M',
+      front: { url: '/assets/products/shemma-overcoat.jpg', alt: 'Coat front view' },
+      back: { url: '/assets/products/shemma-overcoat.jpg#back', alt: 'Coat back view' },
+      detail: { url: '/assets/products/shemma-overcoat.jpg#detail', alt: 'Coat weave detail' },
+    };
 
-    const head = new THREE.Bone();
-    head.name = 'Head';
-    head.position.set(0, 38, 6);
-    spine2.add(head);
+    // Exact match returns the set and its verified angles
+    const resolvedA = resolveModelPhotoSet(coat, coatVariantA.id, [validSetA]);
+    expect(resolvedA?.photoSetId).toBe('SET-SHEMMA-01');
+    expect(getAvailablePhotoAngles(resolvedA)).toEqual(['front', 'back', 'detail']);
+    expect(getPhotoViewForAngle(resolvedA, 'back')?.url).toBe('/assets/products/shemma-overcoat.jpg#back');
+    expect(getPhotoViewForAngle(resolvedA, 'side')).toBeNull();
 
-    const leftArm = new THREE.Bone();
-    leftArm.name = 'LeftArm';
-    leftArm.position.set(19, 20, 0);
-    spine2.add(leftArm);
+    // Different variant MUST return null (never substitute another colorway's model photo)
+    expect(resolveModelPhotoSet(coat, coatVariantB.id, [validSetA])).toBeNull();
+    // Different product MUST return null
+    expect(resolveModelPhotoSet(boot, coatVariantA.id, [validSetA])).toBeNull();
 
-    const rightArm = new THREE.Bone();
-    rightArm.name = 'RightArm';
-    rightArm.position.set(-19, 20, 0);
-    spine2.add(rightArm);
+    // Set missing photoSetId or front URL is rejected cleanly
+    const malformedSet = { ...validSetA, photoSetId: '' };
+    expect(resolveModelPhotoSet(coat, coatVariantA.id, [malformedSet])).toBeNull();
 
-    const leftFoot = new THREE.Bone();
-    leftFoot.name = 'LeftFoot';
-    leftFoot.position.set(8.1, -92, 4.5);
-    hips.add(leftFoot);
+    // Service hydration & resolution
+    modelPhotos.setExternalPhotoSets([validSetA]);
+    expect(modelPhotos.resolvePhotoSet(coat, coatVariantA.id)?.photoSetId).toBe('SET-SHEMMA-01');
+    expect(modelPhotos.resolvePhotoSet(coat, coatVariantB.id)).toBeNull();
+    modelPhotos.setExternalPhotoSets([]);
 
-    const rightFoot = new THREE.Bone();
-    rightFoot.name = 'RightFoot';
-    rightFoot.position.set(-8.1, -92, 4.5);
-    hips.add(rightFoot);
-
-    avatarRoot.add(hips);
-    avatarRoot.updateMatrixWorld(true);
-    const avatarSkel = new THREE.Skeleton([hips, spine2, head, leftArm, rightArm, leftFoot, rightFoot]);
-    avatarSkel.calculateInverses();
-
-    // 1. Capture rest pose and build relaxed runway A-pose clip
-    const restPose = captureAvatarRestPose(avatarRoot, avatarSkel);
-    expect(restPose.bonePositions.get('Head')!.y).toBeCloseTo(1.61, 2);
-
-    const runwayClip = buildValidRunwayIdleClip(restPose);
-    expect(runwayClip).not.toBeNull();
-    expect(runwayClip!.name).toBe('valid_runway_idle');
-    expect(runwayClip!.duration).toBe(4.5);
-    const trackNames = runwayClip!.tracks.map((t) => t.name);
-    expect(trackNames).toContain('LeftArm.quaternion');
-    expect(trackNames).toContain('RightArm.quaternion');
-    expect(trackNames).toContain('Spine2.quaternion');
-    expect(trackNames).toContain('Head.quaternion');
-
-    // 2. Build a meter-space (scale = 1) garment SkinnedMesh and verify scale-canceling binding
-    const gRoot = new THREE.Group();
-    const gHead = new THREE.Bone();
-    gHead.name = 'Head';
-    gHead.position.set(0, 1.55, 0.059);
-    const gLeftFoot = new THREE.Bone();
-    gLeftFoot.name = 'LeftFoot';
-    gLeftFoot.position.set(0.08, 0.096, 0.03);
-    gRoot.add(gHead, gLeftFoot);
-    gRoot.updateMatrixWorld(true);
-
-    const gSkel = new THREE.Skeleton([gHead, gLeftFoot]);
-    gSkel.calculateInverses();
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 1.58, 0.14], 3));
-    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute([0, 0, 0, 0], 4));
-    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute([1, 0, 0, 0], 4));
-    const mesh = new THREE.SkinnedMesh(geo, new THREE.MeshStandardMaterial());
-    mesh.bind(gSkel);
-    gRoot.add(mesh);
-
-    expect(bindGarmentToAvatarSkeleton(gRoot, avatarSkel, restPose)).toBe(1);
-
-    // At rest pose, B_avatar_world * IBM_head * v_head must preserve meter scale (1.0, NOT 0.01!)
-    // and shift vertex Y by (avatarHeadY - garmentHeadY) = +0.06m
-    const headMatrix = new THREE.Matrix4().multiplyMatrices(
-      head.matrixWorld,
-      mesh.skeleton.boneInverses[0],
-    );
-    const transformedHeadVert = new THREE.Vector3(0, 1.58, 0.14).applyMatrix4(headMatrix);
-    expect(transformedHeadVert.y).toBeCloseTo(1.64, 2);
-
-    // And floor-locked LeftFoot bone keeps Y = 0.000 flush on the runway plinth!
-    const footMatrix = new THREE.Matrix4().multiplyMatrices(
-      leftFoot.matrixWorld,
-      mesh.skeleton.boneInverses[1],
-    );
-    const transformedSoleVert = new THREE.Vector3(0.08, 0.0, 0.03).applyMatrix4(footMatrix);
-    expect(transformedSoleVert.y).toBeCloseTo(0.0, 3);
-
-    geo.dispose();
-    (mesh.material as THREE.Material).dispose();
-    mesh.skeleton.dispose();
-    avatarSkel.dispose();
+    // Reference size chart resolution for apparel vs footwear vs eyewear
+    const coatChart = resolveProductSizeChart(coat, 'outerwear');
+    expect(coatChart?.rows.length).toBeGreaterThanOrEqual(5);
+    const bootChart = resolveProductSizeChart(boot, 'footwear');
+    expect(bootChart?.columns.map((c) => c.key)).toContain('footLengthCm');
+    expect(resolveProductSizeChart(coat, 'accessory')).toBeNull();
   });
 
-  it('should render 3D previews and Try On actions on Fashion & Footwear category pages and navigate directly into Virtual Fashion Studio', async () => {
+  it('should render 3D previews and Model View actions on Fashion & Footwear category pages and deep-link into Model View Studio', async () => {
     const router = TestBed.inject(Router);
     const tryOn = TestBed.inject(TryOnStore);
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
 
-    // 1. Footwear category renders live 3D preview cards and Try On CTAs for both Chelsea Boots & Court Sneakers
+    // 1. Footwear category renders live 3D preview cards and Model View CTAs
     expect(await router.navigateByUrl('/categories/footwear')).toBe(true);
     fixture.detectChanges();
     await fixture.whenStable();
@@ -987,10 +879,10 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
 
     const tryOnLinks = Array.from(host.querySelectorAll('a[href*="/try-on/"]'));
     expect(tryOnLinks.length).toBeGreaterThanOrEqual(2);
-    expect(host.textContent).toContain('Try On');
-    expect(host.textContent).toContain('Virtual Try-On Studio');
+    expect(host.textContent).toContain('Model View');
+    expect(host.textContent).toContain('Model View Studio');
 
-    // 2. Fashion & Leather Goods categories also render live 3D preview cards
+    // 2. Fashion & Leather Goods categories also preserve live 3D preview cards
     expect(await router.navigateByUrl('/categories/fashion')).toBe(true);
     fixture.detectChanges();
     await fixture.whenStable();
@@ -1001,164 +893,94 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     await fixture.whenStable();
     expect(host.querySelectorAll('app-product-card-3d-preview').length).toBeGreaterThan(0);
 
-    // 3. Navigating from a footwear card into /try-on/alabaster-court-sneaker equips the Shopify Court Sneaker automatically
+    // 3. Navigating from a footwear card into /try-on/alabaster-court-sneaker focuses and equips the sneaker in 2D Model View Studio
     tryOn.clearOutfit();
     expect(await router.navigateByUrl('/try-on/alabaster-court-sneaker')).toBe(true);
     fixture.detectChanges();
     await fixture.whenStable();
     expect(router.url).toBe('/try-on/alabaster-court-sneaker');
+    expect(tryOn.activeGarmentId()).toBe('garment-court-sneakers');
     expect(tryOn.wornGarments().footwear?.garmentId).toBe('garment-court-sneakers');
-    expect(tryOn.footwearFocusMode()).toBe(true);
+    expect(host.querySelectorAll('canvas').length).toBe(0);
 
     fixture.destroy();
   });
 
-  it('should resolve genuine avatar LOD URLs safely and select primary humanoid skeleton by canonical bone coverage', () => {
-    const tryOn = TestBed.inject(TryOnStore);
-    const selam = tryOn.avatars[0];
+  it('should render ModelPhotoGallery fallback notice when model photos are unavailable, switch Front/Back when supplied, zoom, and recover on image error', () => {
+    const catalog = TestBed.inject(CatalogRepository);
+    const coat = catalog.getProductById('prod-shemma-coat')!;
+    const variant = coat.variants[0];
 
-    expect(selam.hasLod).toBe(true);
-    expect(resolveAvatarModelUrl(selam, true)).toEqual({
-      url: selam.lodModelUrl,
-      isLod: true,
-    });
-    expect(resolveAvatarModelUrl(selam, false)).toEqual({
-      url: selam.modelUrl,
-      isLod: false,
-    });
+    const fixture = TestBed.createComponent(ModelPhotoGallery);
+    fixture.componentRef.setInput('product', coat);
+    fixture.componentRef.setInput('variant', variant);
+    fixture.componentRef.setInput('selectedSize', 'M');
+    fixture.componentRef.setInput('photoSet', null);
+    fixture.componentRef.setInput('activeAngle', 'front');
+    fixture.detectChanges();
 
-    // Explicit no-LOD fallback handling
-    const noLodAvatar = { ...selam, hasLod: false, lodModelUrl: null };
-    expect(resolveAvatarModelUrl(noLodAvatar, true)).toEqual({
-      url: noLodAvatar.modelUrl,
-      isLod: false,
-    });
+    const host = fixture.nativeElement as HTMLElement;
 
-    // selectPrimaryAvatarSkeleton prefers skeleton covering canonical humanoid bones over an auxiliary prop skeleton
-    const auxBones = [new THREE.Bone(), new THREE.Bone()];
-    auxBones[0].name = 'HairStrandA';
-    auxBones[1].name = 'HairStrandB';
-    const auxSkel = new THREE.Skeleton(auxBones);
+    // 1. Missing model photography shows ordinary product image + clear unavailable notice, and disables Back button
+    const img = host.querySelector<HTMLImageElement>('[data-testid="active-model-image"]');
+    expect(img).not.toBeNull();
+    expect(img!.getAttribute('src')).toBe(coat.imageUrl);
+    expect(img!.getAttribute('data-photo-source')).toBe('product-fallback');
+    expect(host.querySelector('[data-testid="model-photo-unavailable-notice"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="model-height-info"]')).toBeNull();
+    const backBtn = host.querySelector<HTMLButtonElement>('[data-testid="angle-back-btn"]');
+    expect(backBtn?.disabled).toBe(true);
 
-    const humanoidBones = CANONICAL_BONE_NAMES.slice(0, 12).map((name) => {
-      const b = new THREE.Bone();
-      b.name = name;
-      return b;
-    });
-    const humanoidSkel = new THREE.Skeleton(humanoidBones);
-
-    expect(selectPrimaryAvatarSkeleton([auxSkel, humanoidSkel])).toBe(humanoidSkel);
-    expect(selectPrimaryAvatarSkeleton([])).toBeNull();
-    auxSkel.dispose();
-    humanoidSkel.dispose();
-  });
-
-  it('should enforce strict garment skeleton compatibility, remap optional unweighted bones, and prevent multi-avatar rebind drift', () => {
-    const buildAvatarRig = (headY: number, shoulderX: number) => {
-      const root = new THREE.Group();
-      const hips = new THREE.Bone();
-      hips.name = 'Hips';
-      hips.position.set(0, 1.0, 0);
-      hips.scale.set(0.01, 0.01, 0.01);
-
-      const spine2 = new THREE.Bone();
-      spine2.name = 'Spine2';
-      spine2.position.set(0, 24, 0);
-      hips.add(spine2);
-
-      const head = new THREE.Bone();
-      head.name = 'Head';
-      head.position.set(0, (headY - 1.24) * 100, 0);
-      spine2.add(head);
-
-      const leftArm = new THREE.Bone();
-      leftArm.name = 'LeftArm';
-      leftArm.position.set(shoulderX * 100, 18, 0);
-      spine2.add(leftArm);
-
-      const rightArm = new THREE.Bone();
-      rightArm.name = 'RightArm';
-      rightArm.position.set(-shoulderX * 100, 18, 0);
-      spine2.add(rightArm);
-
-      root.add(hips);
-      root.updateMatrixWorld(true);
-      const skel = new THREE.Skeleton([hips, spine2, head, leftArm, rightArm]);
-      skel.calculateInverses();
-      const restPose = captureAvatarRestPose(root, skel);
-      return { root, skel, restPose };
+    // 2. Providing a verified same-set model photo set enables Back switching and renders model metadata
+    const verifiedSet: ProductModelPhotoSet = {
+      photoSetId: 'SET-COAT-TEST-01',
+      productId: coat.id,
+      variantId: variant.id,
+      modelHeightCm: 180,
+      modelWearingSize: 'M',
+      front: { url: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>', alt: 'Coat front' },
+      back: { url: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" id="back"/>', alt: 'Coat back' },
     };
+    fixture.componentRef.setInput('photoSet', verifiedSet);
+    fixture.detectChanges();
 
-    const avatarA = buildAvatarRig(1.62, 0.172);
-    const avatarB = buildAvatarRig(1.72, 0.197);
+    expect(host.querySelector('[data-testid="model-photo-unavailable-notice"]')).toBeNull();
+    expect(host.querySelector('[data-testid="model-height-info"]')?.textContent).toContain('180 cm');
+    expect(host.querySelector('[data-testid="model-wearing-size-info"]')?.textContent).toContain('M');
+    expect(backBtn?.disabled).toBe(false);
 
-    // 1. Garment with a WEIGHTED missing bone must throw GarmentSkeletonBindingError (no silent detached fallback)
-    const badRoot = new THREE.Group();
-    const badMissingBone = new THREE.Bone();
-    badMissingBone.name = 'TailBoneMissing';
-    badRoot.add(badMissingBone);
-    badRoot.updateMatrixWorld(true);
-    const badSkel = new THREE.Skeleton([badMissingBone]);
-    badSkel.calculateInverses();
-    const badGeo = new THREE.BufferGeometry();
-    badGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 1, 0], 3));
-    badGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute([0, 0, 0, 0], 4));
-    badGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute([1, 0, 0, 0], 4));
-    const badMesh = new THREE.SkinnedMesh(badGeo, new THREE.MeshStandardMaterial());
-    badMesh.bind(badSkel);
-    badRoot.add(badMesh);
+    const emittedAngles: string[] = [];
+    fixture.componentInstance.angleChange.subscribe((a) => emittedAngles.push(a));
+    backBtn?.click();
+    expect(emittedAngles).toEqual(['back']);
 
-    expect(() => bindGarmentToAvatarSkeleton(badRoot, avatarA.skel, avatarA.restPose)).toThrow(
-      GarmentSkeletonBindingError,
-    );
-    badGeo.dispose();
-    (badMesh.material as THREE.Material).dispose();
-    badSkel.dispose();
+    fixture.componentRef.setInput('activeAngle', 'back');
+    fixture.detectChanges();
+    const backImg = host.querySelector<HTMLImageElement>('[data-testid="active-model-image"]');
+    expect(backImg?.getAttribute('data-photo-angle')).toBe('back');
+    expect(backImg?.getAttribute('alt')).toBe('Coat back');
 
-    // 2. Garment with an UNWEIGHTED optional bone remaps cleanly to ancestor on avatarSkeleton & stays drift-free across avatar switches
-    const gRoot = new THREE.Group();
-    const gHips = new THREE.Bone();
-    gHips.name = 'Hips';
-    gHips.position.set(0, 1.0, 0);
-    const gSpine2 = new THREE.Bone();
-    gSpine2.name = 'Spine2';
-    gSpine2.position.set(0, 0.24, 0);
-    gHips.add(gSpine2);
-    const gCollarAux = new THREE.Bone();
-    gCollarAux.name = 'OptionalCollarAux';
-    gCollarAux.position.set(0, 0.1, 0);
-    gSpine2.add(gCollarAux);
-    gRoot.add(gHips);
-    gRoot.updateMatrixWorld(true);
+    // 3. Zoom controls scale up and reset cleanly
+    const zoomInBtn = host.querySelector<HTMLButtonElement>('[data-testid="zoom-in-btn"]');
+    zoomInBtn?.click();
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="zoom-level-readout"]')?.textContent?.trim()).toBe('175%');
+    const resetBtn = host.querySelector<HTMLButtonElement>('[data-testid="zoom-reset-btn"]');
+    resetBtn?.click();
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="zoom-level-readout"]')?.textContent?.trim()).toBe('100%');
 
-    const gSkel = new THREE.Skeleton([gHips, gSpine2, gCollarAux]);
-    gSkel.calculateInverses();
-    const gGeo = new THREE.BufferGeometry();
-    gGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 1.24, 0.08], 3));
-    // Vertex is weighted ONLY to Spine2 (index 1); OptionalCollarAux (index 2) has weight 0
-    gGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute([1, 0, 0, 0], 4));
-    gGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute([1, 0, 0, 0], 4));
-    const gMesh = new THREE.SkinnedMesh(gGeo, new THREE.MeshStandardMaterial());
-    gMesh.bind(gSkel);
-    gRoot.add(gMesh);
+    // 4. Image load error renders clear error state with working retry button
+    backImg?.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="photo-error-state"]')).not.toBeNull();
+    const retryBtn = host.querySelector<HTMLButtonElement>('[data-testid="photo-retry-btn"]');
+    expect(retryBtn).not.toBeNull();
+    retryBtn?.click();
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="photo-error-state"]')).toBeNull();
 
-    expect(bindGarmentToAvatarSkeleton(gRoot, avatarA.skel, avatarA.restPose)).toBe(1);
-    // Optional unweighted bone remapped to avatarA's Spine2 (never kept detached garment bone!)
-    expect(gMesh.skeleton.bones[2]).toBe(avatarA.skel.bones.find((b) => b.name === 'Spine2'));
-    const firstBindIbm = gMesh.skeleton.boneInverses[1].clone();
-
-    // Rebind onto Avatar B, then back onto Avatar A — IBM must match first bind exactly (zero drift)
-    expect(bindGarmentToAvatarSkeleton(gRoot, avatarB.skel, avatarB.restPose)).toBe(1);
-    expect(bindGarmentToAvatarSkeleton(gRoot, avatarA.skel, avatarA.restPose)).toBe(1);
-    for (let k = 0; k < 16; k++) {
-      expect(gMesh.skeleton.boneInverses[1].elements[k]).toBeCloseTo(firstBindIbm.elements[k], 5);
-    }
-
-    gGeo.dispose();
-    (gMesh.material as THREE.Material).dispose();
-    gMesh.skeleton.dispose();
-    avatarA.skel.dispose();
-    avatarB.skel.dispose();
+    fixture.destroy();
   });
 
   it('should defer GLB downloads in Card3dPreviewPool until visible, cap concurrency, and clean up on unregister', async () => {
@@ -1282,50 +1104,10 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     }
   });
 
-  it('should disable auto-rotation on all fixed view presets and only resume on 360° or explicit toggle', () => {
-    const tryOn = TestBed.inject(TryOnStore);
-
-    // Default initial state is fixed front view with autoRotate disabled
-    expect(tryOn.activeViewPreset()).toBe('front');
-    expect(tryOn.autoRotate()).toBe(false);
-
-    // 360° enables continuous rotation
-    tryOn.setViewPreset('threeSixty');
-    expect(tryOn.autoRotate()).toBe(true);
-    expect(isFixedViewPreset('threeSixty')).toBe(false);
-
-    const fixedPresets = [
-      'front',
-      'back',
-      'left',
-      'right',
-      'shoeFront',
-      'shoeBack',
-      'shoeSide',
-      'shoeTop',
-      'shoeSole',
-    ] as const;
-
-    for (const preset of fixedPresets) {
-      expect(isFixedViewPreset(preset)).toBe(true);
-      tryOn.setViewPreset('threeSixty');
-      expect(tryOn.autoRotate()).toBe(true);
-      tryOn.setViewPreset(preset);
-      expect(tryOn.activeViewPreset()).toBe(preset);
-      expect(tryOn.autoRotate()).toBe(false);
-    }
-
-    // Footwear focus toggle stops spin cleanly
-    tryOn.setViewPreset('threeSixty');
-    expect(tryOn.autoRotate()).toBe(true);
-    tryOn.setFootwearFocusMode(true);
-    expect(tryOn.activeViewPreset()).toBe('shoeFront');
-    expect(tryOn.autoRotate()).toBe(false);
-  });
-
-  it('should cover all 6 wearable slots across fashion, footwear, and eyewear while excluding non-wearable objects', () => {
+  it('should cover all 6 studio slots across fashion, footwear, and eyewear while excluding non-apparel objects and resetting photo angle on product/variant switch', () => {
     const tryOn = TestBed.inject(TryOnStore);
     const catalog = TestBed.inject(CatalogRepository);
+    const modelPhotos = TestBed.inject(ModelPhotoCatalogService);
 
     const slots = new Set(tryOn.wearables.map((w) => w.garmentSlot));
     expect(slots.has('outerwear')).toBe(true);
@@ -1335,69 +1117,44 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     expect(slots.has('footwear')).toBe(true);
     expect(slots.has('accessory')).toBe(true);
 
-    // Every wearable has explicit illustrative representation and clean third-party attribution
-    for (const w of tryOn.wearables) {
-      expect(w.modelRepresentation).toBe('illustrative');
-      expect(w.wearableModelUrl).toMatch(/^\/assets\/tryon\/garments\/.+\.glb$/);
-      expect(w.lodWearableModelUrl).toMatch(/^\/assets\/tryon\/garments\/.+\.lod\.glb$/);
-    }
-
-    // Leather bags, jewelry, ceramics, and watches never expose wearableModelUrl
-    const nonWearableCategories = new Set(['leather-goods', 'jewelry', 'ceramics', 'timepieces']);
+    // Non-apparel categories are never included in the Model View Studio catalog
+    const nonStudioCategories = new Set(['leather-goods', 'fine-jewelry', 'home-objects']);
     for (const product of catalog.getProducts()) {
-      if (nonWearableCategories.has(product.categorySlug)) {
-        expect(product.wearableModelUrl).toBeUndefined();
+      if (nonStudioCategories.has(product.categorySlug)) {
+        expect(tryOn.isProductWearable(product.id)).toBe(false);
       }
     }
-  });
 
-  it('should compute body measurement size recommendations, avatar match, and bounded ease preview', () => {
-    const tryOn = TestBed.inject(TryOnStore);
+    // Switching active variant or active garment always resets angle cleanly back to Front
+    const coat = catalog.getProductById('prod-shemma-coat')!;
+    modelPhotos.setExternalPhotoSets([
+      {
+        photoSetId: 'SET-RESET-TEST',
+        productId: coat.id,
+        variantId: coat.variants[0].id,
+        front: { url: '/assets/products/shemma-overcoat.jpg', alt: 'Front' },
+        back: { url: '/assets/products/shemma-overcoat.jpg#back', alt: 'Back' },
+      },
+    ]);
 
-    expect(recommendApparelSize({ ...DEFAULT_BODY_MEASUREMENTS, chestCm: 84, waistCm: 66, hipCm: 90, fitPreference: 'regular' })).toBe('XS');
-    expect(recommendApparelSize({ ...DEFAULT_BODY_MEASUREMENTS, chestCm: 108, waistCm: 94, hipCm: 112, fitPreference: 'regular' })).toBe('XL');
-    expect(recommendApparelSize({ ...DEFAULT_BODY_MEASUREMENTS, chestCm: 95, waistCm: 79, hipCm: 99, fitPreference: 'relaxed' })).toBe('L');
+    tryOn.focusGarment('garment-shemma-overcoat');
+    tryOn.selectVariantForGarment('garment-shemma-overcoat', coat.variants[0].id);
+    tryOn.setActiveAngle('back');
+    expect(tryOn.activeAngle()).toBe('back');
 
-    expect(recommendShoeSizeEu(24.0)).toBe('EU 38');
-    expect(recommendShoeSizeEu(26.6)).toBe('EU 42');
-    expect(recommendShoeSizeEu(27.0)).toBe('EU 43');
-    expect(recommendShoeSizeEu(29.8)).toBe('EU 45');
+    // Switching variant resets angle to 'front' and no longer exposes variant 0's back angle
+    tryOn.selectVariantForGarment('garment-shemma-overcoat', coat.variants[1].id);
+    expect(tryOn.activeAngle()).toBe('front');
+    expect(tryOn.activePhotoSet()).toBeNull();
 
-    const closestTall = recommendClosestAvatar(tryOn.avatars, {
-      ...DEFAULT_BODY_MEASUREMENTS,
-      heightCm: 184,
-      chestCm: 105,
-      waistCm: 90,
-    });
-    expect(closestTall.heightCm).toBeGreaterThanOrEqual(179);
+    // Switching back to variant 0, selecting back, then switching garment resets to 'front'
+    tryOn.selectVariantForGarment('garment-shemma-overcoat', coat.variants[0].id);
+    tryOn.setActiveAngle('back');
+    expect(tryOn.activeAngle()).toBe('back');
+    tryOn.focusGarment('garment-chelsea-boots');
+    expect(tryOn.activeAngle()).toBe('front');
 
-    const ease = computeMeasurementEaseDelta({
-      ...DEFAULT_BODY_MEASUREMENTS,
-      chestCm: 120,
-      waistCm: 105,
-      hipCm: 125,
-      fitPreference: 'relaxed',
-    });
-    expect(ease.torsoEase).toBeLessThanOrEqual(0.05);
-    expect(ease.torsoEase).toBeGreaterThanOrEqual(-0.04);
-    expect(ease.hipEase).toBeLessThanOrEqual(0.05);
-    expect(ease.prefEase).toBe(0.025);
-
-    // Store updates measurements and applies recommended sizes across worn apparel & footwear
-    tryOn.clearOutfit();
-    tryOn.wearGarment('garment-shemma-overcoat', { size: 'S' });
-    tryOn.wearGarment('garment-chelsea-boots', { size: 'EU 39' });
-    tryOn.updateBodyMeasurements({ chestCm: 103, waistCm: 88, hipCm: 108, footLengthCm: 26.6 });
-    const rec = tryOn.measurementRecommendation();
-    expect(rec.apparelSize).toBe('L');
-    expect(rec.shoeSizeEu).toBe('EU 42');
-
-    tryOn.applyRecommendedSizesToOutfit();
-    expect(tryOn.wornGarments().outerwear?.size).toBe('L');
-    expect(tryOn.wornGarments().footwear?.size).toBe('EU 42');
-
-    tryOn.resetBodyMeasurements();
-    expect(tryOn.bodyMeasurements()).toEqual(DEFAULT_BODY_MEASUREMENTS);
+    modelPhotos.setExternalPhotoSets([]);
   });
 
   it('should validate GLB 2.0 buffers for seller upload readiness and reject invalid or incomplete wearables', () => {
@@ -1643,255 +1400,44 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     fixture.destroy();
   });
 
-  it('should compute anatomical base-body coverage masks, body proportion multipliers, and zone-by-zone fit assessment', () => {
-    // 1. Empty outfit yields zero base-body tucking
-    const emptyMask = computeAvatarCoverageMask(new Set<GarmentSlot>());
-    expect(emptyMask.tuckTorsoMeters).toBe(0);
-    expect(emptyMask.tuckArmMeters).toBe(0);
-    expect(emptyMask.tuckLegMeters).toBe(0);
-    expect(emptyMask.tuckFootMeters).toBe(0);
+  it('should load and validate manifest entries cleanly in ModelPhotoCatalogService without failing on unavailable manifest', async () => {
+    const service = TestBed.inject(ModelPhotoCatalogService);
+    const catalog = TestBed.inject(CatalogRepository);
+    const coat = catalog.getProductById('prod-shemma-coat')!;
 
-    // 2. Layered outerwear + top + bottom + boots activates full anatomical coverage with higher boot collar
-    const layeredMask = computeAvatarCoverageMask(
-      new Set<GarmentSlot>(['outerwear', 'top', 'bottom', 'footwear']),
-      new Set(['garment-shemma-overcoat', 'garment-chelsea-boots']),
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          schemaVersion: '1.0.0',
+          sets: [
+            {
+              photoSetId: 'SET-MANIFEST-01',
+              productId: coat.id,
+              variantId: coat.variants[0].id,
+              modelHeightCm: 177,
+              modelWearingSize: 'S',
+              front: { url: '/assets/products/shemma-overcoat.jpg', alt: 'Manifest front' },
+              back: { url: '/assets/products/shemma-overcoat.jpg#back', alt: 'Manifest back' },
+            },
+            // Malformed entry missing front URL should be filtered out silently
+            { photoSetId: 'BAD-SET', productId: coat.id, variantId: coat.variants[1].id },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
     );
-    expect(layeredMask.tuckTorsoMeters).toBeGreaterThan(0.015);
-    expect(layeredMask.tuckArmMeters).toBeGreaterThan(0.015);
-    expect(layeredMask.tuckLegMeters).toBeGreaterThan(0.015);
-    expect(layeredMask.tuckFootMeters).toBeGreaterThan(0.02);
-    expect(layeredMask.footMaxY).toBeGreaterThan(0.18);
 
-    // 3. Low sneakers keep foot tuck below the ankle
-    const sneakerMask = computeAvatarCoverageMask(
-      new Set<GarmentSlot>(['footwear']),
-      new Set(['garment-court-sneakers']),
-    );
-    expect(sneakerMask.footMaxY).toBeLessThan(0.15);
+    await service.reloadManifest();
+    expect(service.manifestSets().length).toBe(1);
+    expect(service.resolvePhotoSet(coat, coat.variants[0].id)?.photoSetId).toBe('SET-MANIFEST-01');
+    expect(service.loadError()).toBeNull();
 
-    // 4. Body proportion multipliers stay cleanly bounded across extremes
-    const tallBroad = computeBodyProportionMultipliers(
-      { ...DEFAULT_BODY_MEASUREMENTS, heightCm: 205, chestCm: 130, waistCm: 118, hipCm: 136, footLengthCm: 31 },
-      174,
-    );
-    expect(tallBroad.heightScale).toBeLessThanOrEqual(1.09);
-    expect(tallBroad.torsoScaleXZ).toBeLessThanOrEqual(1.12);
-    expect(tallBroad.hipScaleXZ).toBeLessThanOrEqual(1.12);
+    // Non-OK manifest response clears sets and records loadError cleanly without throwing
+    fetchSpy.mockResolvedValueOnce(new Response('Not Found', { status: 404 }));
+    await service.reloadManifest();
+    expect(service.manifestSets().length).toBe(0);
+    expect(service.loadError()).toContain('HTTP 404');
 
-    // 5. Zone fit assessment classifies snug vs ideal vs relaxed accurately and updates via TryOnStore
-    const snugAssessment = computeZoneFitAssessment(
-      { ...DEFAULT_BODY_MEASUREMENTS, chestCm: 108, waistCm: 92, hipCm: 112, footLengthCm: 27.5 },
-      'S',
-      'EU 39',
-    );
-    expect(snugAssessment.zones.find((z) => z.zone === 'chest')?.status).toBe('snug');
-    expect(snugAssessment.zones.find((z) => z.zone === 'footwear')?.status).toBe('snug');
-
-    const tryOn = TestBed.inject(TryOnStore);
-    tryOn.setPoseMode('walk');
-    expect(tryOn.activePose()).toBe('walk');
-    tryOn.setPoseMode('neutral');
-    expect(tryOn.activePose()).toBe('neutral');
-    expect(tryOn.zoneFitAssessment().zones.length).toBe(4);
-    tryOn.setPoseMode('editorial');
-  });
-
-  it('should build all four studio pose clips and calibrate multi-layer clearance, segment lengths, and sleeve lift', () => {
-    const buildFullRig = (torsoHeight: number, armLen: number) => {
-      const root = new THREE.Group();
-      const hips = new THREE.Bone();
-      hips.name = 'Hips';
-      hips.position.set(0, 0.96, 0);
-      const spine1 = new THREE.Bone();
-      spine1.name = 'Spine1';
-      spine1.position.set(0, torsoHeight * 0.5, 0);
-      const spine2 = new THREE.Bone();
-      spine2.name = 'Spine2';
-      spine2.position.set(0, torsoHeight * 0.5, 0);
-      const head = new THREE.Bone();
-      head.name = 'Head';
-      head.position.set(0, 0.28, 0);
-      const lShoulder = new THREE.Bone();
-      lShoulder.name = 'LeftShoulder';
-      lShoulder.position.set(0.08, 0.04, 0);
-      const lArm = new THREE.Bone();
-      lArm.name = 'LeftArm';
-      lArm.position.set(0.09, 0, 0);
-      const lForeArm = new THREE.Bone();
-      lForeArm.name = 'LeftForeArm';
-      lForeArm.position.set(armLen, 0, 0);
-      const rShoulder = new THREE.Bone();
-      rShoulder.name = 'RightShoulder';
-      rShoulder.position.set(-0.08, 0.04, 0);
-      const rArm = new THREE.Bone();
-      rArm.name = 'RightArm';
-      rArm.position.set(-0.09, 0, 0);
-      const rForeArm = new THREE.Bone();
-      rForeArm.name = 'RightForeArm';
-      rForeArm.position.set(-armLen, 0, 0);
-      const lUpLeg = new THREE.Bone();
-      lUpLeg.name = 'LeftUpLeg';
-      lUpLeg.position.set(0.09, -0.04, 0);
-      const lLeg = new THREE.Bone();
-      lLeg.name = 'LeftLeg';
-      lLeg.position.set(0, -0.44, 0);
-      const lFoot = new THREE.Bone();
-      lFoot.name = 'LeftFoot';
-      lFoot.position.set(0, -0.44, 0);
-      const rUpLeg = new THREE.Bone();
-      rUpLeg.name = 'RightUpLeg';
-      rUpLeg.position.set(-0.09, -0.04, 0);
-      const rLeg = new THREE.Bone();
-      rLeg.name = 'RightLeg';
-      rLeg.position.set(0, -0.44, 0);
-      const rFoot = new THREE.Bone();
-      rFoot.name = 'RightFoot';
-      rFoot.position.set(0, -0.44, 0);
-
-      hips.add(spine1, lUpLeg, rUpLeg);
-      spine1.add(spine2);
-      spine2.add(head, lShoulder, rShoulder);
-      lShoulder.add(lArm);
-      lArm.add(lForeArm);
-      rShoulder.add(rArm);
-      rArm.add(rForeArm);
-      lUpLeg.add(lLeg);
-      lLeg.add(lFoot);
-      rUpLeg.add(rLeg);
-      rLeg.add(rFoot);
-      root.add(hips);
-      root.updateMatrixWorld(true);
-
-      const skel = new THREE.Skeleton([
-        hips,
-        spine1,
-        spine2,
-        head,
-        lShoulder,
-        lArm,
-        lForeArm,
-        rShoulder,
-        rArm,
-        rForeArm,
-        lUpLeg,
-        lLeg,
-        lFoot,
-        rUpLeg,
-        rLeg,
-        rFoot,
-      ]);
-      skel.calculateInverses();
-      const restPose = captureAvatarRestPose(root, skel);
-      return { root, skel, restPose };
-    };
-
-    const shortRig = buildFullRig(0.36, 0.26);
-    const tallRig = buildFullRig(0.42, 0.3);
-
-    // 1. All 4 pose clips build cleanly with distinct names and valid tracks
-    for (const mode of ['editorial', 'walk', 'turn', 'neutral'] as const) {
-      const clip = buildValidPoseClip(shortRig.restPose, mode);
-      expect(clip).not.toBeNull();
-      expect(clip!.duration).toBeGreaterThan(0);
-      expect(clip!.tracks.length).toBeGreaterThanOrEqual(8);
-    }
-    const walkClip = buildValidPoseClip(shortRig.restPose, 'walk')!;
-    expect(walkClip.tracks.some((t) => t.name === 'LeftUpLeg.quaternion')).toBe(true);
-    expect(walkClip.tracks.some((t) => t.name === 'RightUpLeg.quaternion')).toBe(true);
-
-    // 2. Fit profiles map overcoat double-sided lining, cloth sway, and zero runtime sleeve bend (GLB is pre-aligned to T-pose)
-    const coatProfile = resolveGarmentFitProfile({
-      id: 'garment-shemma-overcoat',
-      wearableModelUrl: '/assets/tryon/garments/wearable-shemma-overcoat.glb',
-      garmentSlot: 'outerwear',
-    });
-    expect(coatProfile.sleeveLiftCorrectionRad).toBe(0);
-    expect(coatProfile.doubleSided).toBe(true);
-    expect(coatProfile.clothMaxSwayM).toBeGreaterThan(0.015);
-
-    // 3. Multi-layer outerwear-over-top clearance expands chest & sleeve radius outward compared to solo outerwear
-    const gRoot = new THREE.Group();
-    const gHips = new THREE.Bone();
-    gHips.name = 'Hips';
-    gHips.position.set(0, 0.96, 0);
-    const gSpine2 = new THREE.Bone();
-    gSpine2.name = 'Spine2';
-    gSpine2.position.set(0, 0.36, 0);
-    const gLArm = new THREE.Bone();
-    gLArm.name = 'LeftArm';
-    gLArm.position.set(0.17, 0.04, 0);
-    const gLForeArm = new THREE.Bone();
-    gLForeArm.name = 'LeftForeArm';
-    gLForeArm.position.set(0.26, 0, 0);
-    gHips.add(gSpine2);
-    gSpine2.add(gLArm);
-    gLArm.add(gLForeArm);
-    gRoot.add(gHips);
-    gRoot.updateMatrixWorld(true);
-
-    const gSkel = new THREE.Skeleton([gHips, gSpine2, gLArm, gLForeArm]);
-    gSkel.calculateInverses();
-    const gGeo = new THREE.BufferGeometry();
-    // Vertex 0: front chest (+0.14m in Z from Spine2); Vertex 1: left sleeve midpoint (+0.13m out from LeftArm)
-    gGeo.setAttribute(
-      'position',
-      new THREE.Float32BufferAttribute([0, 1.32, 0.14, 0.3, 1.36, 0], 3),
-    );
-    gGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute([1, 0, 0, 0, 2, 0, 0, 0], 4));
-    gGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute([1, 0, 0, 0, 1, 0, 0, 0], 4));
-    const gMesh = new THREE.SkinnedMesh(gGeo, new THREE.MeshStandardMaterial());
-    gMesh.bind(gSkel);
-    gRoot.add(gMesh);
-
-    const evalBoundVertex = (boneIndex: number, v: THREE.Vector3) => {
-      const m = shortRig.restPose.boneMatrices
-        .get(gMesh.skeleton.bones[boneIndex].name)!
-        .clone()
-        .multiply(gMesh.skeleton.boneInverses[boneIndex]);
-      return v.clone().applyMatrix4(m);
-    };
-
-    const chestVert = new THREE.Vector3(0, 1.32, 0.14);
-    const sleeveVert = new THREE.Vector3(0.3, 1.36, 0);
-
-    // Solo outerwear
-    bindGarmentToAvatarSkeleton(gRoot, shortRig.skel, shortRig.restPose, {
-      garmentSlot: 'outerwear',
-      activeSlots: new Set<GarmentSlot>(['outerwear']),
-      sleeveLiftCorrectionRad: 0,
-    });
-    const soloChest = evalBoundVertex(1, chestVert);
-    const flatSleeve = evalBoundVertex(2, sleeveVert);
-
-    // Layered outerwear over top + sleeve lift correction
-    bindGarmentToAvatarSkeleton(gRoot, shortRig.skel, shortRig.restPose, {
-      garmentSlot: 'outerwear',
-      activeSlots: new Set<GarmentSlot>(['outerwear', 'top']),
-      sleeveLiftCorrectionRad: 0.34,
-    });
-    const layeredChest = evalBoundVertex(1, chestVert);
-    const liftedSleeve = evalBoundVertex(2, sleeveVert);
-
-    expect(layeredChest.z).toBeGreaterThan(soloChest.z + 0.008);
-    expect(liftedSleeve.y).toBeGreaterThan(flatSleeve.y + 0.03);
-
-    // Segment-length scaling lengthens torso cleanly on taller avatar
-    bindGarmentToAvatarSkeleton(gRoot, tallRig.skel, tallRig.restPose, {
-      garmentSlot: 'outerwear',
-      activeSlots: new Set<GarmentSlot>(['outerwear']),
-    });
-    const tallChestMat = tallRig.restPose.boneMatrices
-      .get('Spine2')!
-      .clone()
-      .multiply(gMesh.skeleton.boneInverses[1]);
-    const tallUpper = new THREE.Vector3(0, 1.42, 0).applyMatrix4(tallChestMat);
-    const tallLower = new THREE.Vector3(0, 1.22, 0).applyMatrix4(tallChestMat);
-    expect(tallUpper.y - tallLower.y).toBeGreaterThan(0.215);
-
-    gGeo.dispose();
-    (gMesh.material as THREE.Material).dispose();
-    gMesh.skeleton.dispose();
-    shortRig.skel.dispose();
-    tallRig.skel.dispose();
+    fetchSpy.mockRestore();
   });
 });

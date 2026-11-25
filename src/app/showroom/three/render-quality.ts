@@ -41,7 +41,7 @@ export function detectWebGLSupport(): WebGLSupportInfo {
 
 /**
  * Pure adaptive rendering quality resolver shared across ShowroomEngine,
- * ProductViewerEngine, TryOnStudioEngine, and unit tests without coupling bundles.
+ * ProductViewerEngine, ShowroomEngine, and unit tests without coupling bundles.
  */
 export function resolveQualitySettings(
   profile: QualityProfile,

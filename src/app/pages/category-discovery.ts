@@ -54,7 +54,7 @@ type ProductSortMode = 'featured' | 'price-asc' | 'price-desc' | 'name-asc';
                     class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#171513] px-4 py-2.5 text-xs font-medium uppercase tracking-[0.12em] text-[#FAF8F5] transition-colors hover:bg-[#2E2A26]"
                   >
                     <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">checkroom</mat-icon>
-                    <span>Virtual Try-On Studio</span>
+                    <span>Model View Studio</span>
                   </a>
                 }
                 <a

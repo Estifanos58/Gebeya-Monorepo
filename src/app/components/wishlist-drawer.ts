@@ -146,7 +146,7 @@ import { UserActivityStore } from '../services/user-activity';
             @if (tryOn.savedLooks().length > 0) {
               <div class="mt-6 border-t border-[#171513]/10 pt-5">
                 <p class="mb-2.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#B08948]">
-                  Saved Try-On Looks ({{ tryOn.savedLooks().length }})
+                  Saved Studio Looks ({{ tryOn.savedLooks().length }})
                 </p>
                 <div class="space-y-2">
                   @for (look of tryOn.savedLooks(); track look.id) {
@@ -160,7 +160,7 @@ import { UserActivityStore } from '../services/user-activity';
                         (click)="openSavedLook(look.id)"
                         class="whitespace-nowrap shrink-0 rounded-lg bg-[#171513] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#FAF8F5] hover:bg-[#B08948] transition-colors"
                       >
-                        Try On
+                        Open Look
                       </a>
                     </div>
                   }

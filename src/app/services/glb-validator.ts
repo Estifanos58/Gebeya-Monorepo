@@ -22,22 +22,22 @@ export interface GlbValidationOptions {
 
 interface RawGltfJson {
   asset?: { version?: string; generator?: string };
-  meshes?: Array<{
+  meshes?: {
     name?: string;
-    primitives?: Array<{
+    primitives?: {
       indices?: number;
       attributes?: Record<string, number>;
       material?: number;
       mode?: number;
-    }>;
-  }>;
-  accessors?: Array<{ count?: number; type?: string }>;
-  materials?: Array<{ name?: string }>;
-  textures?: Array<unknown>;
-  images?: Array<unknown>;
-  skins?: Array<{ joints?: number[]; skeleton?: number }>;
-  nodes?: Array<{ name?: string }>;
-  animations?: Array<{ name?: string }>;
+    }[];
+  }[];
+  accessors?: { count?: number; type?: string }[];
+  materials?: { name?: string }[];
+  textures?: unknown[];
+  images?: unknown[];
+  skins?: { joints?: number[]; skeleton?: number }[];
+  nodes?: { name?: string }[];
+  animations?: { name?: string }[];
   extensionsUsed?: string[];
   extensionsRequired?: string[];
 }
