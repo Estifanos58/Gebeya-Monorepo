@@ -23,7 +23,7 @@ import { UserActivityStore } from '../services/user-activity';
         <section class="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8">
           <!-- Breadcrumbs -->
           <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-2 text-xs text-[#686259]">
-            <a routerLink="/" class="hover:text-[#171513]">Grand Atrium</a>
+            <a routerLink="/" class="hover:text-[#171513]">{{ prefs.t('grandAtrium') }}</a>
             <span>/</span>
             <a [routerLink]="['/categories', item.categorySlug]" class="hover:text-[#171513]">
               {{ categoryName() }}
@@ -50,40 +50,45 @@ import { UserActivityStore } from '../services/user-activity';
               <!-- Craftsmanship Details Card -->
               <div class="mt-6 rounded-2xl border border-[#171513]/10 bg-[#FAF8F5] p-6">
                 <h2 class="font-display text-2xl font-medium text-[#171513]">
-                  Atelier Provenance & Specifications
+                  {{ prefs.t('provenanceHeading') }}
                 </h2>
                 <p class="mt-2.5 text-sm leading-relaxed text-[#524C44]">
                   {{ item.description }}
                 </p>
                 <dl class="mt-5 grid grid-cols-1 gap-4 border-t border-[#171513]/10 pt-4 sm:grid-cols-3 text-xs">
                   <div>
-                    <dt class="font-semibold uppercase tracking-[0.14em] text-[#686259]">Materials</dt>
+                    <dt class="font-semibold uppercase tracking-[0.14em] text-[#686259]">{{ prefs.t('materialsLabel') }}</dt>
                     <dd class="mt-1 text-[#171513]">{{ item.materials }}</dd>
                   </div>
                   <div>
-                    <dt class="font-semibold uppercase tracking-[0.14em] text-[#686259]">Dimensions</dt>
+                    <dt class="font-semibold uppercase tracking-[0.14em] text-[#686259]">{{ prefs.t('dimensionsLabel') }}</dt>
                     <dd class="mt-1 text-[#171513]">{{ item.dimensions }}</dd>
                   </div>
                   <div>
-                    <dt class="font-semibold uppercase tracking-[0.14em] text-[#686259]">Classification</dt>
+                    <dt class="font-semibold uppercase tracking-[0.14em] text-[#686259]">{{ prefs.t('classificationLabel') }}</dt>
                     <dd class="mt-1 text-[#171513]">
                       {{ materialLabel() }} · {{ colorFamilyLabel() }}
                     </dd>
                   </div>
                 </dl>
-                @if (item.modelRepresentation !== 'exact') {
-                  <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#171513]/10 pt-3.5 text-[11px] text-[#686259]">
-                    <span>
-                      3D Preview Status: <strong class="text-[#171513]">Illustrative open-licensed model</strong> — actual atelier piece may differ. Seller-provided exact 3D scans are supported per listing.
+                <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#171513]/10 pt-3.5 text-[11px] text-[#686259]">
+                  @if (item.modelRepresentation === 'exact') {
+                    <span class="inline-flex items-center gap-1.5 text-[#1F5E3B] font-medium">
+                      <mat-icon class="!h-4 !w-4 !text-[15px]">verified</mat-icon>
+                      <span>{{ prefs.t('previewStatusLabel') }}: <strong>{{ prefs.t('exactModelBadge') }}</strong> — {{ prefs.t('exactDetailNote') }}</span>
                     </span>
-                    <a
-                      routerLink="/asset-credits"
-                      class="font-semibold text-[#8E6C34] underline underline-offset-2 hover:text-[#171513] whitespace-nowrap shrink-0"
-                    >
-                      {{ prefs.t('assetCredits') }}
-                    </a>
-                  </div>
-                }
+                  } @else {
+                    <span>
+                      {{ prefs.t('previewStatusLabel') }}: <strong class="text-[#171513]">{{ prefs.t('illustrativeShort') }}</strong> — {{ prefs.t('illustrativeDetailNote') }}
+                    </span>
+                  }
+                  <a
+                    routerLink="/asset-credits"
+                    class="font-semibold text-[#8E6C34] underline underline-offset-2 hover:text-[#171513] whitespace-nowrap shrink-0"
+                  >
+                    {{ prefs.t('assetCredits') }}
+                  </a>
+                </div>
               </div>
             </div>
 
@@ -142,19 +147,37 @@ import { UserActivityStore } from '../services/user-activity';
                   <p class="mt-2 text-sm leading-relaxed text-[#524C44]">
                     {{ item.tagline }}
                   </p>
-                  <p class="mt-4 tabular-nums text-2xl font-semibold text-[#171513]">
-                    {{ prefs.formatPrice(activePrice()) }}
-                    <span class="ml-1 text-xs font-normal text-[#686259]">
-                      {{ prefs.currency() }} (Demo Pricing)
-                    </span>
-                  </p>
+                  <div class="mt-4 flex flex-wrap items-baseline justify-between gap-2">
+                    <p class="tabular-nums text-2xl font-semibold text-[#171513]">
+                      {{ prefs.formatPrice(activePrice()) }}
+                      <span class="ml-1 text-xs font-normal text-[#686259]">
+                        {{ prefs.currency() }} ({{ prefs.t('demoPricing') }})
+                      </span>
+                    </p>
+                    @if (variantStock(); as stock) {
+                      <span
+                        class="text-[11px] font-semibold uppercase tracking-[0.12em] tabular-nums"
+                        [class.text-[#1F5E3B]]="stock.inStock && !stock.lowStock"
+                        [class.text-[#946218]]="stock.inStock && stock.lowStock"
+                        [class.text-red-700]="!stock.inStock"
+                      >
+                        @if (!stock.inStock) {
+                          {{ prefs.t('outOfStock') }}
+                        } @else if (stock.lowStock) {
+                          {{ prefs.t('lowStock') }} ({{ stock.availableQuantity }} {{ prefs.t('availableUnits') }})
+                        } @else {
+                          {{ prefs.t('inStock') }} ({{ stock.availableQuantity }} {{ prefs.t('availableUnits') }})
+                        }
+                      </span>
+                    }
+                  </div>
                 </div>
 
                 <!-- Colorway / Finish Selection (Updates 3D Viewer live) -->
                 <div class="mt-6 space-y-2.5 border-t border-[#171513]/10 pt-5">
                   <div class="flex items-center justify-between text-xs">
                     <span class="font-semibold uppercase tracking-[0.14em] text-[#686259]">
-                      Finish & Colorway
+                      {{ prefs.t('finishAndColorway') }}
                     </span>
                     <span class="font-medium text-[#171513]">{{ activeVariant()?.name }}</span>
                   </div>
@@ -187,7 +210,7 @@ import { UserActivityStore } from '../services/user-activity';
                 <div class="mt-5 space-y-2.5">
                   <div class="flex items-center justify-between text-xs">
                     <span class="font-semibold uppercase tracking-[0.14em] text-[#686259]">
-                      Size / Fit
+                      {{ prefs.t('sizeAndFit') }}
                     </span>
                     <div class="flex items-center gap-3">
                       <span class="font-medium text-[#171513]">{{ selectedSize() }}</span>
@@ -198,7 +221,7 @@ import { UserActivityStore } from '../services/user-activity';
                           class="inline-flex items-center gap-1 text-[11px] font-medium text-[#947034] underline underline-offset-2 hover:text-[#171513] cursor-pointer"
                         >
                           <mat-icon class="!text-[13px] !w-[13px] !h-[13px] !leading-[13px]">straighten</mat-icon>
-                          <span>Size Guide</span>
+                          <span>{{ prefs.t('sizeGuide') }}</span>
                         </button>
                       }
                     </div>
@@ -238,7 +261,8 @@ import { UserActivityStore } from '../services/user-activity';
                     <button
                       type="button"
                       (click)="incrementQty()"
-                      class="flex h-12 w-10 items-center justify-center text-[#171513] hover:bg-[#171513]/5 rounded-r-xl cursor-pointer"
+                      [disabled]="quantity() >= maxOrderableQty()"
+                      class="flex h-12 w-10 items-center justify-center text-[#171513] hover:bg-[#171513]/5 disabled:opacity-35 rounded-r-xl cursor-pointer"
                       aria-label="Increase quantity"
                     >
                       <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">add</mat-icon>
@@ -248,12 +272,19 @@ import { UserActivityStore } from '../services/user-activity';
                   <button
                     type="button"
                     (click)="addToCart()"
-                    class="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#171513] px-4 text-xs font-semibold uppercase tracking-[0.14em] text-[#FAF8F5] hover:bg-[#2F2B27] transition-colors cursor-pointer"
+                    [disabled]="!variantStock().inStock"
+                    class="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#171513] px-4 text-xs font-semibold uppercase tracking-[0.14em] text-[#FAF8F5] hover:bg-[#2F2B27] disabled:opacity-45 transition-colors cursor-pointer"
                   >
                     <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px] text-[#E4C992]">
                       shopping_bag
                     </mat-icon>
-                    <span>Add · {{ prefs.formatPrice(activePrice() * quantity()) }}</span>
+                    <span>
+                      @if (!variantStock().inStock) {
+                        {{ prefs.t('outOfStock') }}
+                      } @else {
+                        {{ prefs.t('addToBag') }} · {{ prefs.formatPrice(activePrice() * quantity()) }}
+                      }
+                    </span>
                   </button>
 
                   <button
@@ -283,15 +314,15 @@ import { UserActivityStore } from '../services/user-activity';
                       <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px]">
                         checkroom
                       </mat-icon>
-                      <span>{{ prefs.t('tryOnAvatar') }} in 3D Fashion Studio</span>
+                      <span>{{ prefs.t('tryOnInStudio') }}</span>
                     </a>
                   </div>
                 }
 
                 <div class="mt-4 flex items-center justify-between text-[11px] text-[#686259]">
-                  <span>Frontend demonstration · Simulated checkout only</span>
+                  <span>{{ prefs.t('frontendDemoCheckoutNote') }}</span>
                   <a routerLink="/cart" class="font-medium text-[#171513] underline">
-                    View Bag
+                    {{ prefs.t('viewBag') }}
                   </a>
                 </div>
               </div>
@@ -302,10 +333,10 @@ import { UserActivityStore } from '../services/user-activity';
           @if (relatedProducts().length > 0) {
             <section class="mt-14 border-t border-[#171513]/10 pt-10">
               <p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#B08948]">
-                Continue Exploring
+                {{ prefs.t('continueExploring') }}
               </p>
               <h2 class="mt-1 font-display text-3xl font-medium text-[#171513]">
-                Related Works
+                {{ prefs.t('relatedWorks') }}
               </h2>
               <div class="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
                 @for (rel of relatedProducts(); track rel.id) {
@@ -319,10 +350,10 @@ import { UserActivityStore } from '../services/user-activity';
           @if (recentlyViewedOthers().length > 0) {
             <section class="mt-12 border-t border-[#171513]/10 pt-10">
               <p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#B08948]">
-                Your Browsing Trail
+                {{ prefs.t('browsingTrail') }}
               </p>
               <h2 class="mt-1 font-display text-3xl font-medium text-[#171513]">
-                Recently Viewed
+                {{ prefs.t('recentlyViewed') }}
               </h2>
               <div class="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
                 @for (recent of recentlyViewedOthers(); track recent.id) {
@@ -419,6 +450,19 @@ export class ProductDetailPage {
     return p.price + (v?.priceDelta ?? 0);
   });
 
+  protected readonly variantStock = computed(() => {
+    const p = this.product();
+    const v = this.activeVariant();
+    if (!p || !v) {
+      return { inStock: false, lowStock: false, availableQuantity: 0 };
+    }
+    return this.catalog.getVariantStock(p.id, v.id);
+  });
+
+  protected readonly maxOrderableQty = computed(() =>
+    Math.min(10, Math.max(1, this.variantStock().availableQuantity)),
+  );
+
   protected readonly isWishlisted = computed(() => {
     const p = this.product();
     return p ? this.activity.wishlistIds().includes(p.id) : false;
@@ -446,6 +490,13 @@ export class ProductDetailPage {
         untracked(() => this.activity.recordViewed(p.id));
       }
     });
+
+    effect(() => {
+      const cap = this.maxOrderableQty();
+      if (this.quantity() > cap) {
+        this.quantity.set(cap);
+      }
+    });
   }
 
   protected selectVariant(productId: string, variantId: string): void {
@@ -462,7 +513,8 @@ export class ProductDetailPage {
   }
 
   protected incrementQty(): void {
-    this.quantity.update((q) => Math.min(10, q + 1));
+    const cap = this.maxOrderableQty();
+    this.quantity.update((q) => Math.min(cap, q + 1));
   }
 
   protected decrementQty(): void {
@@ -477,7 +529,7 @@ export class ProductDetailPage {
   protected addToCart(): void {
     const p = this.product();
     const v = this.activeVariant();
-    if (!p || !v) return;
+    if (!p || !v || !this.variantStock().inStock) return;
     this.cart.addItem(p.id, v.id, this.selectedSize(), this.quantity());
     this.showroom.showToast(`Added ${p.name} (${v.name}) to bag`);
   }

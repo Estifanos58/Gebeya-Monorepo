@@ -151,7 +151,7 @@ import { ProductCard3dPreview } from './product-card-3d-preview';
                   aria-label="Quick preview product"
                 >
                   <mat-icon class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px]">visibility</mat-icon>
-                  <span>Preview</span>
+                  <span>{{ prefs.t('previewAction') }}</span>
                 </button>
               }
               <a

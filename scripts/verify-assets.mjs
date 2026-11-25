@@ -258,11 +258,12 @@ async function main() {
       !entry.license ||
       !entry.licenseUrl ||
       !entry.sourceUrl ||
+      (entry.modelRepresentation !== 'illustrative' && entry.modelRepresentation !== 'exact') ||
       !Array.isArray(entry.modifications) ||
       entry.modifications.length === 0 ||
       String(entry.creator).toLowerCase().includes('gebeya')
     ) {
-      console.error(`MISSING OR PROCEDURAL DISPLAY PROVENANCE/ATTRIBUTION: ${entry.filename}`);
+      console.error(`MISSING OR PROCEDURAL DISPLAY PROVENANCE/REPRESENTATION: ${entry.filename}`);
       failures++;
     }
     const fullPath = path.join(ROOT, 'public', entry.url);
@@ -563,11 +564,12 @@ async function main() {
       !garment.licenseUrl ||
       !garment.creator ||
       !garment.sourceUrl ||
+      (garment.modelRepresentation !== 'illustrative' && garment.modelRepresentation !== 'exact') ||
       !Array.isArray(garment.modifications) ||
       garment.modifications.length === 0 ||
       String(garment.creator).toLowerCase().includes('gebeya')
     ) {
-      console.error(`MISSING OR PROCEDURAL WEARABLE PROVENANCE: ${garment.id}`);
+      console.error(`MISSING OR PROCEDURAL WEARABLE PROVENANCE/REPRESENTATION: ${garment.id}`);
       failures++;
     }
 
@@ -725,6 +727,13 @@ async function main() {
           verifiedDisplayModels: displayResults.length,
           verifiedAvatars: avatarResults.length,
           verifiedWearables: garmentResults.length,
+          verifiedRepresentations:
+            displayRegister.assets.filter(
+              (a) => a.modelRepresentation === 'illustrative' || a.modelRepresentation === 'exact',
+            ).length +
+            tryOnRegister.garments.filter(
+              (g) => g.modelRepresentation === 'illustrative' || g.modelRepresentation === 'exact',
+            ).length,
           verifiedCrossAvatarBindings: verifiedCrossAvatarPairs,
           totalParsedGlbs: parsedGlbCount,
           verifiedDecoders: DECODER_FILES.length,

@@ -4,22 +4,33 @@ import { AVATAR_CATALOG, buildWearableGarmentCatalog } from '../data/tryon-catal
 import { Product, ProductVariant, Vendor } from '../models/marketplace';
 import {
   AvatarDefinition,
+  BodyMeasurementRecommendation,
+  computeZoneFitAssessment,
+  DEFAULT_BODY_MEASUREMENTS,
   formatShoeSizeLabel,
   GarmentSlot,
+  isFixedViewPreset,
   isGarmentCompatibleWithAvatar,
   OutfitState,
+  recommendApparelSize,
+  recommendClosestAvatar,
+  recommendShoeSizeEu,
   SavedOutfitLook,
   ShoeSizeSystem,
   ShoeWidth,
+  TryOnPoseMode,
   TryOnViewPreset,
+  UserBodyMeasurements,
   WearableGarment,
   WornGarmentEntry,
+  ZoneFitAssessment,
 } from '../models/try-on';
 import { CartStore } from './cart-store';
 import { CatalogRepository } from './catalog';
 
 const SAVED_LOOKS_KEY = 'gebeya3d_saved_looks_v1';
 const ACTIVE_OUTFIT_KEY = 'gebeya3d_active_outfit_v1';
+const BODY_MEASUREMENTS_KEY = 'gebeya3d_body_measurements_v1';
 
 export interface HydratedWearable {
   garment: WearableGarment;
@@ -78,17 +89,38 @@ export class TryOnStore {
   readonly selectedAvatarId = signal<string>(AVATAR_CATALOG[0].id);
   readonly wornGarments = signal<Partial<Record<GarmentSlot, WornGarmentEntry>>>({});
   readonly activeViewPreset = signal<TryOnViewPreset>('front');
+  readonly activePose = signal<TryOnPoseMode>('editorial');
   readonly footwearFocusMode = signal<boolean>(false);
-  readonly autoRotate = signal<boolean>(true);
+  readonly autoRotate = signal<boolean>(false);
   readonly shoeSizeSystem = signal<ShoeSizeSystem>('EU');
   readonly savedLooks = signal<SavedOutfitLook[]>([]);
   readonly activeCategoryFilter = signal<'all' | GarmentSlot>('all');
   readonly selectedWardrobeGarmentId = signal<string>(this.wearables[0]?.id ?? '');
+  readonly bodyMeasurements = signal<UserBodyMeasurements>({ ...DEFAULT_BODY_MEASUREMENTS });
 
   readonly selectedAvatar = computed<AvatarDefinition>(
     () =>
       this.avatars.find((a) => a.id === this.selectedAvatarId()) ?? this.avatars[0],
   );
+
+  readonly measurementRecommendation = computed<BodyMeasurementRecommendation>(() => {
+    const m = this.bodyMeasurements();
+    const closest = recommendClosestAvatar(this.avatars, m);
+    return {
+      apparelSize: recommendApparelSize(m),
+      shoeSizeEu: recommendShoeSizeEu(m.footLengthCm),
+      recommendedAvatarId: closest.id,
+      recommendedAvatarName: closest.name,
+    };
+  });
+
+  readonly zoneFitAssessment = computed<ZoneFitAssessment>(() => {
+    const m = this.bodyMeasurements();
+    const worn = this.wornGarments();
+    const apparelEntry = worn.top ?? worn.dress ?? worn.outerwear ?? worn.bottom;
+    const footwearEntry = worn.footwear;
+    return computeZoneFitAssessment(m, apparelEntry?.size, footwearEntry?.size);
+  });
 
   readonly outfitState = computed<OutfitState>(() => ({
     avatarId: this.selectedAvatarId(),
@@ -150,11 +182,23 @@ export class TryOnStore {
   });
 
   constructor() {
+    if (
+      isPlatformBrowser(this.platformId) &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      this.activePose.set('neutral');
+    }
     this.hydrateSavedLooks();
+    this.hydrateBodyMeasurements();
     const restored = this.hydrateActiveOutfit();
     if (!restored) {
       this.applyDefaultRunwayLook();
     }
+  }
+
+  setPoseMode(pose: TryOnPoseMode): void {
+    this.activePose.set(pose);
   }
 
   getWearableForProductId(productId: string): WearableGarment | undefined {
@@ -324,11 +368,9 @@ export class TryOnStore {
 
   setViewPreset(preset: TryOnViewPreset): void {
     this.activeViewPreset.set(preset);
-    if (preset === 'threeSixty') {
-      this.autoRotate.set(true);
-    } else if (preset === 'shoeSole') {
-      this.autoRotate.set(false);
-    }
+    // Fixed camera angles stop auto-rotation so the chosen front/back/side/shoe view stays locked;
+    // only the continuous 360° runway preset enables automatic turntable rotation.
+    this.autoRotate.set(!isFixedViewPreset(preset));
     const isFootwearPreset =
       preset === 'shoeFront' ||
       preset === 'shoeBack' ||
@@ -340,6 +382,7 @@ export class TryOnStore {
 
   setFootwearFocusMode(enabled: boolean): void {
     this.footwearFocusMode.set(enabled);
+    this.autoRotate.set(false);
     if (enabled) {
       this.activeViewPreset.set('shoeFront');
     } else {
@@ -361,6 +404,61 @@ export class TryOnStore {
 
   setCategoryFilter(filter: 'all' | GarmentSlot): void {
     this.activeCategoryFilter.set(filter);
+  }
+
+  updateBodyMeasurements(partial: Partial<UserBodyMeasurements>): void {
+    const clamp = (val: number | undefined, fallback: number, min: number, max: number) => {
+      const n = typeof val === 'number' && Number.isFinite(val) ? val : fallback;
+      return Math.round(Math.max(min, Math.min(max, n)) * 10) / 10;
+    };
+    this.bodyMeasurements.update((prev) => ({
+      heightCm: clamp(partial.heightCm, prev.heightCm, 145, 205),
+      chestCm: clamp(partial.chestCm, prev.chestCm, 75, 130),
+      waistCm: clamp(partial.waistCm, prev.waistCm, 58, 118),
+      hipCm: clamp(partial.hipCm, prev.hipCm, 80, 136),
+      footLengthCm: clamp(partial.footLengthCm, prev.footLengthCm, 22.0, 31.0),
+      fitPreference: partial.fitPreference ?? prev.fitPreference,
+    }));
+    this.persistBodyMeasurements();
+  }
+
+  resetBodyMeasurements(): void {
+    this.bodyMeasurements.set({ ...DEFAULT_BODY_MEASUREMENTS });
+    this.persistBodyMeasurements();
+  }
+
+  /**
+   * Applies the measurement-derived apparel size, shoe size, and closest avatar
+   * to the currently worn ensemble.
+   */
+  applyRecommendedSizesToOutfit(): BodyMeasurementRecommendation {
+    const rec = this.measurementRecommendation();
+    this.selectAvatar(rec.recommendedAvatarId);
+    this.wornGarments.update((current) => {
+      const next: Partial<Record<GarmentSlot, WornGarmentEntry>> = { ...current };
+      for (const [slotKey, entry] of Object.entries(next) as [
+        GarmentSlot,
+        WornGarmentEntry | undefined,
+      ][]) {
+        if (!entry) continue;
+        const garment = this.wearableById.get(entry.garmentId);
+        if (!garment) continue;
+        if (slotKey === 'footwear') {
+          const targetShoe = garment.availableSizes.includes(rec.shoeSizeEu)
+            ? rec.shoeSizeEu
+            : garment.defaultSize;
+          next[slotKey] = { ...entry, size: targetShoe };
+        } else if (slotKey !== 'accessory') {
+          const targetApparel = garment.availableSizes.includes(rec.apparelSize)
+            ? rec.apparelSize
+            : garment.defaultSize;
+          next[slotKey] = { ...entry, size: targetApparel };
+        }
+      }
+      return next;
+    });
+    this.persistActiveOutfit();
+    return rec;
   }
 
   /**
@@ -568,6 +666,32 @@ export class TryOnStore {
       // Ignore malformed storage
     }
     return false;
+  }
+
+  private hydrateBodyMeasurements(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    try {
+      const raw = window.localStorage.getItem(BODY_MEASUREMENTS_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Partial<UserBodyMeasurements>;
+      if (parsed && typeof parsed === 'object') {
+        this.updateBodyMeasurements(parsed);
+      }
+    } catch {
+      // Ignore malformed storage
+    }
+  }
+
+  private persistBodyMeasurements(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    try {
+      window.localStorage.setItem(
+        BODY_MEASUREMENTS_KEY,
+        JSON.stringify(this.bodyMeasurements()),
+      );
+    } catch {
+      // Ignore storage write errors
+    }
   }
 
   private persistActiveOutfit(): void {

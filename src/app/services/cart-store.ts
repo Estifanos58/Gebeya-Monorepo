@@ -9,6 +9,7 @@ import {
   Vendor,
 } from '../models/marketplace';
 import { CatalogRepository } from './catalog';
+import { INVENTORY_API, ORDER_API } from './marketplace-api';
 
 const CART_STORAGE_KEY = 'gebeya3d_cart_v1';
 const USER_STORAGE_KEY = 'gebeya3d_user_v1';
@@ -23,10 +24,15 @@ export interface VendorCartGroup {
 export class CartStore {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly catalog = inject(CatalogRepository);
+  private readonly inventoryApi = inject(INVENTORY_API);
+  private readonly orderApi = inject(ORDER_API);
 
   private readonly rawItems = signal<CartItem[]>([]);
   readonly user = signal<MockUser>(this.catalog.getDefaultUser());
   readonly lastOrder = signal<MockOrder | null>(null);
+  readonly orderHistory = signal<MockOrder[]>([]);
+  readonly stockNotice = signal<string | null>(null);
+  readonly isSimulatedCheckout = this.orderApi.isSimulated;
 
   readonly items = computed<HydratedCartItem[]>(() => {
     const hydrated: HydratedCartItem[] = [];
@@ -38,6 +44,7 @@ export class CartStore {
       const variant =
         product.variants.find((v) => v.id === item.variantId) ?? product.variants[0];
       if (!variant) continue;
+      const stock = this.inventoryApi.getVariantStock(product, variant.id);
       const unitPrice = product.price + variant.priceDelta;
       hydrated.push({
         ...item,
@@ -46,6 +53,7 @@ export class CartStore {
         variant,
         unitPrice,
         lineTotal: unitPrice * item.quantity,
+        maxAvailable: stock.availableQuantity,
       });
     }
     return hydrated;
@@ -93,27 +101,51 @@ export class CartStore {
     this.hydrateFromStorage();
   }
 
-  addItem(productId: string, variantId: string, size: string, quantity = 1): void {
-    const safeQty = Math.max(1, Math.min(10, Math.floor(quantity)));
+  addItem(productId: string, variantId: string, size: string, quantity = 1): boolean {
+    const product = this.catalog.getProductById(productId);
+    if (!product) return false;
+    const stock = this.inventoryApi.getVariantStock(product, variantId);
+    if (!stock.inStock || stock.availableQuantity <= 0) {
+      this.stockNotice.set(`${product.name} is currently out of stock.`);
+      return false;
+    }
+
+    const maxAllowed = Math.min(10, stock.availableQuantity);
+    const requested = Math.max(1, Math.floor(quantity));
     const key = `${productId}::${variantId}::${size}`;
     this.lastOrder.set(null);
+    this.stockNotice.set(null);
 
+    let clamped = false;
     this.rawItems.update((list) => {
       const index = list.findIndex((entry) => entry.key === key);
       if (index === -1) {
-        return [...list, { key, productId, variantId, size, quantity: safeQty }];
+        const nextQty = Math.min(maxAllowed, requested);
+        clamped = nextQty < requested;
+        return [...list, { key, productId, variantId, size, quantity: nextQty }];
       }
+      const combined = list[index].quantity + requested;
+      const nextQty = Math.min(maxAllowed, combined);
+      clamped = nextQty < combined;
       const next = [...list];
       next[index] = {
         ...next[index],
-        quantity: Math.min(10, next[index].quantity + safeQty),
+        quantity: nextQty,
       };
       return next;
     });
+
+    if (clamped) {
+      this.stockNotice.set(
+        `Limited to ${maxAllowed} available units for ${product.name}.`,
+      );
+    }
     this.persistCart();
+    return true;
   }
 
   updateQuantity(key: string, delta: number): void {
+    this.stockNotice.set(null);
     this.rawItems.update((list) => {
       const next: CartItem[] = [];
       for (const item of list) {
@@ -121,9 +153,20 @@ export class CartStore {
           next.push(item);
           continue;
         }
+        const product = this.catalog.getProductById(item.productId);
+        const stock = product
+          ? this.inventoryApi.getVariantStock(product, item.variantId)
+          : { availableQuantity: 10 };
+        const maxAllowed = Math.max(1, Math.min(10, stock.availableQuantity));
         const updatedQty = item.quantity + delta;
         if (updatedQty > 0) {
-          next.push({ ...item, quantity: Math.min(10, updatedQty) });
+          const finalQty = Math.min(maxAllowed, updatedQty);
+          if (finalQty < updatedQty && product) {
+            this.stockNotice.set(
+              `Maximum ${maxAllowed} units currently available for ${product.name}.`,
+            );
+          }
+          next.push({ ...item, quantity: finalQty });
         }
       }
       return next;
@@ -132,16 +175,19 @@ export class CartStore {
   }
 
   removeItem(key: string): void {
+    this.stockNotice.set(null);
     this.rawItems.update((list) => list.filter((item) => item.key !== key));
     this.persistCart();
   }
 
   clearCart(): void {
+    this.stockNotice.set(null);
     this.rawItems.set([]);
     this.persistCart();
   }
 
   placeMockOrder(details?: CheckoutShippingDetails): MockOrder | null {
+    const items = this.items();
     const count = this.totalCount();
     const vendorCount = this.groupedByVendor().length;
     const subtotal = this.subtotal();
@@ -158,31 +204,34 @@ export class CartStore {
     this.user.set({ name: recipient, email, city, address });
     this.persistUser();
 
-    const suffix = Math.floor(1000 + Math.random() * 9000);
-    const order: MockOrder = {
-      orderNumber: `GBY-${suffix}`,
-      placedAt: new Date().toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
-      itemCount: count,
-      vendorCount,
+    this.inventoryApi.reserveLocalStock(items);
+    const order = this.orderApi.submitOrder({
+      items,
+      shipping: {
+        fullName: recipient,
+        email,
+        city,
+        address,
+        deliveryNotes: details?.deliveryNotes,
+      },
       subtotal,
       shippingFee,
       total,
-      recipient,
-      email,
-      city,
-      address,
-    };
+      vendorCount,
+    });
 
     this.lastOrder.set(order);
+    this.orderHistory.update((history) => [order, ...history].slice(0, 10));
     this.clearCart();
     return order;
   }
 
   dismissOrderReceipt(): void {
     this.lastOrder.set(null);
+  }
+
+  clearStockNotice(): void {
+    this.stockNotice.set(null);
   }
 
   private hydrateFromStorage(): void {

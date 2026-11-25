@@ -8,6 +8,10 @@ import {
   QualityProfile,
   RenderMetrics,
 } from '../models/marketplace';
+import {
+  detectDeviceCapabilities,
+  recommendQualityProfile,
+} from '../showroom/three/render-quality';
 import { CatalogRepository } from './catalog';
 
 const PREFS_STORAGE_KEY = 'gebeya3d_showroom_prefs_v3';
@@ -15,6 +19,7 @@ const PREFS_STORAGE_KEY = 'gebeya3d_showroom_prefs_v3';
 interface ShowroomPrefs {
   showHotspots: boolean;
   qualityProfile: QualityProfile;
+  qualityAutoDetected?: boolean;
   showPerfOverlay: boolean;
 }
 
@@ -30,25 +35,6 @@ const INITIAL_METRICS: RenderMetrics = {
   paused: false,
   isSoftwareGl: false,
 };
-
-function detectRecommendedQualityProfile(): QualityProfile {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
-    return 'balanced';
-  }
-  const isTouchMobile =
-    window.innerWidth < 768 ||
-    /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  const cores = navigator.hardwareConcurrency ?? 4;
-  const memGb = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4;
-
-  if (isTouchMobile || cores <= 2 || memGb <= 2) {
-    return 'lite';
-  }
-  if (cores >= 8 && memGb >= 8 && (window.devicePixelRatio || 1) >= 1.5) {
-    return 'high';
-  }
-  return 'balanced';
-}
 
 @Injectable({ providedIn: 'root' })
 export class ShowroomStore {
@@ -68,6 +54,7 @@ export class ShowroomStore {
 
   /** Adaptive 3D quality profile: high | balanced | lite */
   readonly qualityProfile = signal<QualityProfile>('balanced');
+  readonly qualityAutoDetected = signal<boolean>(true);
   readonly showPerfOverlay = signal<boolean>(false);
   readonly renderMetrics = signal<RenderMetrics>(INITIAL_METRICS);
 
@@ -104,7 +91,8 @@ export class ShowroomStore {
 
   constructor() {
     if (isPlatformBrowser(this.platformId)) {
-      this.qualityProfile.set(detectRecommendedQualityProfile());
+      this.qualityProfile.set(recommendQualityProfile(detectDeviceCapabilities()));
+      this.qualityAutoDetected.set(true);
     }
     this.hydratePreferences();
 
@@ -156,6 +144,16 @@ export class ShowroomStore {
 
   setQualityProfile(profile: QualityProfile): void {
     this.qualityProfile.set(profile);
+    this.qualityAutoDetected.set(false);
+    this.persistPreferences();
+  }
+
+  resetQualityToAuto(): void {
+    const recommended = isPlatformBrowser(this.platformId)
+      ? recommendQualityProfile(detectDeviceCapabilities())
+      : 'balanced';
+    this.qualityProfile.set(recommended);
+    this.qualityAutoDetected.set(true);
     this.persistPreferences();
   }
 
@@ -294,6 +292,7 @@ export class ShowroomStore {
         parsed.qualityProfile === 'lite'
       ) {
         this.qualityProfile.set(parsed.qualityProfile);
+        this.qualityAutoDetected.set(Boolean(parsed.qualityAutoDetected));
       }
       if (typeof parsed.showPerfOverlay === 'boolean') {
         this.showPerfOverlay.set(parsed.showPerfOverlay);
@@ -309,6 +308,7 @@ export class ShowroomStore {
       const prefs: ShowroomPrefs = {
         showHotspots: this.showHotspots(),
         qualityProfile: this.qualityProfile(),
+        qualityAutoDetected: this.qualityAutoDetected(),
         showPerfOverlay: this.showPerfOverlay(),
       };
       window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));

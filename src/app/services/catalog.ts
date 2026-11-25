@@ -1,10 +1,4 @@
-import { Injectable } from '@angular/core';
-import {
-  DEFAULT_MOCK_USER,
-  MARKETPLACE_CATEGORIES,
-  MOCK_PRODUCTS,
-  MOCK_VENDORS,
-} from '../data/mock-catalog';
+import { inject, Injectable } from '@angular/core';
 import {
   CategoryDefinition,
   CategorySlug,
@@ -14,6 +8,7 @@ import {
   ProductMaterialCategory,
   Vendor,
 } from '../models/marketplace';
+import { CATALOG_API, INVENTORY_API, StockAvailability } from './marketplace-api';
 
 export interface CategorySummary {
   category: CategoryDefinition;
@@ -28,14 +23,20 @@ export interface SearchSuggestions {
 }
 
 /**
- * Frontend repository layer designed for clean future swap to real HTTP APIs.
+ * Frontend repository layer backed by pluggable CATALOG_API & INVENTORY_API gateways
+ * for clean future swap to a remote REST/NestJS backend without changing UI components.
  * Uses pre-built Map indexes for O(1) lookup across 50+ vendors and 100+ products.
  */
 @Injectable({ providedIn: 'root' })
 export class CatalogRepository {
-  private readonly categories = MARKETPLACE_CATEGORIES;
-  private readonly vendors = MOCK_VENDORS;
-  private readonly products = MOCK_PRODUCTS;
+  private readonly catalogApi = inject(CATALOG_API);
+  private readonly inventoryApi = inject(INVENTORY_API);
+
+  private readonly categories = this.catalogApi.getCategories();
+  private readonly vendors = this.catalogApi.getVendors();
+  private readonly products = this.catalogApi.getProducts();
+
+  readonly isRemoteApi = this.catalogApi.isRemote;
 
   private readonly categoryBySlugMap = new Map<string, CategoryDefinition>();
   private readonly vendorByIdMap = new Map<string, Vendor>();
@@ -263,7 +264,15 @@ export class CatalogRepository {
     return { categories, vendors, products };
   }
 
+  getVariantStock(productId: string, variantId: string): StockAvailability {
+    const product = this.productByIdMap.get(productId);
+    if (!product) {
+      return { inStock: false, availableQuantity: 0, lowStock: false };
+    }
+    return this.inventoryApi.getVariantStock(product, variantId);
+  }
+
   getDefaultUser(): MockUser {
-    return DEFAULT_MOCK_USER;
+    return this.catalogApi.getDefaultUser();
   }
 }

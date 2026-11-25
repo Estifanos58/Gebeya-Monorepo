@@ -39,6 +39,7 @@ const QUALITY_OPTIONS: readonly QualityProfile[] = ['lite', 'balanced', 'high'];
   host: {
     '(window:keydown)': 'onKeydown($event)',
     '(document:fullscreenchange)': 'onFullscreenChange()',
+    '(document:webkitfullscreenchange)': 'onFullscreenChange()',
   },
   template: `
     <div
@@ -64,7 +65,7 @@ const QUALITY_OPTIONS: readonly QualityProfile[] = ['lite', 'balanced', 'high'];
                 <mat-icon class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px]">
                   view_in_ar
                 </mat-icon>
-                <span>Return to 3D View</span>
+                <span>{{ prefs.t('returnTo3dView') }}</span>
               </button>
             </div>
           }
@@ -125,7 +126,7 @@ const QUALITY_OPTIONS: readonly QualityProfile[] = ['lite', 'balanced', 'high'];
                 <mat-icon class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px] text-[#B08948]">
                   grid_view
                 </mat-icon>
-                <span class="hidden sm:inline">2D View</span>
+                <span class="hidden sm:inline">{{ prefs.t('view2d') }}</span>
               </button>
 
               <!-- Performance Metrics Toggle -->
@@ -426,7 +427,7 @@ const QUALITY_OPTIONS: readonly QualityProfile[] = ['lite', 'balanced', 'high'];
                 <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">
                   refresh
                 </mat-icon>
-                <span>Retry 3D View</span>
+                <span>{{ prefs.t('retry3dView') }}</span>
               </button>
               <button
                 type="button"
@@ -436,7 +437,7 @@ const QUALITY_OPTIONS: readonly QualityProfile[] = ['lite', 'balanced', 'high'];
                 <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">
                   grid_view
                 </mat-icon>
-                <span>Switch to 2D View</span>
+                <span>{{ prefs.t('switchTo2dView') }}</span>
               </button>
             </div>
           </div>

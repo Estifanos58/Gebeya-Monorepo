@@ -14,10 +14,10 @@ import { PreferencesService } from '../services/preferences';
         <div class="flex flex-wrap items-end justify-between gap-4 border-b border-[#171513]/10 pb-5">
           <div>
             <p class="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#B08948]">
-              Multi-Vendor Bag
+              {{ prefs.t('multiVendorBag') }}
             </p>
             <h1 class="mt-1 font-display text-4xl sm:text-5xl font-medium text-[#171513]">
-              Shopping Cart
+              {{ prefs.t('shoppingCart') }}
             </h1>
           </div>
           <a
@@ -25,16 +25,33 @@ import { PreferencesService } from '../services/preferences';
             class="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-[0.14em] text-[#686259] hover:text-[#171513]"
           >
             <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">arrow_back</mat-icon>
-            <span>Continue Exploring Vendors</span>
+            <span>{{ prefs.t('continueExploringVendors') }}</span>
           </a>
         </div>
+
+        @if (cart.stockNotice(); as notice) {
+          <div
+            role="status"
+            class="mt-5 flex items-center justify-between gap-3 rounded-2xl border border-[#B08948]/45 bg-[#FBF4E4] px-4 py-3 text-xs text-[#5C4319]"
+          >
+            <span>{{ notice }}</span>
+            <button
+              type="button"
+              (click)="cart.clearStockNotice()"
+              class="rounded-lg p-1 hover:bg-[#171513]/5 cursor-pointer"
+              aria-label="Dismiss stock notice"
+            >
+              <mat-icon class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px]">close</mat-icon>
+            </button>
+          </div>
+        }
 
         @if (cart.groupedByVendor().length === 0) {
           <div class="mt-10 rounded-3xl border border-[#171513]/10 bg-[#FAF8F5] p-12 text-center">
             <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#F4F1EC] text-[#B08948]">
               <mat-icon class="!text-[32px] !w-[32px] !h-[32px] !leading-[32px]">shopping_bag</mat-icon>
             </div>
-            <h2 class="mt-4 font-display text-3xl text-[#171513]">Your shopping cart is empty</h2>
+            <h2 class="mt-4 font-display text-3xl text-[#171513]">{{ prefs.t('emptyCartTitle') }}</h2>
             <p class="mx-auto mt-2 max-w-md text-sm text-[#686259]">
               Add works from any independent house across the Grand Atrium or individual 3D vendor showrooms. Your selections persist automatically across houses.
             </p>
@@ -44,14 +61,14 @@ import { PreferencesService } from '../services/preferences';
                 class="inline-flex items-center gap-2 rounded-xl bg-[#171513] px-6 py-3 text-xs font-medium uppercase tracking-[0.14em] text-[#FAF8F5]"
               >
                 <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px] text-[#E4C992]">account_balance</mat-icon>
-                <span>Grand Atrium</span>
+                <span>{{ prefs.t('grandAtrium') }}</span>
               </a>
               <a
                 routerLink="/stores"
                 class="inline-flex items-center gap-2 rounded-xl border border-[#171513]/15 bg-[#FAF8F5] px-6 py-3 text-xs font-medium uppercase tracking-[0.14em] text-[#171513]"
               >
                 <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">storefront</mat-icon>
-                <span>Vendor Directory</span>
+                <span>{{ prefs.t('vendorDirectory') }}</span>
               </a>
             </div>
           </div>
@@ -91,7 +108,7 @@ import { PreferencesService } from '../services/preferences';
                         </a>
                       }
                       <span class="tabular-nums text-xs font-semibold text-[#171513]">
-                        House Subtotal: {{ prefs.formatPrice(group.vendorSubtotal) }}
+                        {{ prefs.t('subtotal') }}: {{ prefs.formatPrice(group.vendorSubtotal) }}
                       </span>
                     </div>
                   </div>
@@ -119,10 +136,13 @@ import { PreferencesService } from '../services/preferences';
                             {{ entry.product.name }}
                           </a>
                           <p class="mt-0.5 text-xs text-[#686259]">
-                            Finish: {{ entry.variant.name }} · Size: {{ entry.size }}
+                            {{ entry.variant.name }} · {{ entry.size }}
                           </p>
                           <p class="mt-1 tabular-nums text-xs text-[#686259]">
-                            {{ prefs.formatPrice(entry.unitPrice) }} each
+                            {{ prefs.formatPrice(entry.unitPrice) }}
+                            @if (entry.maxAvailable !== undefined) {
+                              · {{ entry.maxAvailable }} {{ prefs.t('availableUnits') }}
+                            }
                           </p>
                         </div>
 
@@ -142,7 +162,8 @@ import { PreferencesService } from '../services/preferences';
                             <button
                               type="button"
                               (click)="cart.updateQuantity(entry.key, 1)"
-                              class="flex h-9 w-9 items-center justify-center text-[#171513] hover:bg-[#171513]/5 rounded-r-xl cursor-pointer"
+                              [disabled]="entry.quantity >= (entry.maxAvailable ?? 10)"
+                              class="flex h-9 w-9 items-center justify-center text-[#171513] hover:bg-[#171513]/5 disabled:opacity-35 rounded-r-xl cursor-pointer"
                               aria-label="Increase quantity"
                             >
                               <mat-icon class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px]">add</mat-icon>
@@ -172,10 +193,10 @@ import { PreferencesService } from '../services/preferences';
             <!-- Right: Order Summary -->
             <aside class="rounded-3xl border border-[#171513]/10 bg-[#FAF8F5] p-6 sm:p-7 lg:col-span-4 shadow-sm">
               <h2 class="font-display text-2xl font-medium text-[#171513]">
-                Order Summary
+                {{ prefs.t('orderSummary') }}
               </h2>
               <p class="mt-1 text-xs text-[#686259] tabular-nums">
-                {{ cart.totalCount() }} pieces from {{ cart.groupedByVendor().length }} independent houses
+                {{ cart.totalCount() }} · {{ cart.groupedByVendor().length }} {{ prefs.t('vendors') }}
               </p>
 
               <!-- Complimentary Shipping Progress -->
@@ -193,19 +214,19 @@ import { PreferencesService } from '../services/preferences';
 
               <div class="mt-5 space-y-2.5 border-t border-[#171513]/10 pt-4 text-sm">
                 <div class="flex justify-between text-[#686259]">
-                  <span>Subtotal</span>
+                  <span>{{ prefs.t('subtotal') }}</span>
                   <span class="tabular-nums font-medium text-[#171513]">
                     {{ prefs.formatPrice(cart.subtotal()) }}
                   </span>
                 </div>
                 <div class="flex justify-between text-[#686259]">
-                  <span>Courier Shipping</span>
+                  <span>{{ prefs.t('courierShipping') }}</span>
                   <span class="tabular-nums font-medium text-[#171513]">
-                    {{ cart.shippingFee() === 0 ? 'Complimentary' : prefs.formatPrice(cart.shippingFee()) }}
+                    {{ cart.shippingFee() === 0 ? prefs.t('complimentary') : prefs.formatPrice(cart.shippingFee()) }}
                   </span>
                 </div>
                 <div class="flex justify-between border-t border-[#171513]/10 pt-3 text-base font-semibold text-[#171513]">
-                  <span>Estimated Total</span>
+                  <span>{{ prefs.t('estimatedTotal') }}</span>
                   <span class="tabular-nums">{{ prefs.formatPrice(cart.grandTotal()) }}</span>
                 </div>
               </div>
@@ -215,7 +236,7 @@ import { PreferencesService } from '../services/preferences';
                 class="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#171513] px-5 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#FAF8F5] hover:bg-[#2F2B27] transition-colors"
               >
                 <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px] text-[#E4C992]">lock</mat-icon>
-                <span>Proceed to Checkout</span>
+                <span>{{ prefs.t('proceedToCheckout') }}</span>
               </a>
 
               <button
@@ -223,7 +244,7 @@ import { PreferencesService } from '../services/preferences';
                 (click)="cart.clearCart()"
                 class="mt-3 w-full rounded-xl border border-[#171513]/12 py-2.5 text-xs font-medium text-[#686259] hover:border-[#171513]/30 hover:text-[#171513] transition-colors cursor-pointer"
               >
-                Clear Shopping Bag
+                {{ prefs.t('clearShoppingBag') }}
               </button>
             </aside>
           </div>

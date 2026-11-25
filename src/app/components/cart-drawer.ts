@@ -33,10 +33,10 @@ import { ShowroomStore } from '../services/showroom-store';
           <div class="flex items-center justify-between border-b border-[#171513]/10 px-6 py-4">
             <div>
               <h2 class="font-display text-2xl font-medium text-[#171513]">
-                Shopping Bag
+                {{ prefs.t('shoppingBag') }}
               </h2>
               <p class="text-[11px] uppercase tracking-[0.16em] text-[#686259] tabular-nums">
-                {{ cart.totalCount() }} items · {{ cart.groupedByVendor().length }} vendors
+                {{ cart.totalCount() }} · {{ cart.groupedByVendor().length }} {{ prefs.t('vendors') }}
               </p>
             </div>
             <button
@@ -51,12 +51,28 @@ import { ShowroomStore } from '../services/showroom-store';
 
           <!-- Body -->
           <div class="gebeya-scroll flex-1 overflow-y-auto px-6 py-5">
+            @if (cart.stockNotice(); as notice) {
+              <div
+                role="status"
+                class="mb-4 flex items-center justify-between gap-2 rounded-xl border border-[#B08948]/45 bg-[#FBF4E4] px-3 py-2 text-[11px] text-[#5C4319]"
+              >
+                <span>{{ notice }}</span>
+                <button
+                  type="button"
+                  (click)="cart.clearStockNotice()"
+                  class="rounded p-0.5 hover:bg-[#171513]/5 cursor-pointer"
+                  aria-label="Dismiss stock notice"
+                >
+                  <mat-icon class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px]">close</mat-icon>
+                </button>
+              </div>
+            }
             @if (cart.groupedByVendor().length === 0) {
               <div class="flex h-full flex-col items-center justify-center text-center py-12">
                 <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#F4F1EC] text-[#B08948]">
                   <mat-icon class="!text-[28px] !w-[28px] !h-[28px] !leading-[28px]">shopping_bag</mat-icon>
                 </div>
-                <h3 class="mt-4 font-display text-2xl text-[#171513]">Your bag is empty</h3>
+                <h3 class="mt-4 font-display text-2xl text-[#171513]">{{ prefs.t('emptyBagTitle') }}</h3>
                 <p class="mt-1.5 max-w-xs text-xs leading-relaxed text-[#686259]">
                   Explore the Grand Atrium or enter any vendor showroom to add curated pieces to your multi-vendor bag.
                 </p>
@@ -66,7 +82,7 @@ import { ShowroomStore } from '../services/showroom-store';
                   class="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#171513] px-5 py-2.5 text-xs font-medium uppercase tracking-[0.14em] text-[#FAF8F5] hover:bg-[#2F2B27]"
                 >
                   <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">storefront</mat-icon>
-                  <span>Browse Vendors</span>
+                  <span>{{ prefs.t('browseVendors') }}</span>
                 </a>
               </div>
             } @else {
@@ -146,7 +162,8 @@ import { ShowroomStore } from '../services/showroom-store';
                                 <button
                                   type="button"
                                   (click)="cart.updateQuantity(entry.key, 1)"
-                                  class="px-2 py-0.5 text-xs text-[#171513] hover:bg-[#171513]/5 cursor-pointer"
+                                  [disabled]="entry.quantity >= (entry.maxAvailable ?? 10)"
+                                  class="px-2 py-0.5 text-xs text-[#171513] hover:bg-[#171513]/5 disabled:opacity-35 cursor-pointer"
                                   aria-label="Increase quantity"
                                 >
                                   +
@@ -171,19 +188,19 @@ import { ShowroomStore } from '../services/showroom-store';
             <div class="border-t border-[#171513]/10 bg-[#F4F1EC] px-6 py-4 space-y-3">
               <div class="space-y-1.5 text-xs">
                 <div class="flex justify-between text-[#686259]">
-                  <span>Subtotal</span>
+                  <span>{{ prefs.t('subtotal') }}</span>
                   <span class="tabular-nums font-medium text-[#171513]">
                     {{ prefs.formatPrice(cart.subtotal()) }}
                   </span>
                 </div>
                 <div class="flex justify-between text-[#686259]">
-                  <span>Courier Shipping</span>
+                  <span>{{ prefs.t('courierShipping') }}</span>
                   <span class="tabular-nums font-medium text-[#171513]">
-                    {{ cart.shippingFee() === 0 ? 'Complimentary' : prefs.formatPrice(cart.shippingFee()) }}
+                    {{ cart.shippingFee() === 0 ? prefs.t('complimentary') : prefs.formatPrice(cart.shippingFee()) }}
                   </span>
                 </div>
                 <div class="flex justify-between border-t border-[#171513]/10 pt-2 text-sm font-semibold text-[#171513]">
-                  <span>Total</span>
+                  <span>{{ prefs.t('total') }}</span>
                   <span class="tabular-nums">{{ prefs.formatPrice(cart.grandTotal()) }}</span>
                 </div>
               </div>
@@ -195,7 +212,7 @@ import { ShowroomStore } from '../services/showroom-store';
                   class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#171513]/15 bg-[#FAF8F5] px-3 py-2.5 text-xs font-medium uppercase tracking-[0.1em] text-[#171513] hover:border-[#171513] transition-colors"
                 >
                   <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">shopping_cart</mat-icon>
-                  <span>Full Cart</span>
+                  <span>{{ prefs.t('fullCart') }}</span>
                 </a>
                 <a
                   routerLink="/checkout"
@@ -203,7 +220,7 @@ import { ShowroomStore } from '../services/showroom-store';
                   class="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#171513] px-3 py-2.5 text-xs font-semibold uppercase tracking-[0.1em] text-[#FAF8F5] hover:bg-[#2F2B27] transition-colors"
                 >
                   <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px] text-[#E4C992]">lock</mat-icon>
-                  <span>Checkout</span>
+                  <span>{{ prefs.t('checkout') }}</span>
                 </a>
               </div>
             </div>

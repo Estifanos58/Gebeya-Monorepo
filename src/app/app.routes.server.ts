@@ -1,14 +1,11 @@
 import { RenderMode, ServerRoute } from '@angular/ssr';
-import {
-  MARKETPLACE_CATEGORIES,
-  MOCK_PRODUCTS,
-  MOCK_VENDORS,
-} from './data/mock-catalog';
+import { MARKETPLACE_CATEGORIES } from './data/mock-catalog';
 
 /**
  * Angular hybrid rendering configuration:
- * - Static & parameterized discovery pages are prerendered at build time from local mock data.
- * - Interactive WebGL 3D vendor showrooms, stateful cart/checkout, and 404 fallback stay client-rendered.
+ * - Landing, directory, and category discovery pages are prerendered at build time.
+ * - High-cardinality parameterized vendor/product detail pages render on-demand via SSR.
+ * - Interactive WebGL 3D showrooms, Virtual Try-On, cart/checkout, and fallback stay client-rendered.
  */
 export const serverRoutes: ServerRoute[] = [
   {
@@ -27,15 +24,11 @@ export const serverRoutes: ServerRoute[] = [
   },
   {
     path: 'stores/:vendorSlug',
-    renderMode: RenderMode.Prerender,
-    getPrerenderParams: async () =>
-      MOCK_VENDORS.map((vendor) => ({ vendorSlug: vendor.slug })),
+    renderMode: RenderMode.Server,
   },
   {
     path: 'products/:productSlug',
-    renderMode: RenderMode.Prerender,
-    getPrerenderParams: async () =>
-      MOCK_PRODUCTS.map((product) => ({ productSlug: product.slug })),
+    renderMode: RenderMode.Server,
   },
   {
     path: 'stores/:vendorSlug/showroom',

@@ -48,8 +48,10 @@ export interface Card3dPreviewPoolStats {
   webglSupported: boolean;
 }
 
-const MAX_CONCURRENT_LOADS = 3;
-const MAX_RENDERS_PER_FRAME = 6;
+const DESKTOP_MAX_CONCURRENT_LOADS = 3;
+const MOBILE_MAX_CONCURRENT_LOADS = 2;
+const DESKTOP_MAX_RENDERS_PER_FRAME = 6;
+const MOBILE_MAX_RENDERS_PER_FRAME = 4;
 const TARGET_FRAME_INTERVAL_MS = 1000 / 24;
 
 /**
@@ -81,10 +83,13 @@ export class Card3dPreviewPool implements OnDestroy {
   private lastTickMs = 0;
   private lastRenderMs = 0;
   private isTabHidden = false;
+  private contextLost = false;
   private prefersReducedMotion = false;
   private reducedMotionMql: MediaQueryList | null = null;
   private readonly onVisibilityBound: () => void;
   private readonly onReducedMotionBound: (e: MediaQueryListEvent) => void;
+  private readonly onContextLostBound: (e: Event) => void;
+  private readonly onContextRestoredBound: () => void;
 
   private readonly renderWidth = 420;
   private readonly renderHeight = 315;
@@ -115,6 +120,37 @@ export class Card3dPreviewPool implements OnDestroy {
         this.lastTickMs = performance.now();
         this.ensureLoop();
       }
+    };
+
+    this.onContextLostBound = (event: Event) => {
+      event.preventDefault();
+      this.contextLost = true;
+      this.stopLoop();
+    };
+
+    this.onContextRestoredBound = () => {
+      this.contextLost = false;
+      if (this.renderer) {
+        try {
+          this.envRT?.dispose();
+          const pmrem = new THREE.PMREMGenerator(this.renderer);
+          const roomEnv = new RoomEnvironment();
+          this.envRT = pmrem.fromScene(roomEnv, 0.04);
+          roomEnv.dispose();
+          pmrem.dispose();
+        } catch {
+          this.envRT = null;
+        }
+        for (const item of this.items.values()) {
+          if (item.scene) {
+            item.scene.environment = this.envRT ? this.envRT.texture : null;
+            if (item.visible) {
+              this.renderSingleItem(item, 0);
+            }
+          }
+        }
+      }
+      this.ensureLoop();
     };
 
     if (isPlatformBrowser(this.platformId)) {
@@ -165,6 +201,9 @@ export class Card3dPreviewPool implements OnDestroy {
       this.envRT = pmrem.fromScene(roomEnv, 0.04);
       roomEnv.dispose();
       pmrem.dispose();
+
+      renderer.domElement.addEventListener('webglcontextlost', this.onContextLostBound);
+      renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestoredBound);
 
       this.camera = new THREE.PerspectiveCamera(
         34,
@@ -331,8 +370,23 @@ export class Card3dPreviewPool implements OnDestroy {
     }
   }
 
+  private maxConcurrentLoads(): number {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      return MOBILE_MAX_CONCURRENT_LOADS;
+    }
+    return DESKTOP_MAX_CONCURRENT_LOADS;
+  }
+
+  private maxRendersPerFrame(): number {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      return MOBILE_MAX_RENDERS_PER_FRAME;
+    }
+    return DESKTOP_MAX_RENDERS_PER_FRAME;
+  }
+
   private pumpLoadQueue(): void {
-    while (this.inFlightLoads < MAX_CONCURRENT_LOADS && this.loadQueue.length > 0) {
+    const cap = this.maxConcurrentLoads();
+    while (this.inFlightLoads < cap && this.loadQueue.length > 0) {
       const nextId = this.loadQueue.shift();
       if (nextId === undefined) break;
       const item = this.items.get(nextId);
@@ -486,6 +540,7 @@ export class Card3dPreviewPool implements OnDestroy {
     if (
       this.rafId !== null ||
       this.isTabHidden ||
+      this.contextLost ||
       this.prefersReducedMotion ||
       !this.hasVisibleLoadedItems()
     ) {
@@ -497,7 +552,7 @@ export class Card3dPreviewPool implements OnDestroy {
 
   private readonly tick = (nowMs: number): void => {
     this.rafId = null;
-    if (this.isTabHidden || this.items.size === 0) return;
+    if (this.isTabHidden || this.contextLost || this.items.size === 0) return;
 
     // Throttle card turntables to ~24fps to protect main-thread responsiveness
     if (this.lastRenderMs > 0 && nowMs - this.lastRenderMs < TARGET_FRAME_INTERVAL_MS) {
@@ -521,7 +576,7 @@ export class Card3dPreviewPool implements OnDestroy {
     if (visibleLoaded.length === 0) return;
 
     // Round-robin budget cap so large grids never stall a single frame
-    const budget = Math.min(visibleLoaded.length, MAX_RENDERS_PER_FRAME);
+    const budget = Math.min(visibleLoaded.length, this.maxRendersPerFrame());
     for (let i = 0; i < budget; i++) {
       const idx = (this.renderCursor + i) % visibleLoaded.length;
       const item = visibleLoaded[idx];
@@ -553,7 +608,14 @@ export class Card3dPreviewPool implements OnDestroy {
     }
     this.envRT?.dispose();
     this.envRT = null;
-    this.renderer?.dispose();
-    this.renderer = null;
+    if (this.renderer) {
+      this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
+      this.renderer.domElement.removeEventListener(
+        'webglcontextrestored',
+        this.onContextRestoredBound,
+      );
+      this.renderer.dispose();
+      this.renderer = null;
+    }
   }
 }

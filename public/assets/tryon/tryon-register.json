@@ -27,7 +27,7 @@
     "RightFoot",
     "RightToeBase"
   ],
-  "generatedAt": "2026-11-23T13:25:50.100Z",
+  "generatedAt": "2026-11-25T11:50:19.296Z",
   "description": "6 MIT-licensed VALID digital human avatars (with genuine skin-aware simplified LODs) + 8 real-world open-licensed 3D garments, footwear, and eyewear re-rigged to valid-humanoid-v2 with WebP textures, Meshopt compression, companion LODs, and SHA-256 integrity hashes.",
   "avatars": [
     {
@@ -299,10 +299,10 @@
       "proceduralFallback": false,
       "triangles": 9391,
       "lodTriangles": 4695,
-      "fullBytes": 288812,
-      "lodBytes": 134012,
-      "sha256": "203dbe372ebfcf9b02a35689d9074ec9352a425af03fb82ed832ccd2cf701c62",
-      "lodSha256": "6bbdc307eb59a7439d33f8831dfbb97b9a5650cedd005c7147d51e04f2fdb592"
+      "fullBytes": 282764,
+      "lodBytes": 131108,
+      "sha256": "efc7fa83546c2501976f5662e6d4b71ef61fd374b32106edba1eaeb69de1c3fc",
+      "lodSha256": "636ee9fb865c3f6813f2ad3e027cda3bdb0912d26a1ad949190c0f4a5a0effe0"
     },
     {
       "id": "garment-obsidian-blazer",
@@ -311,6 +311,7 @@
       "lodFilename": "wearable-obsidian-blazer.lod.glb",
       "url": "/assets/tryon/garments/wearable-obsidian-blazer.glb",
       "lodUrl": "/assets/tryon/garments/wearable-obsidian-blazer.lod.glb",
+      "hasLod": true,
       "skeletonId": "valid-humanoid-v2",
       "rigVersion": "2.0.0",
       "title": "Sculpted Atelier Leather Jacket",
@@ -318,13 +319,6 @@
       "sourceUrl": "https://sketchfab.com/3d-models/217336332f5841d29bf2172f2983b127",
       "license": "CC-BY-4.0",
       "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
-      "isRealWorldAsset": true,
-      "proceduralFallback": false,
-      "triangles": 17715,
-      "lodTriangles": 9298,
-      "fullBytes": 892784,
-      "lodBytes": 448460,
-      "hasLod": true,
       "modelRepresentation": "illustrative",
       "modifications": [
         "Re-rigged onto canonical valid-humanoid-v2 (22 core humanoid bones) with smooth skin weights",
@@ -333,8 +327,14 @@
         "Aligned garment sleeves into T-pose rest envelope for relaxed A-pose animation"
       ],
       "version": "4.0.0",
-      "sha256": "a75599f99232810fb102cb16955a7a84ffae7d881b194bd8f65b8efd7dad24c7",
-      "lodSha256": "2d67c9bfed3c6752b8ba3fbce88f6bfb1157aef4cd4e7e4c83d97d968063337d"
+      "isRealWorldAsset": true,
+      "proceduralFallback": false,
+      "triangles": 17715,
+      "lodTriangles": 9036,
+      "fullBytes": 937936,
+      "lodBytes": 488784,
+      "sha256": "3072e7493ace3508b31de72ce6c9b6d0d8b7682772bd6a4074b5e713c0c0250f",
+      "lodSha256": "ffdcb5aaea360c38d9f4071627b506286302e436bfd122dcc72e1cd315109c9e"
     },
     {
       "id": "garment-linen-tunic-shirt",
@@ -343,6 +343,7 @@
       "lodFilename": "wearable-linen-tunic-shirt.lod.glb",
       "url": "/assets/tryon/garments/wearable-linen-tunic-shirt.glb",
       "lodUrl": "/assets/tryon/garments/wearable-linen-tunic-shirt.lod.glb",
+      "hasLod": true,
       "skeletonId": "valid-humanoid-v2",
       "rigVersion": "2.0.0",
       "title": "Tailored Button-Down Cotton Shirt",
@@ -350,13 +351,6 @@
       "sourceUrl": "https://sketchfab.com/3d-models/745d0d18ef6b40118987113b8fcbf4cb",
       "license": "CC-BY-4.0",
       "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
-      "isRealWorldAsset": true,
-      "proceduralFallback": false,
-      "triangles": 68468,
-      "lodTriangles": 28748,
-      "fullBytes": 1198444,
-      "lodBytes": 566172,
-      "hasLod": true,
       "modelRepresentation": "illustrative",
       "modifications": [
         "Re-rigged onto canonical valid-humanoid-v2 (22 core humanoid bones) with smooth skin weights",
@@ -365,8 +359,14 @@
         "Aligned garment sleeves into T-pose rest envelope for relaxed A-pose animation"
       ],
       "version": "4.0.0",
-      "sha256": "9f601c1e482b47eddb61cceb922a2e7485dedbc00af13e8c1dd2149192096cab",
-      "lodSha256": "8b1d2553fe20d4878a78139e489e551729d00908fc90c3a54914f82532999e06"
+      "isRealWorldAsset": true,
+      "proceduralFallback": false,
+      "triangles": 68468,
+      "lodTriangles": 28748,
+      "fullBytes": 1213544,
+      "lodBytes": 586328,
+      "sha256": "93132a2329e8d4ebc3ffc5cf4a2928af7cd3787ddcc1d348a75e47aef1c16d25",
+      "lodSha256": "0970e93a846b13799f9f0a8a39c5824fab65f9263c307e4f92d4b9d11e2b47ec"
     },
     {
       "id": "garment-pleated-trousers",
@@ -375,6 +375,7 @@
       "lodFilename": "wearable-pleated-trousers.lod.glb",
       "url": "/assets/tryon/garments/wearable-pleated-trousers.glb",
       "lodUrl": "/assets/tryon/garments/wearable-pleated-trousers.lod.glb",
+      "hasLod": true,
       "skeletonId": "valid-humanoid-v2",
       "rigVersion": "2.0.0",
       "title": "Super 120s Tailored Trousers (CLO3D)",
@@ -382,13 +383,6 @@
       "sourceUrl": "https://sketchfab.com/3d-models/ef545e6268cd463fb5c23b277242cf69",
       "license": "CC-BY-4.0",
       "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
-      "isRealWorldAsset": true,
-      "proceduralFallback": false,
-      "triangles": 4774,
-      "lodTriangles": 2624,
-      "fullBytes": 175416,
-      "lodBytes": 123712,
-      "hasLod": true,
       "modelRepresentation": "illustrative",
       "modifications": [
         "Re-rigged onto canonical valid-humanoid-v2 (22 core humanoid bones) with smooth skin weights",
@@ -396,8 +390,14 @@
         "Simplified wearable LOD (ratio 0.55) preserving skin weights"
       ],
       "version": "4.0.0",
-      "sha256": "30fbcd0ca0888e2ca8e46ba35333d29e3bf8acbea2ddca929e0f6f4595711fb6",
-      "lodSha256": "ba8dc3b0cda3f04abdba0841a195ee6e09394a00d69082c778a07e89db92d441"
+      "isRealWorldAsset": true,
+      "proceduralFallback": false,
+      "triangles": 4774,
+      "lodTriangles": 2624,
+      "fullBytes": 171308,
+      "lodBytes": 115424,
+      "sha256": "4618462226e732274ece421cd079de624ac59a8ee9ed336d9a90ce4d50658c1a",
+      "lodSha256": "9ba812780c88a29f025911c0e93cf978b4d9b64a95c0a0b38a8d7268caa6ec3c"
     },
     {
       "id": "garment-habesha-midi-dress",
@@ -406,6 +406,7 @@
       "lodFilename": "wearable-habesha-midi-dress.lod.glb",
       "url": "/assets/tryon/garments/wearable-habesha-midi-dress.glb",
       "lodUrl": "/assets/tryon/garments/wearable-habesha-midi-dress.lod.glb",
+      "hasLod": true,
       "skeletonId": "valid-humanoid-v2",
       "rigVersion": "2.0.0",
       "title": "Sculpted Atelier Midi Dress (CLO3D)",
@@ -413,13 +414,6 @@
       "sourceUrl": "https://sketchfab.com/3d-models/7f36459d7f7b43548d56e63d899d7354",
       "license": "CC-BY-4.0",
       "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
-      "isRealWorldAsset": true,
-      "proceduralFallback": false,
-      "triangles": 10382,
-      "lodTriangles": 5189,
-      "fullBytes": 1551576,
-      "lodBytes": 386256,
-      "hasLod": true,
       "modelRepresentation": "illustrative",
       "modifications": [
         "Re-rigged onto canonical valid-humanoid-v2 (22 core humanoid bones) with smooth skin weights",
@@ -427,8 +421,14 @@
         "Simplified wearable LOD (ratio 0.5) preserving skin weights"
       ],
       "version": "4.0.0",
-      "sha256": "9dd35c57b5ed897a472aa32b1920f84288ae17663f16d2fc5721519a22922959",
-      "lodSha256": "217abc758d88a121fb5e954213b38a6c879227542bc2e85ba38f8b78afcc1370"
+      "isRealWorldAsset": true,
+      "proceduralFallback": false,
+      "triangles": 10382,
+      "lodTriangles": 5190,
+      "fullBytes": 1468252,
+      "lodBytes": 364224,
+      "sha256": "e67856851b9d5a7105f5bd054ce2bf150ac6e8976056b4c00ad9d32b1fdc9eb1",
+      "lodSha256": "9d12816eed9f9e355ebbb3ff833d3a303281277bf29383691c35b3b1cc850498"
     },
     {
       "id": "garment-chelsea-boots",
@@ -437,6 +437,7 @@
       "lodFilename": "wearable-chelsea-boots.lod.glb",
       "url": "/assets/tryon/garments/wearable-chelsea-boots.glb",
       "lodUrl": "/assets/tryon/garments/wearable-chelsea-boots.lod.glb",
+      "hasLod": true,
       "skeletonId": "valid-humanoid-v2",
       "rigVersion": "2.0.0",
       "title": "Highland 6-Inch Leather Boot Pair (Google Scanned Objects)",
@@ -444,13 +445,6 @@
       "sourceUrl": "https://huggingface.co/datasets/codepawl/scanned-objects-glb",
       "license": "CC-BY-4.0",
       "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
-      "isRealWorldAsset": true,
-      "proceduralFallback": false,
-      "triangles": 33952,
-      "lodTriangles": 16296,
-      "fullBytes": 546088,
-      "lodBytes": 312224,
-      "hasLod": true,
       "modelRepresentation": "illustrative",
       "modifications": [
         "Re-rigged onto canonical valid-humanoid-v2 (22 core humanoid bones) with smooth skin weights",
@@ -459,8 +453,14 @@
         "Mirrored into anatomical Left/Right pair bound to LeftFoot/RightFoot and toe bones"
       ],
       "version": "4.0.0",
-      "sha256": "4fc00caf6052251e7d670f44adb8bd69b6dcb43fee40161cdff4ddd53641b8d1",
-      "lodSha256": "849387b91cb8ccbaf572b63c7df133829656c74a7a5434a3e6cebe6f65c6295a"
+      "isRealWorldAsset": true,
+      "proceduralFallback": false,
+      "triangles": 67904,
+      "lodTriangles": 32592,
+      "fullBytes": 1058224,
+      "lodBytes": 646220,
+      "sha256": "ece81652bd099b5824f1cb25d3d2ee2871ee6e54a29174b670fb0da2815da51e",
+      "lodSha256": "36ce428d5201a7040756e720dc6ee22ddc14214460027c6128691c2d4d693c92"
     },
     {
       "id": "garment-court-sneakers",
@@ -469,6 +469,7 @@
       "lodFilename": "wearable-court-sneakers.lod.glb",
       "url": "/assets/tryon/garments/wearable-court-sneakers.glb",
       "lodUrl": "/assets/tryon/garments/wearable-court-sneakers.lod.glb",
+      "hasLod": true,
       "skeletonId": "valid-humanoid-v2",
       "rigVersion": "2.0.0",
       "title": "Alabaster Court Sneaker Pair (MaterialsVariantsShoe)",
@@ -476,13 +477,6 @@
       "sourceUrl": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/MaterialsVariantsShoe",
       "license": "CC-BY-4.0",
       "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
-      "isRealWorldAsset": true,
-      "proceduralFallback": false,
-      "triangles": 45400,
-      "lodTriangles": 20429,
-      "fullBytes": 1035964,
-      "lodBytes": 458500,
-      "hasLod": true,
       "modelRepresentation": "illustrative",
       "modifications": [
         "Re-rigged onto canonical valid-humanoid-v2 (22 core humanoid bones) with smooth skin weights",
@@ -491,8 +485,14 @@
         "Mirrored into anatomical Left/Right pair bound to LeftFoot/RightFoot and toe bones"
       ],
       "version": "4.0.0",
-      "sha256": "7fb4ab78a85a0c50e818e5b29becb3dc8d604e4453a1f39c48a4184255077a32",
-      "lodSha256": "3fafe0862d4f7d780ef5a88fadceebbf1981c8a75c23ccb70311fbc5dbbbc047"
+      "isRealWorldAsset": true,
+      "proceduralFallback": false,
+      "triangles": 90800,
+      "lodTriangles": 40858,
+      "fullBytes": 1597400,
+      "lodBytes": 826252,
+      "sha256": "2ed64e012f613831785cc6b4acb49eed688dfec393e57eb3d1b0247441c9582d",
+      "lodSha256": "e178bcdb2cb6a422c296f51c04adba3dc3b0a78a09c4673a0f2d0c5f06ef4c09"
     },
     {
       "id": "garment-horizon-sunglasses",
@@ -501,6 +501,7 @@
       "lodFilename": "wearable-horizon-sunglasses.lod.glb",
       "url": "/assets/tryon/garments/wearable-horizon-sunglasses.glb",
       "lodUrl": "/assets/tryon/garments/wearable-horizon-sunglasses.lod.glb",
+      "hasLod": true,
       "skeletonId": "valid-humanoid-v2",
       "rigVersion": "2.0.0",
       "title": "Horizon Architectural Sunglasses (SunglassesKhronos)",
@@ -508,13 +509,6 @@
       "sourceUrl": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SunglassesKhronos",
       "license": "CC-BY-4.0",
       "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
-      "isRealWorldAsset": true,
-      "proceduralFallback": false,
-      "triangles": 13396,
-      "lodTriangles": 6696,
-      "fullBytes": 181492,
-      "lodBytes": 106816,
-      "hasLod": true,
       "modelRepresentation": "illustrative",
       "modifications": [
         "Re-rigged onto canonical valid-humanoid-v2 (22 core humanoid bones) with smooth skin weights",
@@ -522,8 +516,14 @@
         "Simplified wearable LOD (ratio 0.5) preserving skin weights"
       ],
       "version": "4.0.0",
-      "sha256": "99531fe1922b73452aebf2c4f4226ae7d1b68f55458691e70b8c14669300d322",
-      "lodSha256": "223d39a2d32db197fba6179f8791f66154a98f188a007558b159e36ef3bdb16d"
+      "isRealWorldAsset": true,
+      "proceduralFallback": false,
+      "triangles": 13396,
+      "lodTriangles": 6695,
+      "fullBytes": 175068,
+      "lodBytes": 105848,
+      "sha256": "a10158e0349a138be8c7a7f24ca155b8380efd5cae239d092cf95f1182d67b24",
+      "lodSha256": "3b1136ca81d740fee3ef9ec7e28ed7fcbecf3a721acae4fbcc55797f6932eb5a"
     }
   ]
 }

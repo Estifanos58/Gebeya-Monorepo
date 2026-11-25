@@ -16,7 +16,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
 import { Product, QUALITY_PROFILE_LABELS, QualityProfile } from '../models/marketplace';
 import { AssetLoader } from '../services/asset-loader';
-import { PreferencesService } from '../services/preferences';
+import { PreferencesService, TranslationKey } from '../services/preferences';
 import { ShowroomStore } from '../services/showroom-store';
 import type {
   ProductViewerEngine,
@@ -24,11 +24,11 @@ import type {
 } from '../showroom/three/product-viewer-engine';
 
 const QUALITY_MODES: readonly QualityProfile[] = ['lite', 'balanced', 'high'];
-const VIEW_PRESETS: readonly { id: ProductViewPreset; label: string }[] = [
-  { id: 'front', label: 'Front' },
-  { id: 'back', label: 'Back' },
-  { id: 'left', label: 'Left' },
-  { id: 'right', label: 'Right' },
+const VIEW_PRESETS: readonly { id: ProductViewPreset; labelKey: TranslationKey }[] = [
+  { id: 'front', labelKey: 'frontView' },
+  { id: 'back', labelKey: 'backView' },
+  { id: 'left', labelKey: 'leftView' },
+  { id: 'right', labelKey: 'rightView' },
 ];
 
 @Component({
@@ -37,6 +37,7 @@ const VIEW_PRESETS: readonly { id: ProductViewPreset; label: string }[] = [
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '(document:fullscreenchange)': 'onFullscreenChange()',
+    '(document:webkitfullscreenchange)': 'onFullscreenChange()',
   },
   template: `
     <div
@@ -67,7 +68,7 @@ const VIEW_PRESETS: readonly { id: ProductViewPreset; label: string }[] = [
             <mat-icon class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px]">
               view_in_ar
             </mat-icon>
-            <span>3D View</span>
+            <span>{{ prefs.t('view3d') }}</span>
           </button>
           <button
             type="button"
@@ -82,7 +83,7 @@ const VIEW_PRESETS: readonly { id: ProductViewPreset; label: string }[] = [
             <mat-icon class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px]">
               photo_camera
             </mat-icon>
-            <span>Studio Photo</span>
+            <span>{{ prefs.t('studioPhoto') }}</span>
           </button>
         </div>
 
@@ -214,7 +215,7 @@ const VIEW_PRESETS: readonly { id: ProductViewPreset; label: string }[] = [
                   [class.text-[#FAF8F5]]="activePreset() === preset.id"
                   [class.text-[#5C554C]]="activePreset() !== preset.id"
                 >
-                  {{ preset.label }}
+                  {{ prefs.t(preset.labelKey) }}
                 </button>
               }
             </div>
@@ -275,7 +276,20 @@ const VIEW_PRESETS: readonly { id: ProductViewPreset; label: string }[] = [
       }
     </div>
 
-    @if (product().modelRepresentation !== 'exact') {
+    @if (product().modelRepresentation === 'exact') {
+      <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-emerald-900">
+        <p class="flex items-center gap-1.5 font-medium">
+          <mat-icon class="!h-3.5 !w-3.5 !text-[14px] text-emerald-700">verified</mat-icon>
+          <span>{{ prefs.t('exactModelBadge') }}</span>
+        </p>
+        <a
+          routerLink="/asset-credits"
+          class="font-semibold text-[#8E6C34] underline underline-offset-2 hover:text-[#171513] whitespace-nowrap shrink-0"
+        >
+          {{ prefs.t('assetCredits') }}
+        </a>
+      </div>
+    } @else {
       <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#686259]">
         <p class="flex items-center gap-1.5">
           <mat-icon class="!h-3.5 !w-3.5 !text-[14px] text-[#8E6C34]">info</mat-icon>
@@ -321,7 +335,21 @@ export class Product3dViewer implements OnDestroy {
   private mountNonce = 0;
   private destroyed = false;
 
+  private lastSeenProductId: string | null = null;
+
   constructor() {
+    // Reset per-product viewer error state when navigating to a different product
+    effect(() => {
+      const prod = this.product();
+      if (this.lastSeenProductId !== null && this.lastSeenProductId !== prod.id) {
+        untracked(() => {
+          this.viewerError.set(false);
+          this.contextLost.set(false);
+        });
+      }
+      this.lastSeenProductId = prod.id;
+    });
+
     // Mount or reload engine when product, viewMode, or retryTick changes
     effect(() => {
       if (!isPlatformBrowser(this.platformId)) return;
@@ -378,6 +406,7 @@ export class Product3dViewer implements OnDestroy {
 
   protected selectPreset(preset: ProductViewPreset): void {
     this.activePreset.set(preset);
+    this.autoRotate.set(false);
     this.engine?.setViewPreset(preset);
   }
 
@@ -408,9 +437,13 @@ export class Product3dViewer implements OnDestroy {
     const shell = this.viewerShell()?.nativeElement;
     if (!shell) return;
     if (document.fullscreenElement) {
-      void document.exitFullscreen?.().catch(() => undefined);
+      void document.exitFullscreen?.().catch(() => {
+        this.onFullscreenChange();
+      });
     } else {
-      void shell.requestFullscreen?.().catch(() => undefined);
+      void shell.requestFullscreen?.().catch(() => {
+        this.onFullscreenChange();
+      });
     }
   }
 
@@ -418,6 +451,7 @@ export class Product3dViewer implements OnDestroy {
     if (!isPlatformBrowser(this.platformId)) return;
     const shell = this.viewerShell()?.nativeElement;
     this.isFullscreen.set(Boolean(shell && document.fullscreenElement === shell));
+    this.engine?.handleResize();
   }
 
   private async mountEngine(
@@ -464,6 +498,7 @@ export class Product3dViewer implements OnDestroy {
       }
 
       this.engine = instance;
+      instance.setAutoRotate(this.autoRotate());
     } catch {
       if (!this.destroyed && nonce === this.mountNonce) {
         this.isLoading.set(false);

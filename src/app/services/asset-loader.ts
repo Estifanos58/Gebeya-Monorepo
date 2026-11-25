@@ -5,7 +5,7 @@ import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { AssetLoadingStatus, Vec3Tuple } from '../models/marketplace';
 
-export const ASSET_CACHE_VERSION = '2026.4';
+export const ASSET_CACHE_VERSION = '2026.5';
 
 export interface ModelTransformOptions {
   targetDimensionsM?: Vec3Tuple;
@@ -47,6 +47,7 @@ interface CachedModelEntry {
   template: THREE.Group;
   animations: THREE.AnimationClip[];
   isRigged: boolean;
+  byteLength: number;
   sharedGeometries: Set<THREE.BufferGeometry>;
   sharedTextures: Set<THREE.Texture>;
   templateMaterials: Set<THREE.Material>;
@@ -60,7 +61,10 @@ interface PendingFetchEntry {
   waiters: Set<AbortSignal | undefined>;
 }
 
-const MAX_IDLE_CACHE_ENTRIES = 20;
+const DESKTOP_MAX_IDLE_ENTRIES = 20;
+const MOBILE_MAX_IDLE_ENTRIES = 8;
+const DESKTOP_MAX_IDLE_BYTES = 72 * 1024 * 1024;
+const MOBILE_MAX_IDLE_BYTES = 24 * 1024 * 1024;
 
 export function buildVersionedAssetUrl(url: string, version = ASSET_CACHE_VERSION): string {
   if (!url || url.startsWith('data:') || url.startsWith('blob:')) {
@@ -134,27 +138,33 @@ export class AssetLoader {
     cachedUrls: number;
     activeRefCount: number;
     pendingDownloads: number;
+    totalCachedBytes: number;
     entries: {
       url: string;
       refCount: number;
+      byteLength: number;
       geometries: number;
       textures: number;
       isRigged: boolean;
     }[];
   } {
     let activeRefCount = 0;
+    let totalCachedBytes = 0;
     const entries: {
       url: string;
       refCount: number;
+      byteLength: number;
       geometries: number;
       textures: number;
       isRigged: boolean;
     }[] = [];
     for (const entry of this.cache.values()) {
       activeRefCount += entry.refCount;
+      totalCachedBytes += entry.byteLength;
       entries.push({
         url: entry.url,
         refCount: entry.refCount,
+        byteLength: entry.byteLength,
         geometries: entry.sharedGeometries.size,
         textures: entry.sharedTextures.size,
         isRigged: entry.isRigged,
@@ -164,8 +174,22 @@ export class AssetLoader {
       cachedUrls: this.cache.size,
       activeRefCount,
       pendingDownloads: this.pending.size,
+      totalCachedBytes,
       entries,
     };
+  }
+
+  private resolveCacheBudget(): { maxEntries: number; maxBytes: number } {
+    if (typeof window === 'undefined') {
+      return { maxEntries: DESKTOP_MAX_IDLE_ENTRIES, maxBytes: DESKTOP_MAX_IDLE_BYTES };
+    }
+    const nav = navigator as Navigator & { deviceMemory?: number };
+    const isMobileOrLowMem =
+      window.innerWidth < 768 ||
+      (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 4);
+    return isMobileOrLowMem
+      ? { maxEntries: MOBILE_MAX_IDLE_ENTRIES, maxBytes: MOBILE_MAX_IDLE_BYTES }
+      : { maxEntries: DESKTOP_MAX_IDLE_ENTRIES, maxBytes: DESKTOP_MAX_IDLE_BYTES };
   }
 
   private setStatus(url: string, status: AssetLoadingStatus): void {
@@ -341,6 +365,7 @@ export class AssetLoader {
         cacheKey,
         parsed.scene,
         parsed.animations,
+        buffer.byteLength,
       );
       this.setStatus(cacheKey, 'loaded');
     }
@@ -416,6 +441,7 @@ export class AssetLoader {
         cacheKey,
         parsed.scene,
         parsed.animations,
+        buffer.byteLength,
       );
     } finally {
       this.pending.delete(cacheKey);
@@ -427,6 +453,7 @@ export class AssetLoader {
     url: string,
     root: THREE.Group,
     animations: THREE.AnimationClip[],
+    byteLength = 0,
   ): CachedModelEntry {
     const sharedGeometries = new Set<THREE.BufferGeometry>();
     const sharedTextures = new Set<THREE.Texture>();
@@ -457,6 +484,7 @@ export class AssetLoader {
       template: root,
       animations,
       isRigged,
+      byteLength,
       sharedGeometries,
       sharedTextures,
       templateMaterials,
@@ -627,27 +655,48 @@ export class AssetLoader {
   /**
    * Evicts cached entries whose refCount === 0 and disposes their GPU geometries,
    * template materials, textures, and ImageBitmaps cleanly.
+   * Enforces both adaptive entry-count and byte-size budgets.
    */
   evictUnused(forceAllIdle = false): number {
     const idleEntries = Array.from(this.cache.values())
       .filter((e) => e.refCount === 0)
       .sort((a, b) => a.lastUsedAt - b.lastUsedAt);
 
-    const toEvict = forceAllIdle
-      ? idleEntries
-      : idleEntries.slice(0, Math.max(0, this.cache.size - MAX_IDLE_CACHE_ENTRIES));
-
     let disposedCount = 0;
-    for (const entry of toEvict) {
+    if (forceAllIdle) {
+      for (const entry of idleEntries) {
+        this.disposeCachedEntry(entry);
+        this.cache.delete(entry.url);
+        disposedCount++;
+      }
+      return disposedCount;
+    }
+
+    const { maxEntries, maxBytes } = this.resolveCacheBudget();
+    let currentBytes = 0;
+    for (const entry of this.cache.values()) {
+      currentBytes += entry.byteLength;
+    }
+
+    for (const entry of idleEntries) {
+      if (this.cache.size <= maxEntries && currentBytes <= maxBytes) {
+        break;
+      }
       this.disposeCachedEntry(entry);
       this.cache.delete(entry.url);
+      currentBytes = Math.max(0, currentBytes - entry.byteLength);
       disposedCount++;
     }
     return disposedCount;
   }
 
   private evictExcessIdleEntries(): void {
-    if (this.cache.size > MAX_IDLE_CACHE_ENTRIES) {
+    const { maxEntries, maxBytes } = this.resolveCacheBudget();
+    let totalBytes = 0;
+    for (const entry of this.cache.values()) {
+      totalBytes += entry.byteLength;
+    }
+    if (this.cache.size > maxEntries || totalBytes > maxBytes) {
       this.evictUnused(false);
     }
   }

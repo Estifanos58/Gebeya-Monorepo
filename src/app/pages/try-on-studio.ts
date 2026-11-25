@@ -15,20 +15,24 @@ import {
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { SizeGuideModal } from '../components/size-guide-modal';
 import { QualityProfile } from '../models/marketplace';
 import {
+  FitPreference,
+  FitZoneStatus,
   formatShoeSizeLabel,
   GarmentSlot,
   ShoeSizeSystem,
   ShoeWidth,
+  TryOnPoseMode,
   TryOnViewPreset,
+  ZoneFitItem,
 } from '../models/try-on';
 import { AssetLoader } from '../services/asset-loader';
-import { PreferencesService } from '../services/preferences';
+import { PreferencesService, TranslationKey } from '../services/preferences';
 import { ShowroomStore } from '../services/showroom-store';
 import { DeepLinkResult, HydratedWearable, TryOnStore } from '../services/tryon-store';
 import type {
@@ -39,49 +43,78 @@ import type {
 
 interface PresetOption {
   id: TryOnViewPreset;
-  label: string;
+  labelKey: TranslationKey;
   icon: string;
 }
 
 const FULL_BODY_PRESETS: readonly PresetOption[] = [
-  { id: 'front', label: 'Front', icon: 'person' },
-  { id: 'back', label: 'Back', icon: 'flip_to_back' },
-  { id: 'left', label: 'Left', icon: 'west' },
-  { id: 'right', label: 'Right', icon: 'east' },
-  { id: 'threeSixty', label: '360°', icon: '360' },
+  { id: 'front', labelKey: 'frontView', icon: 'person' },
+  { id: 'back', labelKey: 'backView', icon: 'flip_to_back' },
+  { id: 'left', labelKey: 'leftView', icon: 'west' },
+  { id: 'right', labelKey: 'rightView', icon: 'east' },
+  { id: 'threeSixty', labelKey: 'threeSixtyView', icon: '360' },
 ];
 
 const FOOTWEAR_PRESETS: readonly PresetOption[] = [
-  { id: 'shoeFront', label: 'Front', icon: 'visibility' },
-  { id: 'shoeBack', label: 'Back', icon: 'flip_to_back' },
-  { id: 'shoeSide', label: 'Side', icon: 'trending_flat' },
-  { id: 'shoeTop', label: 'Top', icon: 'vertical_align_bottom' },
-  { id: 'shoeSole', label: 'Sole Inspection', icon: 'hiking' },
+  { id: 'shoeFront', labelKey: 'frontView', icon: 'visibility' },
+  { id: 'shoeBack', labelKey: 'backView', icon: 'flip_to_back' },
+  { id: 'shoeSide', labelKey: 'sideView', icon: 'trending_flat' },
+  { id: 'shoeTop', labelKey: 'topView', icon: 'vertical_align_bottom' },
+  { id: 'shoeSole', labelKey: 'soleInspection', icon: 'hiking' },
 ];
 
-const SLOT_FILTERS: readonly { id: 'all' | GarmentSlot; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'outerwear', label: 'Outerwear' },
-  { id: 'top', label: 'Tops' },
-  { id: 'bottom', label: 'Bottoms' },
-  { id: 'dress', label: 'Dresses' },
-  { id: 'footwear', label: 'Footwear' },
-  { id: 'accessory', label: 'Eyewear' },
+const POSE_OPTIONS: readonly {
+  id: TryOnPoseMode;
+  labelKey: TranslationKey;
+  icon: string;
+}[] = [
+  { id: 'editorial', labelKey: 'poseEditorial', icon: 'accessibility' },
+  { id: 'walk', labelKey: 'poseWalk', icon: 'directions_walk' },
+  { id: 'turn', labelKey: 'poseTurn', icon: '360' },
+  { id: 'neutral', labelKey: 'poseNeutral', icon: 'straighten' },
 ];
 
-const SLOT_DISPLAY_NAMES: Record<GarmentSlot, string> = {
-  outerwear: 'Outerwear',
-  top: 'Top',
-  bottom: 'Bottom',
-  dress: 'Dress',
-  footwear: 'Footwear',
-  accessory: 'Eyewear',
+const ZONE_LABEL_KEYS: Record<ZoneFitItem['zone'], TranslationKey> = {
+  chest: 'zoneChest',
+  waist: 'zoneWaist',
+  hips: 'zoneHips',
+  footwear: 'zoneFootwear',
+};
+
+const FIT_STATUS_KEYS: Record<FitZoneStatus, TranslationKey> = {
+  snug: 'fitStatusSnug',
+  tailored: 'fitStatusTailored',
+  ideal: 'fitStatusIdeal',
+  relaxed: 'fitStatusRelaxed',
+};
+
+const SLOT_FILTERS: readonly { id: 'all' | GarmentSlot; labelKey: TranslationKey }[] = [
+  { id: 'all', labelKey: 'allPieces' },
+  { id: 'outerwear', labelKey: 'outerwear' },
+  { id: 'top', labelKey: 'tops' },
+  { id: 'bottom', labelKey: 'bottoms' },
+  { id: 'dress', labelKey: 'dresses' },
+  { id: 'footwear', labelKey: 'footwear' },
+  { id: 'accessory', labelKey: 'eyewear' },
+];
+
+const SLOT_LABEL_KEYS: Record<GarmentSlot, TranslationKey> = {
+  outerwear: 'outerwear',
+  top: 'tops',
+  bottom: 'bottoms',
+  dress: 'dresses',
+  footwear: 'footwear',
+  accessory: 'eyewear',
 };
 
 @Component({
   selector: 'app-try-on-studio',
   imports: [RouterLink, MatIconModule, ReactiveFormsModule, SizeGuideModal],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '(document:fullscreenchange)': 'onFullscreenChange()',
+    '(document:webkitfullscreenchange)': 'onFullscreenChange()',
+  },
   template: `
     <div class="min-h-screen bg-[#F4EFE7] pt-16 text-[#181614]">
       <!-- Compact Studio Header Bar -->
@@ -94,7 +127,7 @@ const SLOT_DISPLAY_NAMES: Record<GarmentSlot, string> = {
               <span class="text-[#6F665B]">VALID Digital Humans · Rig v2.0</span>
             </div>
             <h1 class="font-display text-xl font-medium tracking-tight text-[#181614] sm:text-2xl">
-              3D Avatar Try-On &amp; Outfit Builder
+              {{ prefs.t('tryOnHeaderTitle') }}
             </h1>
           </div>
 
@@ -136,7 +169,7 @@ const SLOT_DISPLAY_NAMES: Record<GarmentSlot, string> = {
               <mat-icon class="!h-4 !w-4 !text-[15px]">
                 {{ force2DFallback() ? 'view_in_ar' : 'photo_camera' }}
               </mat-icon>
-              <span>{{ force2DFallback() ? '3D Runway' : '2D Preview' }}</span>
+              <span>{{ force2DFallback() ? prefs.t('runway3d') : prefs.t('preview2d') }}</span>
             </button>
           </div>
         </div>
@@ -176,7 +209,7 @@ const SLOT_DISPLAY_NAMES: Record<GarmentSlot, string> = {
             [class.text-white]="mobileTab() === 'stage'"
             [class.text-[#5C544B]]="mobileTab() !== 'stage'"
           >
-            3D Runway
+            {{ prefs.t('runway3d') }}
           </button>
           <button
             type="button"
@@ -186,7 +219,7 @@ const SLOT_DISPLAY_NAMES: Record<GarmentSlot, string> = {
             [class.text-white]="mobileTab() === 'models'"
             [class.text-[#5C544B]]="mobileTab() !== 'models'"
           >
-            Models ({{ tryOn.avatars.length }})
+            {{ prefs.t('modelsLabel') }} ({{ tryOn.avatars.length }})
           </button>
           <button
             type="button"
@@ -196,7 +229,7 @@ const SLOT_DISPLAY_NAMES: Record<GarmentSlot, string> = {
             [class.text-white]="mobileTab() === 'wardrobe'"
             [class.text-[#5C544B]]="mobileTab() !== 'wardrobe'"
           >
-            Wardrobe ({{ tryOn.wornCount() }})
+            {{ prefs.t('wardrobe') }} ({{ tryOn.wornCount() }})
           </button>
         </div>
       </div>
@@ -264,9 +297,166 @@ const SLOT_DISPLAY_NAMES: Record<GarmentSlot, string> = {
             }
           </div>
 
+          <!-- Body Measurements & Fit Recommendation Panel -->
+          <details class="border-t border-[#181614]/10 px-4 py-3 text-xs text-[#5C544B]">
+            <summary class="flex cursor-pointer items-center justify-between font-semibold uppercase tracking-[0.14em] text-[#181614] hover:text-[#8E6C34]">
+              <span class="inline-flex items-center gap-1.5">
+                <mat-icon class="!h-4 !w-4 !text-[15px] text-[#8E6C34]">straighten</mat-icon>
+                <span>{{ prefs.t('myMeasurements') }}</span>
+              </span>
+              <span class="rounded-md bg-[#EFE9DF] px-1.5 py-0.5 text-[10px] font-semibold text-[#6B4F1F]">
+                {{ tryOn.measurementRecommendation().apparelSize }}
+              </span>
+            </summary>
+
+            <form
+              [formGroup]="measurementsForm"
+              class="mt-3 space-y-2.5"
+              aria-label="Body measurements"
+            >
+              <div class="grid grid-cols-2 gap-2">
+                <label class="block">
+                  <span class="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#6F665B]">
+                    {{ prefs.t('heightCm') }}
+                  </span>
+                  <input
+                    type="number"
+                    min="145"
+                    max="205"
+                    formControlName="heightCm"
+                    class="mt-1 w-full rounded-lg border border-[#181614]/15 bg-white px-2 py-1 text-xs text-[#181614] focus:border-[#181614] focus:outline-none"
+                  />
+                </label>
+                <label class="block">
+                  <span class="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#6F665B]">
+                    {{ prefs.t('chestCm') }}
+                  </span>
+                  <input
+                    type="number"
+                    min="75"
+                    max="130"
+                    formControlName="chestCm"
+                    class="mt-1 w-full rounded-lg border border-[#181614]/15 bg-white px-2 py-1 text-xs text-[#181614] focus:border-[#181614] focus:outline-none"
+                  />
+                </label>
+                <label class="block">
+                  <span class="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#6F665B]">
+                    {{ prefs.t('waistCm') }}
+                  </span>
+                  <input
+                    type="number"
+                    min="58"
+                    max="118"
+                    formControlName="waistCm"
+                    class="mt-1 w-full rounded-lg border border-[#181614]/15 bg-white px-2 py-1 text-xs text-[#181614] focus:border-[#181614] focus:outline-none"
+                  />
+                </label>
+                <label class="block">
+                  <span class="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#6F665B]">
+                    {{ prefs.t('hipCm') }}
+                  </span>
+                  <input
+                    type="number"
+                    min="80"
+                    max="136"
+                    formControlName="hipCm"
+                    class="mt-1 w-full rounded-lg border border-[#181614]/15 bg-white px-2 py-1 text-xs text-[#181614] focus:border-[#181614] focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              <label class="block">
+                <span class="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#6F665B]">
+                  {{ prefs.t('footLengthCm') }}
+                </span>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="22"
+                  max="31"
+                  formControlName="footLengthCm"
+                  class="mt-1 w-full rounded-lg border border-[#181614]/15 bg-white px-2 py-1 text-xs text-[#181614] focus:border-[#181614] focus:outline-none"
+                />
+              </label>
+
+              <div>
+                <span class="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#6F665B]">
+                  {{ prefs.t('fitPreference') }}
+                </span>
+                <div class="mt-1 grid grid-cols-3 gap-1">
+                  @for (pref of fitPreferences; track pref.id) {
+                    <button
+                      type="button"
+                      (click)="setFitPreference(pref.id)"
+                      class="rounded-lg border px-1.5 py-1 text-[10px] font-medium transition-colors"
+                      [class.border-[#181614]]="tryOn.bodyMeasurements().fitPreference === pref.id"
+                      [class.bg-[#181614]]="tryOn.bodyMeasurements().fitPreference === pref.id"
+                      [class.text-white]="tryOn.bodyMeasurements().fitPreference === pref.id"
+                      [class.border-[#181614]/12]="tryOn.bodyMeasurements().fitPreference !== pref.id"
+                      [class.bg-white]="tryOn.bodyMeasurements().fitPreference !== pref.id"
+                      [class.text-[#5C544B]]="tryOn.bodyMeasurements().fitPreference !== pref.id"
+                    >
+                      {{ prefs.t(pref.labelKey) }}
+                    </button>
+                  }
+                </div>
+              </div>
+
+              @let rec = tryOn.measurementRecommendation();
+              @let fitAssessment = tryOn.zoneFitAssessment();
+              <div class="rounded-xl border border-[#B08948]/25 bg-[#FBF4E4] px-2.5 py-2 text-[11px] text-[#59421B]">
+                <p class="font-semibold">
+                  {{ prefs.t('recommendedFit') }}: {{ rec.apparelSize }} · {{ formatShoeSize(rec.shoeSizeEu, tryOn.shoeSizeSystem()) }}
+                </p>
+                <p class="mt-0.5 text-[10px]">
+                  {{ prefs.t('recommendedModel') }}: {{ rec.recommendedAvatarName }}
+                </p>
+              </div>
+
+              <!-- Unboxed Zone-by-Zone Fit Comfort Breakdown -->
+              <div class="border-t border-[#181614]/10 pt-2">
+                <p class="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#6F665B]">
+                  {{ prefs.t('fitAssessmentTitle') }} · {{ fitAssessment.apparelSize }}
+                </p>
+                <dl class="mt-1.5 divide-y divide-[#181614]/8 text-[11px]">
+                  @for (z of fitAssessment.zones; track z.zone) {
+                    <div class="flex items-center justify-between py-1">
+                      <dt class="text-[#5C544B]">{{ zoneLabel(z.zone) }}</dt>
+                      <dd
+                        class="font-medium tabular-nums"
+                        [class.text-emerald-800]="z.status === 'ideal'"
+                        [class.text-[#8E6C34]]="z.status === 'tailored' || z.status === 'relaxed'"
+                        [class.text-amber-800]="z.status === 'snug'"
+                      >
+                        {{ fitStatusLabel(z.status) }}
+                      </dd>
+                    </div>
+                  }
+                </dl>
+              </div>
+
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  (click)="onApplyRecommendedFit()"
+                  class="flex-1 rounded-xl bg-[#181614] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#312C27] cursor-pointer"
+                >
+                  {{ prefs.t('applyRecommendedFit') }}
+                </button>
+                <button
+                  type="button"
+                  (click)="onResetMeasurements()"
+                  class="rounded-xl border border-[#181614]/15 bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#5C544B] hover:border-[#181614] cursor-pointer"
+                >
+                  {{ prefs.t('resetMeasurements') }}
+                </button>
+              </div>
+            </form>
+          </details>
+
           <details class="mt-auto border-t border-[#181614]/10 px-4 py-3 text-[11px] text-[#6F665B]">
             <summary class="cursor-pointer font-semibold uppercase tracking-[0.14em] text-[#5C544B] hover:text-[#181614]">
-              3D Asset Licenses &amp; Credits
+              {{ prefs.t('assetCredits') }}
             </summary>
             <ul class="mt-2 space-y-1.5 leading-relaxed">
               <li>
@@ -428,10 +618,9 @@ const SLOT_DISPLAY_NAMES: Record<GarmentSlot, string> = {
                 <div class="absolute inset-0 flex items-center justify-center bg-[#F3EEE6]/95 p-6">
                   <div class="max-w-sm rounded-2xl border border-[#181614]/15 bg-white p-6 text-center shadow-md">
                     <mat-icon class="!h-8 !w-8 !text-[32px] text-[#9A7130]">warning</mat-icon>
-                    <h2 class="mt-2 font-display text-lg font-medium">3D Graphics Context Paused</h2>
+                    <h2 class="mt-2 font-display text-lg font-medium">{{ prefs.t('webglPausedTitle') }}</h2>
                     <p class="mt-1 text-xs text-[#6F665B]">
-                      Your browser temporarily paused WebGL rendering. Reload the 3D runway or
-                      continue styling in 2D Preview mode.
+                      {{ prefs.t('webglPausedBody') }}
                     </p>
                     <div class="mt-4 flex justify-center gap-2">
                       <button
@@ -439,14 +628,14 @@ const SLOT_DISPLAY_NAMES: Record<GarmentSlot, string> = {
                         (click)="retryWebGL()"
                         class="rounded-xl bg-[#181614] px-4 py-2 text-xs font-semibold text-white"
                       >
-                        Restore 3D
+                        {{ prefs.t('restore3d') }}
                       </button>
                       <button
                         type="button"
                         (click)="force2DFallback.set(true)"
                         class="rounded-xl border border-[#181614]/15 bg-white px-4 py-2 text-xs font-semibold text-[#181614]"
                       >
-                        Use 2D Preview
+                        {{ prefs.t('use2dPreview') }}
                       </button>
                     </div>
                   </div>
@@ -499,7 +688,7 @@ const SLOT_DISPLAY_NAMES: Record<GarmentSlot, string> = {
             }
           </div>
 
-          <!-- Bottom Camera Angle Preset Strip -->
+          <!-- Bottom Camera Angle & Studio Pose Preset Strip -->
           <div class="border-t border-[#181614]/10 bg-[#FAF7F2] px-3.5 py-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Camera angle presets">
@@ -519,7 +708,37 @@ const SLOT_DISPLAY_NAMES: Record<GarmentSlot, string> = {
                     [class.hover:border-[#181614]]="!active"
                   >
                     <mat-icon class="!h-3.5 !w-3.5 !text-[14px]">{{ preset.icon }}</mat-icon>
-                    <span>{{ preset.label }}</span>
+                    <span>{{ prefs.t(preset.labelKey) }}</span>
+                  </button>
+                }
+              </div>
+
+              <!-- Studio Pose / Motion Selector -->
+              <div
+                class="flex flex-wrap items-center gap-1"
+                role="group"
+                [attr.aria-label]="prefs.t('poseLabel')"
+              >
+                <span class="mr-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#6F665B]">
+                  {{ prefs.t('poseLabel') }}
+                </span>
+                @for (pose of poseOptions; track pose.id) {
+                  @let poseActive = tryOn.activePose() === pose.id;
+                  <button
+                    type="button"
+                    (click)="selectPoseMode(pose.id)"
+                    [attr.aria-pressed]="poseActive"
+                    class="inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+                    [class.border-[#181614]]="poseActive"
+                    [class.bg-[#181614]]="poseActive"
+                    [class.text-white]="poseActive"
+                    [class.border-[#181614]/12]="!poseActive"
+                    [class.bg-white]="!poseActive"
+                    [class.text-[#4B443D]]="!poseActive"
+                    [class.hover:border-[#181614]]="!poseActive"
+                  >
+                    <mat-icon class="!h-3.5 !w-3.5 !text-[14px]">{{ pose.icon }}</mat-icon>
+                    <span>{{ prefs.t(pose.labelKey) }}</span>
                   </button>
                 }
               </div>
@@ -592,7 +811,7 @@ const SLOT_DISPLAY_NAMES: Record<GarmentSlot, string> = {
                   [class.bg-white]="tryOn.activeCategoryFilter() !== f.id"
                   [class.text-[#5C544B]]="tryOn.activeCategoryFilter() !== f.id"
                 >
-                  {{ f.label }}
+                  {{ prefs.t(f.labelKey) }}
                 </button>
               }
             </div>
@@ -945,6 +1164,7 @@ export class TryOnStudioPage implements AfterViewInit, OnDestroy {
   private readonly stageHost = viewChild<ElementRef<HTMLElement>>('stageHost');
 
   protected readonly slotFilters = SLOT_FILTERS;
+  protected readonly poseOptions = POSE_OPTIONS;
   protected readonly qualityOptions: readonly QualityProfile[] = [
     'high',
     'balanced',
@@ -973,6 +1193,20 @@ export class TryOnStudioPage implements AfterViewInit, OnDestroy {
   });
 
   protected readonly lookNameControl = new FormControl<string>('', { nonNullable: true });
+  protected readonly fitPreferences: readonly { id: FitPreference; labelKey: TranslationKey }[] = [
+    { id: 'tailored', labelKey: 'tailoredFit' },
+    { id: 'regular', labelKey: 'regularFit' },
+    { id: 'relaxed', labelKey: 'relaxedFit' },
+  ];
+  protected readonly measurementsForm = new FormGroup({
+    heightCm: new FormControl<number>(this.tryOn.bodyMeasurements().heightCm, { nonNullable: true }),
+    chestCm: new FormControl<number>(this.tryOn.bodyMeasurements().chestCm, { nonNullable: true }),
+    waistCm: new FormControl<number>(this.tryOn.bodyMeasurements().waistCm, { nonNullable: true }),
+    hipCm: new FormControl<number>(this.tryOn.bodyMeasurements().hipCm, { nonNullable: true }),
+    footLengthCm: new FormControl<number>(this.tryOn.bodyMeasurements().footLengthCm, {
+      nonNullable: true,
+    }),
+  });
 
   // Local per-garment draft selections before clicking "Wear on Model"
   private readonly draftVariants = signal<Record<string, string>>({});
@@ -992,6 +1226,7 @@ export class TryOnStudioPage implements AfterViewInit, OnDestroy {
       slot: item.slot,
       garment: item.garment,
       tintHex: item.variant.threeTintHex || item.variant.swatchHex,
+      isDefaultVariant: item.entry.variantId === item.garment.defaultVariantId,
       size: item.entry.size,
       shoeWidth: item.entry.shoeWidth,
     })),
@@ -1036,14 +1271,55 @@ export class TryOnStudioPage implements AfterViewInit, OnDestroy {
       });
     });
 
-    // Reactively sync camera preset & auto-rotate
+    // Sync measurements form values into TryOnStore
+    this.measurementsForm.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((val) => {
+        this.tryOn.updateBodyMeasurements({
+          heightCm: Number(val.heightCm),
+          chestCm: Number(val.chestCm),
+          waistCm: Number(val.waistCm),
+          hipCm: Number(val.hipCm),
+          footLengthCm: Number(val.footLengthCm),
+        });
+      });
+
+    // Reactively sync camera preset (kept separate from autoRotate so toggling play/pause never snaps camera back)
     effect(() => {
       const preset = this.tryOn.activeViewPreset();
-      const auto = this.tryOn.autoRotate();
       untracked(() => {
         if (this.engine) {
           this.engine.setViewPreset(preset);
+        }
+      });
+    });
+
+    // Reactively sync auto-rotation independently of view preset
+    effect(() => {
+      const auto = this.tryOn.autoRotate();
+      untracked(() => {
+        if (this.engine) {
           this.engine.setAutoRotate(auto);
+        }
+      });
+    });
+
+    // Reactively sync user body measurements for visual proportion ease calibration
+    effect(() => {
+      const measurements = this.tryOn.bodyMeasurements();
+      untracked(() => {
+        if (this.engine) {
+          this.engine.setBodyMeasurements(measurements);
+        }
+      });
+    });
+
+    // Reactively sync studio pose mode ('editorial', 'walk', 'turn', 'neutral')
+    effect(() => {
+      const pose = this.tryOn.activePose();
+      untracked(() => {
+        if (this.engine) {
+          this.engine.setPoseMode(pose);
         }
       });
     });
@@ -1096,19 +1372,27 @@ export class TryOnStudioPage implements AfterViewInit, OnDestroy {
 
     this.teardownEngine();
 
-    this.engine = new TryOnStudioEngine(
-      container,
-      this.assetLoader,
-      this.state.qualityProfile(),
-      {
-        onTelemetry: (t) => this.telemetry.set(t),
-        onAssetError: (msg) => this.assetErrorMessage.set(msg),
-        onWebGLContextLost: () =>
-          this.assetErrorMessage.set('WebGL context lost — click Restore 3D.'),
-        onWebGLContextRestored: () => this.assetErrorMessage.set(null),
-      },
-      support.isSoftwareGl,
-    );
+    try {
+      this.engine = new TryOnStudioEngine(
+        container,
+        this.assetLoader,
+        this.state.qualityProfile(),
+        {
+          onTelemetry: (t) => this.telemetry.set(t),
+          onAssetError: (msg) => this.assetErrorMessage.set(msg),
+          onWebGLContextLost: () =>
+            this.assetErrorMessage.set('WebGL context lost — click Restore 3D.'),
+          onWebGLContextRestored: () => this.assetErrorMessage.set(null),
+        },
+        support.isSoftwareGl,
+      );
+    } catch {
+      this.webglSupported.set(false);
+      this.webglUnavailableReason.set(
+        'Could not initialize 3D WebGL renderer — displaying 2D Studio Lookbook fallback.',
+      );
+      return;
+    }
 
     if (isPlatformBrowser(this.platformId)) {
       (
@@ -1116,6 +1400,8 @@ export class TryOnStudioPage implements AfterViewInit, OnDestroy {
       ).__gebeyaTryOnDebug = () => this.engine?.getDebugSnapshot() ?? null;
     }
 
+    this.engine.setBodyMeasurements(this.tryOn.bodyMeasurements());
+    this.engine.setPoseMode(this.tryOn.activePose());
     this.engine.setViewPreset(this.tryOn.activeViewPreset());
     this.engine.setAutoRotate(this.tryOn.autoRotate());
     await this.engine.setAvatar(this.tryOn.selectedAvatar());
@@ -1146,6 +1432,19 @@ export class TryOnStudioPage implements AfterViewInit, OnDestroy {
   protected selectViewPreset(preset: TryOnViewPreset): void {
     this.tryOn.setViewPreset(preset);
     this.engine?.setViewPreset(preset);
+  }
+
+  protected selectPoseMode(pose: TryOnPoseMode): void {
+    this.tryOn.setPoseMode(pose);
+    this.engine?.setPoseMode(pose);
+  }
+
+  protected zoneLabel(zone: ZoneFitItem['zone']): string {
+    return this.prefs.t(ZONE_LABEL_KEYS[zone]);
+  }
+
+  protected fitStatusLabel(status: FitZoneStatus): string {
+    return this.prefs.t(FIT_STATUS_KEYS[status]);
   }
 
   protected setFootwearFocus(enabled: boolean): void {
@@ -1189,12 +1488,48 @@ export class TryOnStudioPage implements AfterViewInit, OnDestroy {
     const el = this.stageHost()?.nativeElement;
     if (!el) return;
     if (document.fullscreenElement) {
-      void document.exitFullscreen?.();
-      this.isFullscreen.set(false);
+      void document.exitFullscreen?.().catch(() => {
+        this.onFullscreenChange();
+      });
     } else if (el.requestFullscreen) {
-      void el.requestFullscreen();
-      this.isFullscreen.set(true);
+      void el.requestFullscreen().catch(() => {
+        this.onFullscreenChange();
+      });
     }
+  }
+
+  protected onFullscreenChange(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    const el = this.stageHost()?.nativeElement;
+    const active = Boolean(el && document.fullscreenElement === el);
+    this.isFullscreen.set(active);
+    this.engine?.handleResize();
+  }
+
+  protected setFitPreference(pref: FitPreference): void {
+    this.tryOn.updateBodyMeasurements({ fitPreference: pref });
+  }
+
+  protected onApplyRecommendedFit(): void {
+    const rec = this.tryOn.applyRecommendedSizesToOutfit();
+    this.showFeedback(
+      `${this.prefs.t('recommendedFit')}: ${rec.apparelSize} · ${rec.recommendedAvatarName}`,
+    );
+  }
+
+  protected onResetMeasurements(): void {
+    this.tryOn.resetBodyMeasurements();
+    const m = this.tryOn.bodyMeasurements();
+    this.measurementsForm.setValue(
+      {
+        heightCm: m.heightCm,
+        chestCm: m.chestCm,
+        waistCm: m.waistCm,
+        hipCm: m.hipCm,
+        footLengthCm: m.footLengthCm,
+      },
+      { emitEvent: false },
+    );
   }
 
   protected openSizeGuide(tab: 'apparel' | 'footwear'): void {
@@ -1203,7 +1538,7 @@ export class TryOnStudioPage implements AfterViewInit, OnDestroy {
   }
 
   protected slotLabel(slot: GarmentSlot): string {
-    return SLOT_DISPLAY_NAMES[slot] ?? slot;
+    return this.prefs.t(SLOT_LABEL_KEYS[slot] ?? 'allPieces');
   }
 
   protected formatShoeSize(euLabel: string, system: ShoeSizeSystem): string {

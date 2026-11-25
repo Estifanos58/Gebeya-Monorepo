@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
+import { SELLER_ASSET_UPLOAD_SPEC } from '../models/asset-management';
 import { PreferencesService } from '../services/preferences';
 
 interface DisplayRegisterAsset {
@@ -149,18 +150,49 @@ interface CreditEntry {
         </div>
 
         <!-- Representation Clarity Callout -->
-        <div class="mt-6 rounded-2xl border border-[#B08948]/35 bg-[#FAF8F5] p-5 text-xs leading-relaxed text-[#524C44]">
-          <p class="font-semibold uppercase tracking-[0.16em] text-[#8E6C34]">
-            Illustrative 3D Previews &amp; Seller Asset Support
-          </p>
-          <p class="mt-1.5">
-            Catalog product previews in this frontend demonstration use open-licensed representative
-            3D models (marked <strong class="text-[#171513]">Illustrative 3D preview</strong>) so
-            shoppers can inspect silhouettes, materials, and proportions in real time. Actual
-            products from independent houses may differ. The catalog schema also supports
-            seller-supplied exact 3D scans (<code class="font-mono text-[#171513]">modelRepresentation: 'exact'</code>)
-            when verified merchant assets are provided.
-          </p>
+        <div class="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <div class="lg:col-span-7 rounded-2xl border border-[#B08948]/35 bg-[#FAF8F5] p-5 text-xs leading-relaxed text-[#524C44]">
+            <p class="font-semibold uppercase tracking-[0.16em] text-[#8E6C34]">
+              Illustrative 3D Previews &amp; Seller Asset Support
+            </p>
+            <p class="mt-1.5">
+              Catalog product previews in this frontend demonstration use open-licensed representative
+              3D models (marked <strong class="text-[#171513]">Illustrative 3D preview</strong>) so
+              shoppers can inspect silhouettes, materials, and proportions in real time. Actual
+              products from independent houses may differ. The catalog schema also supports
+              seller-supplied exact 3D scans (<code class="font-mono text-[#171513]">modelRepresentation: 'exact'</code>)
+              when verified merchant assets are provided.
+            </p>
+          </div>
+
+          <div class="lg:col-span-5 rounded-2xl border border-[#171513]/10 bg-[#FAF8F5] p-5 text-xs leading-relaxed text-[#524C44]">
+            <p class="font-semibold uppercase tracking-[0.16em] text-[#171513]">
+              {{ prefs.t('sellerUploadReadyTitle') }}
+            </p>
+            <dl class="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px]">
+              <div>
+                <dt class="text-[#686259]">Format &amp; Budget</dt>
+                <dd class="font-medium text-[#171513]">
+                  GLB 2.0 · ≤ {{ (sellerSpec.maxDisplayFileBytes / (1024 * 1024)).toFixed(0) }} MB ·
+                  LOD ≤ {{ lodTrianglePct }}% tris
+                </dd>
+              </div>
+              <div>
+                <dt class="text-[#686259]">Tint Material</dt>
+                <dd class="font-mono font-medium text-[#171513]">{{ sellerSpec.primaryTintMaterialToken }}</dd>
+              </div>
+              <div>
+                <dt class="text-[#686259]">Wearable Rig</dt>
+                <dd class="font-medium text-[#171513]">
+                  {{ sellerSpec.requiredWearableSkeletonId }} ({{ sellerSpec.requiredWearableBones.length }} bones)
+                </dd>
+              </div>
+              <div>
+                <dt class="text-[#686259]">Verification</dt>
+                <dd class="font-medium text-[#171513]">Client GLB validator + exact SKU review</dd>
+              </div>
+            </dl>
+          </div>
         </div>
 
         <!-- Filter Tabs + Summary Counts -->
@@ -309,6 +341,10 @@ interface CreditEntry {
 export class AssetCreditsPage implements OnInit {
   private readonly platformId = inject(PLATFORM_ID);
   protected readonly prefs = inject(PreferencesService);
+  protected readonly sellerSpec = SELLER_ASSET_UPLOAD_SPEC;
+  protected readonly lodTrianglePct = Math.round(
+    SELLER_ASSET_UPLOAD_SPEC.recommendedLodTriangleRatio * 100,
+  );
 
   protected readonly loading = signal<boolean>(true);
   protected readonly loadError = signal<string | null>(null);

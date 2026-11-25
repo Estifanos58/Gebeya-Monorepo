@@ -676,8 +676,21 @@ export class ShowroomEngine {
 
   private readonly onContextRestored = (): void => {
     this.contextLostActive = false;
-    if (this.renderer && this.renderer.shadowMap.enabled) {
-      this.renderer.shadowMap.needsUpdate = true;
+    if (this.renderer && this.scene) {
+      try {
+        this.envTarget?.dispose();
+        const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+        const roomEnv = new RoomEnvironment();
+        this.envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+        roomEnv.dispose();
+        this.scene.environment = this.envTarget.texture;
+        pmremGenerator.dispose();
+      } catch {
+        this.envTarget = null;
+      }
+      if (this.renderer.shadowMap.enabled) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
     }
     this.callbacks.onContextRestored?.();
     this.requestRender();

@@ -312,6 +312,8 @@ export class ProductViewerEngine {
 
   setViewPreset(preset: ProductViewPreset): void {
     if (!this.camera || !this.controls) return;
+    // Fixed camera angles stop turntable auto-rotation so the selected side stays locked
+    this.autoRotate = false;
     this.anchor.rotation.y = 0;
     const d = this.framingDistance;
     const c = this.framingCenter;
@@ -332,6 +334,20 @@ export class ProductViewerEngine {
     }
     this.transitionActive = true;
     this.requestRender();
+  }
+
+  getStateSnapshot(): {
+    autoRotate: boolean;
+    transitionActive: boolean;
+    hasModel: boolean;
+    contextLost: boolean;
+  } {
+    return {
+      autoRotate: this.autoRotate,
+      transitionActive: this.transitionActive,
+      hasModel: this.activeHandle !== null,
+      contextLost: this.contextLostActive,
+    };
   }
 
   setAutoRotate(enabled: boolean): void {
@@ -463,8 +479,21 @@ export class ProductViewerEngine {
 
   private readonly onContextRestored = (): void => {
     this.contextLostActive = false;
-    if (this.renderer && this.renderer.shadowMap.enabled) {
-      this.renderer.shadowMap.needsUpdate = true;
+    if (this.renderer && this.scene) {
+      try {
+        this.envTarget?.dispose();
+        const pmrem = new THREE.PMREMGenerator(this.renderer);
+        const env = new RoomEnvironment();
+        this.envTarget = pmrem.fromScene(env, 0.04);
+        env.dispose();
+        this.scene.environment = this.envTarget.texture;
+        pmrem.dispose();
+      } catch {
+        this.envTarget = null;
+      }
+      if (this.renderer.shadowMap.enabled) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
     }
     this.callbacks.onContextRestored();
     this.updatePauseState();
@@ -480,7 +509,7 @@ export class ProductViewerEngine {
     }
   };
 
-  private handleResize(): void {
+  handleResize(): void {
     if (!this.renderer || !this.camera || this.disposed) return;
     const w = Math.max(this.container.clientWidth, 240);
     const h = Math.max(this.container.clientHeight, 240);

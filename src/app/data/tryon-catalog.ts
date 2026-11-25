@@ -186,8 +186,8 @@ const WEARABLE_SPECS: readonly WearableSpecSeed[] = [
     defaultSize: 'M',
     availableSizes: ['XS', 'S', 'M', 'L', 'XL'],
     license: 'CC-BY-4.0',
-    creator: 'Manun (Objaverse / Sketchfab) + Poly Haven CC0 Wool PBR',
-    source: 'Objaverse Clean — 3dinktober2019-coat (re-rigged to valid-humanoid-v2)',
+    creator: 'nicoletabb (Objaverse / Sketchfab) + Poly Haven CC0 Wool PBR',
+    source: 'Objaverse Clean — tan-woman-s-coat-e31287fe (re-rigged to valid-humanoid-v2)',
     licenseUrl: CC_BY_4_URL,
   },
   {
@@ -299,9 +299,22 @@ const WEARABLE_SPECS: readonly WearableSpecSeed[] = [
   },
 ];
 
+const TEMPLATE_SPEC_BY_DISPLAY_URL = new Map<string, WearableSpecSeed>([
+  ['/assets/models/shemma-overcoat.glb', WEARABLE_SPECS[0]],
+  ['/assets/models/obsidian-blazer.glb', WEARABLE_SPECS[1]],
+  ['/assets/models/linen-tunic-shirt.glb', WEARABLE_SPECS[2]],
+  ['/assets/models/pleated-trousers.glb', WEARABLE_SPECS[3]],
+  ['/assets/models/habesha-midi-dress.glb', WEARABLE_SPECS[4]],
+  ['/assets/models/chelsea-boot.glb', WEARABLE_SPECS[5]],
+  ['/assets/models/court-sneaker.glb', WEARABLE_SPECS[6]],
+  ['/assets/models/horizon-sunglasses.glb', WEARABLE_SPECS[7]],
+]);
+
 /**
  * Builds the verified list of rigged wearable garments bound to real catalog products.
- * Products without a dedicated rigged wearable GLB are intentionally excluded.
+ * Includes the 8 flagship wearables plus curated independent-house pieces across fashion,
+ * footwear, and eyewear accessories that map directly to a verified rigged wearable GLB.
+ * Non-wearable products (leather bags, jewelry, ceramics, watches) are strictly excluded.
  */
 export function buildWearableGarmentCatalog(products: readonly Product[]): WearableGarment[] {
   const byId = new Map<string, Product>();
@@ -310,11 +323,12 @@ export function buildWearableGarmentCatalog(products: readonly Product[]): Weara
   }
 
   const wearables: WearableGarment[] = [];
-  for (const spec of WEARABLE_SPECS) {
-    const product = byId.get(spec.productId);
-    if (!product) continue;
+  const includedProductIds = new Set<string>();
+
+  const pushWearable = (product: Product, spec: WearableSpecSeed, customId?: string) => {
+    includedProductIds.add(product.id);
     wearables.push({
-      id: spec.id,
+      id: customId ?? spec.id,
       productId: product.id,
       productSlug: product.slug,
       vendorId: product.vendorId,
@@ -337,6 +351,27 @@ export function buildWearableGarmentCatalog(products: readonly Product[]): Weara
       source: spec.source,
       licenseUrl: spec.licenseUrl,
     });
+  };
+
+  // 1. Flagship wearables (exact stable IDs)
+  for (const spec of WEARABLE_SPECS) {
+    const product = byId.get(spec.productId);
+    if (!product) continue;
+    pushWearable(product, spec);
   }
+
+  // 2. Curated partner-house wearables (1 additional house edition per wearable slot)
+  const extraBySlot = new Set<WearableGarment['garmentSlot']>();
+  for (const product of products) {
+    if (includedProductIds.has(product.id)) continue;
+    const displayUrl = product.displayModelUrl ?? product.modelUrl;
+    if (!displayUrl) continue;
+    const templateSpec = TEMPLATE_SPEC_BY_DISPLAY_URL.get(displayUrl);
+    if (!templateSpec) continue;
+    if (extraBySlot.has(templateSpec.garmentSlot)) continue;
+    extraBySlot.add(templateSpec.garmentSlot);
+    pushWearable(product, templateSpec, `garment-${product.slug}`);
+  }
+
   return wearables;
 }

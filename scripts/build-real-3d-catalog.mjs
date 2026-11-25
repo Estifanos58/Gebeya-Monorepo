@@ -193,32 +193,33 @@ function getWearableModifications(cfg) {
 }
 
 /**
- * Canonical 22 core VALID bones matching all 6 MIT-licensed VALID digital human avatars.
+ * Canonical 22 core VALID bones measured directly from `avatar-selam.glb`
+ * (matching all 6 MIT-licensed VALID digital human avatars).
  * Units: meters, Y-up, facing +Z.
  */
 const CANONICAL_VALID_BONES = [
-  { name: 'Hips', parent: null, pos: [0, 0.98, -0.027] },
-  { name: 'Spine', parent: 'Hips', pos: [0, 1.07, -0.025] },
-  { name: 'Spine1', parent: 'Spine', pos: [0, 1.13, -0.022] },
-  { name: 'Spine2', parent: 'Spine1', pos: [0, 1.193, -0.02] },
-  { name: 'Neck', parent: 'Spine2', pos: [0, 1.454, 0.033] },
-  { name: 'Head', parent: 'Neck', pos: [0, 1.551, 0.059] },
-  { name: 'LeftShoulder', parent: 'Spine2', pos: [0.06, 1.4, 0.014] },
-  { name: 'LeftArm', parent: 'LeftShoulder', pos: [0.172, 1.402, 0.014] },
-  { name: 'LeftForeArm', parent: 'LeftArm', pos: [0.424, 1.423, -0.007] },
-  { name: 'LeftHand', parent: 'LeftForeArm', pos: [0.655, 1.423, -0.007] },
-  { name: 'RightShoulder', parent: 'Spine2', pos: [-0.06, 1.4, 0.014] },
-  { name: 'RightArm', parent: 'RightShoulder', pos: [-0.172, 1.402, 0.014] },
-  { name: 'RightForeArm', parent: 'RightArm', pos: [-0.424, 1.423, -0.007] },
-  { name: 'RightHand', parent: 'RightForeArm', pos: [-0.655, 1.423, -0.007] },
-  { name: 'LeftUpLeg', parent: 'Hips', pos: [0.095, 0.92, -0.01] },
-  { name: 'LeftLeg', parent: 'LeftUpLeg', pos: [0.088, 0.49, 0.015] },
-  { name: 'LeftFoot', parent: 'LeftLeg', pos: [0.08, 0.096, 0.03] },
-  { name: 'LeftToeBase', parent: 'LeftFoot', pos: [0.078, 0.036, 0.164] },
-  { name: 'RightUpLeg', parent: 'Hips', pos: [-0.095, 0.92, -0.01] },
-  { name: 'RightLeg', parent: 'RightUpLeg', pos: [-0.088, 0.49, 0.015] },
-  { name: 'RightFoot', parent: 'RightLeg', pos: [-0.08, 0.096, 0.03] },
-  { name: 'RightToeBase', parent: 'RightFoot', pos: [-0.078, 0.036, 0.164] },
+  { name: 'Hips', parent: null, pos: [0.0, 0.9801, -0.0274] },
+  { name: 'Spine', parent: 'Hips', pos: [0.0, 1.0231, -0.0274] },
+  { name: 'Spine1', parent: 'Spine', pos: [0.0, 1.1092, -0.0274] },
+  { name: 'Spine2', parent: 'Spine1', pos: [0.0, 1.1927, -0.0205] },
+  { name: 'Neck', parent: 'Spine2', pos: [0.0, 1.4541, 0.033] },
+  { name: 'Head', parent: 'Neck', pos: [0.0, 1.5508, 0.0593] },
+  { name: 'LeftShoulder', parent: 'Spine2', pos: [0.0332, 1.4187, 0.0064] },
+  { name: 'LeftArm', parent: 'LeftShoulder', pos: [0.1718, 1.4024, 0.0135] },
+  { name: 'LeftForeArm', parent: 'LeftArm', pos: [0.4236, 1.4229, -0.0069] },
+  { name: 'LeftHand', parent: 'LeftForeArm', pos: [0.652, 1.4085, 0.0074] },
+  { name: 'RightShoulder', parent: 'Spine2', pos: [-0.0332, 1.4187, 0.0064] },
+  { name: 'RightArm', parent: 'RightShoulder', pos: [-0.1718, 1.4024, 0.0135] },
+  { name: 'RightForeArm', parent: 'RightArm', pos: [-0.4236, 1.4229, -0.0069] },
+  { name: 'RightHand', parent: 'RightForeArm', pos: [-0.652, 1.4085, 0.0074] },
+  { name: 'LeftUpLeg', parent: 'Hips', pos: [0.0866, 0.9351, 0.0605] },
+  { name: 'LeftLeg', parent: 'LeftUpLeg', pos: [0.089, 0.5148, 0.0447] },
+  { name: 'LeftFoot', parent: 'LeftLeg', pos: [0.0798, 0.0962, 0.0299] },
+  { name: 'LeftToeBase', parent: 'LeftFoot', pos: [0.0777, 0.0359, 0.1638] },
+  { name: 'RightUpLeg', parent: 'Hips', pos: [-0.0866, 0.9351, 0.0605] },
+  { name: 'RightLeg', parent: 'RightUpLeg', pos: [-0.089, 0.5148, 0.0447] },
+  { name: 'RightFoot', parent: 'RightLeg', pos: [-0.0798, 0.0962, 0.0299] },
+  { name: 'RightToeBase', parent: 'RightFoot', pos: [-0.0777, 0.0359, 0.1638] },
 ];
 
 const BONE_IDX = Object.fromEntries(CANONICAL_VALID_BONES.map((b, i) => [b.name, i]));
@@ -1138,53 +1139,891 @@ function attachCanonicalSkinToDoc(doc, computeWeightsFn) {
   return doc;
 }
 
-/**
- * Smoothly rotates A-pose sleeves upward into VALID's horizontal T-pose arm axis
- * so that when VALID's `buildValidRunwayIdleClip` rotates arms down into relaxed A-pose,
- * the garment's real sleeves move naturally alongside the avatar's arms.
- */
-function liftSleevesToTPose(doc, { shoulderX = 0.165, shoulderY = 1.39, liftAngleRad = 0.95 }) {
-  transformAllVertices(doc, (p, n) => {
-    const absX = Math.abs(p[0]);
-    if (absX <= shoulderX - 0.02) return;
-    // Only lift arm region (above lower ribs)
-    if (p[1] < shoulderY - 0.48) return;
-
-    const side = p[0] >= 0 ? 1 : -1;
-    const t = Math.min(1, Math.max(0, (absX - (shoulderX - 0.02)) / 0.085));
-    const smoothT = t * t * (3 - 2 * t);
-    const angle = side * liftAngleRad * smoothT;
-    const c = Math.cos(angle);
-    const s = Math.sin(angle);
-
-    const pivX = side * shoulderX;
-    const pivY = shoulderY;
-    const dx = p[0] - pivX;
-    const dy = p[1] - pivY;
-    p[0] = pivX + dx * c - dy * s;
-    p[1] = pivY + dx * s + dy * c;
-
-    const nx = n[0];
-    const ny = n[1];
-    n[0] = nx * c - ny * s;
-    n[1] = nx * s + ny * c;
-  });
-}
-
 function smoothstep(edge0, edge1, x) {
   const t = Math.min(1, Math.max(0, (x - edge0) / Math.max(1e-6, edge1 - edge0)));
   return t * t * (3 - 2 * t);
 }
 
+function clamp(v, lo, hi) {
+  return Math.min(hi, Math.max(lo, v));
+}
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function mulMat4(a, b) {
+  const out = new Float32Array(16);
+  for (let c = 0; c < 4; c++) {
+    for (let r = 0; r < 4; r++) {
+      out[c * 4 + r] =
+        a[0 * 4 + r] * b[c * 4 + 0] +
+        a[1 * 4 + r] * b[c * 4 + 1] +
+        a[2 * 4 + r] * b[c * 4 + 2] +
+        a[3 * 4 + r] * b[c * 4 + 3];
+    }
+  }
+  return out;
+}
+
 /**
- * Smooth upper-body + sleeve skinning weights across VALID's torso & arm bones.
+ * Extracts exact skinned rest-pose body cross-sections from `avatar-selam.glb` so every
+ * wearable garment conforms directly to VALID's true anatomical surface envelope.
+ */
+async function extractCanonicalAvatarProfile(io) {
+  const avatarPath = path.join(AVATAR_DIR, 'avatar-selam.glb');
+  const doc = await io.read(avatarPath);
+  const root = doc.getRoot();
+  const meshNode = root
+    .listNodes()
+    .find((n) => n.getMesh() && n.getMesh().getName().includes('H_DDS'));
+  if (!meshNode) {
+    throw new Error('Could not find H_DDS mesh in canonical avatar-selam.glb');
+  }
+  const skin = meshNode.getSkin();
+  const joints = skin.listJoints();
+  const ibm = skin.getInverseBindMatrices().getArray();
+  const skinMats = joints.map((j, idx) => mulMat4(j.getWorldMatrix(), ibm.subarray(idx * 16, idx * 16 + 16)));
+
+  const pts = [];
+  for (const p of meshNode.getMesh().listPrimitives()) {
+    const pos = p.getAttribute('POSITION');
+    const jAttr = p.getAttribute('JOINTS_0');
+    const wAttr = p.getAttribute('WEIGHTS_0');
+    const v = [0, 0, 0];
+    const jv = [0, 0, 0, 0];
+    const wv = [0, 0, 0, 0];
+    for (let i = 0; i < pos.getCount(); i++) {
+      pos.getElement(i, v);
+      jAttr.getElement(i, jv);
+      wAttr.getElement(i, wv);
+      let sx = 0, sy = 0, sz = 0;
+      for (let k = 0; k < 4; k++) {
+        const w = wv[k];
+        if (w <= 0) continue;
+        const m = skinMats[jv[k]];
+        sx += w * (m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12]);
+        sy += w * (m[1] * v[0] + m[5] * v[1] + m[9] * v[2] + m[13]);
+        sz += w * (m[2] * v[0] + m[6] * v[1] + m[10] * v[2] + m[14]);
+      }
+      pts.push([sx, sy, sz]);
+    }
+  }
+
+  // 1. Torso slices (y = 0.84..1.48, step 0.02, excluding arms |x| > 0.215)
+  const torsoSlices = [];
+  for (let y = 0.84; y <= 1.485; y += 0.02) {
+    const maxAbsX = y > 1.32 ? 0.215 : 0.205;
+    const sl = pts.filter((p) => Math.abs(p[1] - y) <= 0.015 && Math.abs(p[0]) <= maxAbsX);
+    if (sl.length < 8) continue;
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const p of sl) {
+      if (p[0] < minX) minX = p[0];
+      if (p[0] > maxX) maxX = p[0];
+      if (p[2] < minZ) minZ = p[2];
+      if (p[2] > maxZ) maxZ = p[2];
+    }
+    torsoSlices.push({
+      y,
+      cx: 0,
+      cz: (minZ + maxZ) * 0.5,
+      rx: Math.max(0.06, (maxX - minX) * 0.5),
+      rz: Math.max(0.06, (maxZ - minZ) * 0.5),
+      minZ,
+      maxZ,
+    });
+  }
+
+  // 2. Arm slices (absX = 0.18..0.66, step 0.02, y in 1.30..1.52)
+  const armSlices = [];
+  for (let ax = 0.18; ax <= 0.665; ax += 0.02) {
+    const sl = pts.filter(
+      (p) => Math.abs(Math.abs(p[0]) - ax) <= 0.015 && p[1] >= 1.30 && p[1] <= 1.52,
+    );
+    if (sl.length < 6) continue;
+    let minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const p of sl) {
+      if (p[1] < minY) minY = p[1];
+      if (p[1] > maxY) maxY = p[1];
+      if (p[2] < minZ) minZ = p[2];
+      if (p[2] > maxZ) maxZ = p[2];
+    }
+    armSlices.push({
+      ax,
+      cy: (minY + maxY) * 0.5,
+      cz: (minZ + maxZ) * 0.5,
+      ry: Math.max(0.032, (maxY - minY) * 0.5),
+      rz: Math.max(0.032, (maxZ - minZ) * 0.5),
+    });
+  }
+
+  // 3. Leg slices (y = 0.06..0.92, step 0.02, +X side mirrored symmetrically)
+  const legSlices = [];
+  for (let y = 0.06; y <= 0.925; y += 0.02) {
+    const sl = pts.filter((p) => p[0] > 0.002 && Math.abs(p[1] - y) <= 0.015);
+    if (sl.length < 6) continue;
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const p of sl) {
+      if (p[0] < minX) minX = p[0];
+      if (p[0] > maxX) maxX = p[0];
+      if (p[2] < minZ) minZ = p[2];
+      if (p[2] > maxZ) maxZ = p[2];
+    }
+    legSlices.push({
+      y,
+      cx: (minX + maxX) * 0.5,
+      cz: (minZ + maxZ) * 0.5,
+      rx: Math.max(0.042, (maxX - minX) * 0.5),
+      rz: Math.max(0.048, (maxZ - minZ) * 0.5),
+    });
+  }
+
+  function sampleLinear(arr, key, val) {
+    if (val <= arr[0][key]) return arr[0];
+    if (val >= arr[arr.length - 1][key]) return arr[arr.length - 1];
+    for (let i = 0; i < arr.length - 1; i++) {
+      const a = arr[i];
+      const b = arr[i + 1];
+      if (val >= a[key] && val <= b[key]) {
+        const t = (val - a[key]) / Math.max(1e-6, b[key] - a[key]);
+        const out = {};
+        for (const k of Object.keys(a)) {
+          out[k] = lerp(a[k], b[k], t);
+        }
+        return out;
+      }
+    }
+    return arr[arr.length - 1];
+  }
+
+  return {
+    sampleTorso: (y) => sampleLinear(torsoSlices, 'y', y),
+    sampleArm: (ax) => sampleLinear(armSlices, 'ax', ax),
+    sampleLeg: (y, side) => {
+      const s = sampleLinear(legSlices, 'y', y);
+      return { ...s, cx: s.cx * (side >= 0 ? 1 : -1) };
+    },
+    noseBridge: { y: 1.599, z: 0.1485 },
+  };
+}
+
+/**
+ * Computes radial push-out against an elliptical cross-section (cx, cz, rx + pad, rz + pad).
+ */
+function pushOutsideEllipseXZ(p, cx, cz, rx, rz, padX, padZ) {
+  const dx = p[0] - cx;
+  const dz = p[2] - cz;
+  const ax = rx + padX;
+  const az = rz + padZ;
+  const norm = Math.hypot(dx / ax, dz / az);
+  if (norm < 1.0) {
+    if (norm < 1e-4) {
+      p[2] = cz + az;
+    } else {
+      const s = 1.0 / norm;
+      p[0] = cx + dx * s;
+      p[2] = cz + dz * s;
+    }
+  }
+}
+
+function pushOutsideArmTubeYZ(p, cy, cz, ry, rz, pad) {
+  const dy = p[1] - cy;
+  const dz = p[2] - cz;
+  const ay = ry + pad;
+  const az = rz + pad;
+  const norm = Math.hypot(dy / ay, dz / az);
+  if (norm < 1.0) {
+    if (norm < 1e-4) {
+      p[1] = cy + ay;
+    } else {
+      const s = 1.0 / norm;
+      p[1] = cy + dy * s;
+      p[2] = cz + dz * s;
+    }
+  }
+}
+
+/**
+ * Recomputes smooth vertex normals after anatomical refitting so folds and cloth lighting remain crisp.
+ */
+function recomputeDocNormals(doc) {
+  for (const mesh of doc.getRoot().listMeshes()) {
+    for (const prim of mesh.listPrimitives()) {
+      const pos = prim.getAttribute('POSITION');
+      const nor = prim.getAttribute('NORMAL');
+      if (!pos || !nor) continue;
+      const pArr = pos.getArray();
+      const count = pos.getCount();
+      const acc = new Float32Array(count * 3);
+      const idx = prim.getIndices();
+
+      const accumTri = (i0, i1, i2) => {
+        const ax = pArr[i0 * 3], ay = pArr[i0 * 3 + 1], az = pArr[i0 * 3 + 2];
+        const bx = pArr[i1 * 3], by = pArr[i1 * 3 + 1], bz = pArr[i1 * 3 + 2];
+        const cx = pArr[i2 * 3], cy = pArr[i2 * 3 + 1], cz = pArr[i2 * 3 + 2];
+        const e1x = bx - ax, e1y = by - ay, e1z = bz - az;
+        const e2x = cx - ax, e2y = cy - ay, e2z = cz - az;
+        const nx = e1y * e2z - e1z * e2y;
+        const ny = e1z * e2x - e1x * e2z;
+        const nz = e1x * e2y - e1y * e2x;
+        acc[i0 * 3] += nx; acc[i0 * 3 + 1] += ny; acc[i0 * 3 + 2] += nz;
+        acc[i1 * 3] += nx; acc[i1 * 3 + 1] += ny; acc[i1 * 3 + 2] += nz;
+        acc[i2 * 3] += nx; acc[i2 * 3 + 1] += ny; acc[i2 * 3 + 2] += nz;
+      };
+
+      if (idx) {
+        const iArr = idx.getArray();
+        for (let i = 0; i + 2 < iArr.length; i += 3) {
+          accumTri(iArr[i], iArr[i + 1], iArr[i + 2]);
+        }
+      } else {
+        for (let i = 0; i + 2 < count; i += 3) {
+          accumTri(i, i + 1, i + 2);
+        }
+      }
+
+      const nArr = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        const nx = acc[i * 3], ny = acc[i * 3 + 1], nz = acc[i * 3 + 2];
+        const len = Math.hypot(nx, ny, nz);
+        if (len > 1e-8) {
+          nArr[i * 3] = nx / len;
+          nArr[i * 3 + 1] = ny / len;
+          nArr[i * 3 + 2] = nz / len;
+        } else {
+          nArr[i * 3] = 0;
+          nArr[i * 3 + 1] = 1;
+          nArr[i * 3 + 2] = 0;
+        }
+      }
+      nor.setArray(nArr);
+    }
+  }
+}
+
+function setAllMaterialsDoubleSided(doc) {
+  for (const mat of doc.getRoot().listMaterials()) {
+    mat.setDoubleSided(true);
+  }
+}
+
+/**
+ * Helper: transforms vertices of a subset of scene mesh nodes.
+ */
+function transformNodeVertices(nodes, fn) {
+  for (const node of nodes) {
+    const mesh = node.getMesh();
+    if (!mesh) continue;
+    for (const prim of mesh.listPrimitives()) {
+      const pos = prim.getAttribute('POSITION');
+      if (!pos) continue;
+      const pArr = pos.getArray();
+      const p = [0, 0, 0];
+      for (let i = 0; i < pos.getCount(); i++) {
+        p[0] = pArr[i * 3];
+        p[1] = pArr[i * 3 + 1];
+        p[2] = pArr[i * 3 + 2];
+        fn(p, node.getName());
+        pArr[i * 3] = p[0];
+        pArr[i * 3 + 1] = p[1];
+        pArr[i * 3 + 2] = p[2];
+      }
+      pos.setArray(pArr);
+    }
+  }
+}
+
+function computeNodesBounds(nodes) {
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (const node of nodes) {
+    const mesh = node.getMesh();
+    if (!mesh) continue;
+    for (const prim of mesh.listPrimitives()) {
+      const pos = prim.getAttribute('POSITION');
+      if (!pos) continue;
+      const arr = pos.getArray();
+      for (let i = 0; i < pos.getCount(); i++) {
+        const x = arr[i * 3], y = arr[i * 3 + 1], z = arr[i * 3 + 2];
+        if (x < min[0]) min[0] = x;
+        if (y < min[1]) min[1] = y;
+        if (z < min[2]) min[2] = z;
+        if (x > max[0]) max[0] = x;
+        if (y > max[1]) max[1] = y;
+        if (z > max[2]) max[2] = z;
+      }
+    }
+  }
+  return {
+    min,
+    max,
+    size: [max[0] - min[0], max[1] - min[1], max[2] - min[2]],
+    center: [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5, (min[2] + max[2]) * 0.5],
+  };
+}
+
+/**
+ * Fits `linen-tunic-shirt` (CLO3D button-down shirt with separate torso & sleeve meshes)
+ * cleanly onto VALID's T-pose torso and horizontal arms with zero armhole tearing.
+ */
+function fitShirtWithSeparateSleeves(doc, profile) {
+  const nodes = doc.getRoot().listScenes()[0].listChildren().filter((n) => n.getMesh());
+  const leftSleeveNames = new Set(['Part_8', 'Part_2']);
+  const rightSleeveNames = new Set(['Part_7', 'Part_3']);
+  const torsoNodes = nodes.filter(
+    (n) => !leftSleeveNames.has(n.getName()) && !rightSleeveNames.has(n.getName()),
+  );
+  const leftSleeveNodes = nodes.filter((n) => leftSleeveNames.has(n.getName()));
+  const rightSleeveNodes = nodes.filter((n) => rightSleeveNames.has(n.getName()));
+
+  // 1. Measure torso alone (excluding hanging sleeves!)
+  const tb = computeNodesBounds(torsoNodes);
+  const targetBottomY = 0.87;
+  const targetTopY = 1.485;
+  const scaleY = (targetTopY - targetBottomY) / Math.max(tb.size[1], 0.001);
+  const scaleX = 0.425 / Math.max(tb.size[0], 0.001);
+  const scaleZ = 0.29 / Math.max(tb.size[2], 0.001);
+
+  // Measure torso Z center per Y slice so we align it directly to Selam's torso Z spine curve
+  const torsoPts = [];
+  for (const node of torsoNodes) {
+    for (const prim of node.getMesh().listPrimitives()) {
+      const pos = prim.getAttribute('POSITION');
+      const arr = pos.getArray();
+      for (let i = 0; i < pos.getCount(); i++) {
+        const y = targetBottomY + (arr[i * 3 + 1] - tb.min[1]) * scaleY;
+        const z = (arr[i * 3 + 2] - tb.center[2]) * scaleZ;
+        torsoPts.push([y, z]);
+      }
+    }
+  }
+  const torsoSliceCz = (y) => {
+    const sl = torsoPts.filter((pt) => Math.abs(pt[0] - y) <= 0.025);
+    if (sl.length < 4) return 0;
+    let mn = Infinity, mx = -Infinity;
+    for (const pt of sl) {
+      if (pt[1] < mn) mn = pt[1];
+      if (pt[1] > mx) mx = pt[1];
+    }
+    return (mn + mx) * 0.5;
+  };
+
+  transformNodeVertices(torsoNodes, (p) => {
+    p[0] = (p[0] - tb.center[0]) * scaleX;
+    p[1] = targetBottomY + (p[1] - tb.min[1]) * scaleY;
+    p[2] = (p[2] - tb.center[2]) * scaleZ;
+    const av = profile.sampleTorso(clamp(p[1], 0.86, 1.45));
+    const gCz = torsoSliceCz(p[1]);
+    p[2] += av.cz - gCz;
+    // Guarantee clean clearance outside avatar torso (exclude collar above 1.43)
+    if (p[1] <= 1.43) {
+      pushOutsideEllipseXZ(p, 0, av.cz, av.rx, av.rz, 0.014, 0.015);
+    }
+  });
+
+  // 2. Unfold each hanging sleeve cleanly onto VALID's horizontal T-pose arm axis
+  const unfoldSleeveSide = (sleeveNodes, side) => {
+    // Collect original sleeve vertices to trace its centerline (cx(y), cz(y))
+    const rawPts = [];
+    for (const node of sleeveNodes) {
+      for (const prim of node.getMesh().listPrimitives()) {
+        const pos = prim.getAttribute('POSITION');
+        const arr = pos.getArray();
+        for (let i = 0; i < pos.getCount(); i++) {
+          rawPts.push([arr[i * 3], arr[i * 3 + 1], arr[i * 3 + 2]]);
+        }
+      }
+    }
+    let minY = Infinity, maxY = -Infinity;
+    for (const pt of rawPts) {
+      if (pt[1] < minY) minY = pt[1];
+      if (pt[1] > maxY) maxY = pt[1];
+    }
+    // Build centerline bins from cuff (minY) to shoulder cap (maxY)
+    const bins = [];
+    const steps = 16;
+    for (let s = 0; s <= steps; s++) {
+      const y = lerp(minY + 0.01, maxY - 0.01, s / steps);
+      const sl = rawPts.filter((pt) => Math.abs(pt[1] - y) <= 0.032);
+      if (sl.length < 4) continue;
+      let mnX = Infinity, mxX = -Infinity, mnZ = Infinity, mxZ = -Infinity;
+      for (const pt of sl) {
+        if (pt[0] < mnX) mnX = pt[0];
+        if (pt[0] > mxX) mxX = pt[0];
+        if (pt[2] < mnZ) mnZ = pt[2];
+        if (pt[2] > mxZ) mxZ = pt[2];
+      }
+      bins.push({
+        y,
+        cx: (mnX + mxX) * 0.5,
+        cz: (mnZ + mxZ) * 0.5,
+      });
+    }
+    const sampleSleeveCenter = (y) => {
+      if (y <= bins[0].y) return bins[0];
+      if (y >= bins[bins.length - 1].y) return bins[bins.length - 1];
+      for (let i = 0; i < bins.length - 1; i++) {
+        if (y >= bins[i].y && y <= bins[i + 1].y) {
+          const t = (y - bins[i].y) / Math.max(1e-6, bins[i + 1].y - bins[i].y);
+          return {
+            cx: lerp(bins[i].cx, bins[i + 1].cx, t),
+            cz: lerp(bins[i].cz, bins[i + 1].cz, t),
+          };
+        }
+      }
+      return bins[bins.length - 1];
+    };
+
+    const armStartX = 0.162; // slight overlap inside torso armhole for seamless shoulder join
+    const armEndX = 0.618;   // clean tailored cuff right above wrist (LeftHand=0.652)
+    const sleeveH = Math.max(0.05, maxY - minY);
+
+    transformNodeVertices(sleeveNodes, (p) => {
+      // Progress t = 0 at shoulder cap (maxY) -> t = 1 at cuff (minY)
+      const t = clamp((maxY - p[1]) / sleeveH, 0, 1);
+      const sc = sampleSleeveCenter(p[1]);
+      // Local cross-section offset around hanging sleeve tube:
+      // localOut is pointing outward (+side in X), localZ is front/back
+      const localOut = (p[0] - sc.cx) * side;
+      const localZ = p[2] - sc.cz;
+
+      // Map directly onto VALID's horizontal T-pose arm!
+      // When arm lifts 90 deg from hanging down (-Y) to horizontal (+side X):
+      // outer side of sleeve (+localOut) rotates to top of arm (+Y), inner side (-localOut) to bottom (-Y).
+      const targetAbsX = lerp(armStartX, armEndX, t);
+      const avArm = profile.sampleArm(clamp(targetAbsX, 0.19, 0.64));
+
+      // Gentle radial scaling of sleeve cross-section so it looks tailored and clears arm cleanly
+      const tubeScale = lerp(1.06, 0.92, t);
+      const capPullIn = smoothstep(0.08, 0.0, t) * 0.028;
+
+      p[0] = side * (targetAbsX - capPullIn);
+      p[1] = avArm.cy + localOut * tubeScale * scaleY;
+      p[2] = avArm.cz + localZ * tubeScale * scaleZ;
+
+      // Guarantee full clearance outside avatar arm
+      const pad = lerp(0.018, 0.014, t);
+      pushOutsideArmTubeYZ(p, avArm.cy, avArm.cz, avArm.ry, avArm.rz, pad);
+    });
+  };
+
+  unfoldSleeveSide(leftSleeveNodes, 1);
+  unfoldSleeveSide(rightSleeveNodes, -1);
+  recomputeDocNormals(doc);
+  setAllMaterialsDoubleSided(doc);
+}
+
+/**
+ * Fits outerwear garments whose sleeves are joined in the same mesh as the torso
+ * (`obsidian-blazer` leather moto jacket and `shemma-overcoat` flared coat).
+ * Measures torso width independently of sleeves, aligns torso & skirt to Selam's spine,
+ * and smoothly unfolds ONLY the sleeve tubes onto VALID's horizontal T-pose arm axis.
+ */
+function fitOuterwearWithAngledSleeves(doc, profile, opts) {
+  const {
+    targetBottomY,
+    targetTopY,
+    targetTorsoWidthX,
+    targetTorsoDepthZ,
+    rawSleeveMinYRatio,
+    rawSleeveStartAbsX,
+    armEndAbsX,
+    torsoPadX,
+    torsoPadZ,
+    skirtPad,
+    armPad,
+    hasSkirt,
+  } = opts;
+
+  // Gather all raw vertices to inspect torso-only bounds and sleeve centerline curve
+  const allPts = [];
+  for (const mesh of doc.getRoot().listMeshes()) {
+    for (const prim of mesh.listPrimitives()) {
+      const pos = prim.getAttribute('POSITION');
+      const arr = pos.getArray();
+      for (let i = 0; i < pos.getCount(); i++) {
+        allPts.push([arr[i * 3], arr[i * 3 + 1], arr[i * 3 + 2]]);
+      }
+    }
+  }
+  const b = computeDocBounds(doc);
+  const rawH = Math.max(b.size[1], 0.001);
+  const rawSleeveMinY = b.min[1] + rawH * rawSleeveMinYRatio;
+
+  // Measure torso-only bounds (upper torso chest zone excluding flared skirt & sleeves)
+  const chestPts = allPts.filter(
+    (pt) =>
+      pt[1] >= b.min[1] + rawH * (hasSkirt ? 0.52 : 0.15) &&
+      pt[1] <= b.min[1] + rawH * 0.85 &&
+      Math.abs(pt[0] - b.center[0]) <= rawSleeveStartAbsX,
+  );
+  let cMinX = Infinity, cMaxX = -Infinity, cMinZ = Infinity, cMaxZ = -Infinity;
+  for (const pt of chestPts) {
+    if (pt[0] < cMinX) cMinX = pt[0];
+    if (pt[0] > cMaxX) cMaxX = pt[0];
+    if (pt[2] < cMinZ) cMinZ = pt[2];
+    if (pt[2] > cMaxZ) cMaxZ = pt[2];
+  }
+  const rawTorsoW = Math.max(0.15, cMaxX - cMinX);
+  const rawTorsoD = Math.max(0.12, cMaxZ - cMinZ);
+  const rawTorsoCx = (cMinX + cMaxX) * 0.5;
+  const rawTorsoCz = (cMinZ + cMaxZ) * 0.5;
+
+  const scaleY = (targetTopY - targetBottomY) / rawH;
+  const scaleX = targetTorsoWidthX / rawTorsoW;
+  const scaleZ = targetTorsoDepthZ / rawTorsoD;
+
+  // Measure sleeve centerline curve (cy(absX), cz(absX)) for |x| >= rawSleeveStartAbsX
+  const maxRawAbsX = Math.max(Math.abs(b.max[0] - rawTorsoCx), Math.abs(b.min[0] - rawTorsoCx));
+  const sleeveBins = [];
+  for (let ax = rawSleeveStartAbsX; ax <= maxRawAbsX; ax += 0.04) {
+    const sl = allPts.filter(
+      (pt) =>
+        pt[1] >= rawSleeveMinY &&
+        Math.abs(Math.abs(pt[0] - rawTorsoCx) - ax) <= 0.025,
+    );
+    if (sl.length < 4) continue;
+    let mnY = Infinity, mxY = -Infinity, mnZ = Infinity, mxZ = -Infinity;
+    for (const pt of sl) {
+      if (pt[1] < mnY) mnY = pt[1];
+      if (pt[1] > mxY) mxY = pt[1];
+      if (pt[2] < mnZ) mnZ = pt[2];
+      if (pt[2] > mxZ) mxZ = pt[2];
+    }
+    sleeveBins.push({
+      ax,
+      cy: (mnY + mxY) * 0.5,
+      cz: (mnZ + mxZ) * 0.5,
+    });
+  }
+  const sampleSleeveCurve = (ax) => {
+    if (sleeveBins.length === 0) return { cy: b.min[1] + rawH * 0.72, cz: rawTorsoCz };
+    if (ax <= sleeveBins[0].ax) return sleeveBins[0];
+    if (ax >= sleeveBins[sleeveBins.length - 1].ax) return sleeveBins[sleeveBins.length - 1];
+    for (let i = 0; i < sleeveBins.length - 1; i++) {
+      if (ax >= sleeveBins[i].ax && ax <= sleeveBins[i + 1].ax) {
+        const t = (ax - sleeveBins[i].ax) / Math.max(1e-6, sleeveBins[i + 1].ax - sleeveBins[i].ax);
+        return {
+          cy: lerp(sleeveBins[i].cy, sleeveBins[i + 1].cy, t),
+          cz: lerp(sleeveBins[i].cz, sleeveBins[i + 1].cz, t),
+        };
+      }
+    }
+    return sleeveBins[sleeveBins.length - 1];
+  };
+
+  // Precompute torso Z center per scaled Y slice (excluding sleeves)
+  const scaledTorsoPts = allPts
+    .filter((pt) => Math.abs(pt[0] - rawTorsoCx) <= rawSleeveStartAbsX || pt[1] < rawSleeveMinY)
+    .map((pt) => [
+      targetBottomY + (pt[1] - b.min[1]) * scaleY,
+      (pt[2] - rawTorsoCz) * scaleZ,
+    ]);
+  const sampleGarmentTorsoCz = (y) => {
+    const sl = scaledTorsoPts.filter((pt) => Math.abs(pt[0] - y) <= 0.03);
+    if (sl.length < 4) return 0;
+    let mn = Infinity, mx = -Infinity;
+    for (const pt of sl) {
+      if (pt[1] < mn) mn = pt[1];
+      if (pt[1] > mx) mx = pt[1];
+    }
+    return (mn + mx) * 0.5;
+  };
+
+  const scaledSleeveStartX = rawSleeveStartAbsX * scaleX;
+  const scaledMaxAbsX = maxRawAbsX * scaleX;
+
+  transformAllVertices(doc, (p) => {
+    const rawDx = p[0] - rawTorsoCx;
+    const rawAbsX = Math.abs(rawDx);
+    const side = rawDx >= 0 ? 1 : -1;
+    const rawY = p[1];
+    const rawZ = p[2];
+
+    // Smooth mask separating sleeves from torso/skirt
+    const ySleeveMask = smoothstep(rawSleeveMinY - 0.03, rawSleeveMinY + 0.05, rawY);
+    const xSleeveMask = smoothstep(rawSleeveStartAbsX - 0.035, rawSleeveStartAbsX + 0.045, rawAbsX);
+    const sleeveMask = ySleeveMask * xSleeveMask;
+
+    // 1. Torso-mapped coordinates
+    const torsoX = rawDx * scaleX;
+    const torsoY = targetBottomY + (rawY - b.min[1]) * scaleY;
+    let torsoZ = (rawZ - rawTorsoCz) * scaleZ;
+    const avTorso = profile.sampleTorso(clamp(torsoY, 0.85, 1.45));
+    const gCz = sampleGarmentTorsoCz(torsoY);
+    torsoZ += avTorso.cz - gCz;
+
+    if (sleeveMask < 0.001) {
+      p[0] = torsoX;
+      p[1] = torsoY;
+      p[2] = torsoZ;
+      if (p[1] >= 0.84 && p[1] <= 1.44) {
+        pushOutsideEllipseXZ(p, 0, avTorso.cz, avTorso.rx, avTorso.rz, torsoPadX, torsoPadZ);
+      } else if (hasSkirt && p[1] < 0.84) {
+        // Ensure coat skirt clears thighs/trousers cleanly
+        const avLeg = profile.sampleLeg(clamp(p[1], 0.45, 0.84), side);
+        const minRx = Math.abs(avLeg.cx) + avLeg.rx + skirtPad;
+        const minRz = avLeg.rz + skirtPad;
+        pushOutsideEllipseXZ(p, 0, avLeg.cz, minRx, minRz, 0, 0);
+      }
+      return;
+    }
+
+    // 2. Sleeve-mapped coordinates (aligned cleanly along horizontal T-pose arm axis)
+    const sc = sampleSleeveCurve(rawAbsX);
+    const localY = (rawY - sc.cy) * scaleY;
+    const localZ = (rawZ - sc.cz) * scaleZ;
+
+    // Map sleeve reach smoothly from shoulder socket (scaledSleeveStartX) to armEndAbsX
+    const sleeveT = clamp(
+      (rawAbsX - rawSleeveStartAbsX) / Math.max(0.05, maxRawAbsX - rawSleeveStartAbsX),
+      0,
+      1,
+    );
+    const sleeveAbsX = lerp(scaledSleeveStartX, armEndAbsX, sleeveT);
+    const avArm = profile.sampleArm(clamp(sleeveAbsX, 0.19, 0.64));
+
+    const sleeveX = side * sleeveAbsX;
+    const sleeveY = avArm.cy + localY;
+    const sleeveZ = avArm.cz + localZ;
+
+    // Smooth armhole blend
+    p[0] = lerp(torsoX, sleeveX, sleeveMask);
+    p[1] = lerp(torsoY, sleeveY, sleeveMask);
+    p[2] = lerp(torsoZ, sleeveZ, sleeveMask);
+
+    if (sleeveMask > 0.35) {
+      const avA = profile.sampleArm(clamp(Math.abs(p[0]), 0.19, 0.64));
+      pushOutsideArmTubeYZ(p, avA.cy, avA.cz, avA.ry, avA.rz, armPad);
+    } else if (p[1] >= 0.84 && p[1] <= 1.44) {
+      pushOutsideEllipseXZ(p, 0, avTorso.cz, avTorso.rx, avTorso.rz, torsoPadX, torsoPadZ);
+    }
+  });
+
+  recomputeDocNormals(doc);
+  setAllMaterialsDoubleSided(doc);
+}
+
+/**
+ * Fits `pleated-trousers` with per-Y-slice leg centerline alignment to Selam's exact
+ * pelvis/thigh/knee/calf geometry so avatar legs never poke through the front or back.
+ */
+function fitTrousers(doc, profile) {
+  const b = computeDocBounds(doc);
+  const targetBottomY = 0.075;
+  const targetTopY = 1.055;
+  const scaleY = (targetTopY - targetBottomY) / Math.max(b.size[1], 0.001);
+  const scaleX = 0.405 / Math.max(b.size[0], 0.001);
+  const scaleZ = 0.295 / Math.max(b.size[2], 0.001);
+
+  // First scale into meter height & collect slice centerlines per leg
+  const scaledPts = [];
+  transformAllVertices(doc, (p) => {
+    p[0] = (p[0] - b.center[0]) * scaleX;
+    p[1] = targetBottomY + (p[1] - b.min[1]) * scaleY;
+    p[2] = (p[2] - b.center[2]) * scaleZ;
+    scaledPts.push([p[0], p[1], p[2]]);
+  });
+
+  // Compute garment centerline bins for pelvis (y>=0.82) and Left/Right leg tubes (y<0.86)
+  const pelvisBins = [];
+  for (let y = 0.82; y <= 1.06; y += 0.025) {
+    const sl = scaledPts.filter((pt) => Math.abs(pt[1] - y) <= 0.022);
+    if (sl.length < 4) continue;
+    let mnZ = Infinity, mxZ = -Infinity;
+    for (const pt of sl) {
+      if (pt[2] < mnZ) mnZ = pt[2];
+      if (pt[2] > mxZ) mxZ = pt[2];
+    }
+    pelvisBins.push({ y, cz: (mnZ + mxZ) * 0.5 });
+  }
+  const legBinsPos = [];
+  const legBinsNeg = [];
+  for (let y = 0.07; y <= 0.86; y += 0.025) {
+    for (const side of [1, -1]) {
+      const sl = scaledPts.filter(
+        (pt) => Math.abs(pt[1] - y) <= 0.025 && (side > 0 ? pt[0] > 0.004 : pt[0] < -0.004),
+      );
+      if (sl.length < 4) continue;
+      let mnX = Infinity, mxX = -Infinity, mnZ = Infinity, mxZ = -Infinity;
+      for (const pt of sl) {
+        if (pt[0] < mnX) mnX = pt[0];
+        if (pt[0] > mxX) mxX = pt[0];
+        if (pt[2] < mnZ) mnZ = pt[2];
+        if (pt[2] > mxZ) mxZ = pt[2];
+      }
+      (side > 0 ? legBinsPos : legBinsNeg).push({
+        y,
+        cx: (mnX + mxX) * 0.5,
+        cz: (mnZ + mxZ) * 0.5,
+      });
+    }
+  }
+  const sampleBin = (bins, y) => {
+    if (y <= bins[0].y) return bins[0];
+    if (y >= bins[bins.length - 1].y) return bins[bins.length - 1];
+    for (let i = 0; i < bins.length - 1; i++) {
+      if (y >= bins[i].y && y <= bins[i + 1].y) {
+        const t = (y - bins[i].y) / Math.max(1e-6, bins[i + 1].y - bins[i].y);
+        return {
+          cx: bins[i].cx !== undefined ? lerp(bins[i].cx, bins[i + 1].cx, t) : 0,
+          cz: lerp(bins[i].cz, bins[i + 1].cz, t),
+        };
+      }
+    }
+    return bins[bins.length - 1];
+  };
+
+  transformAllVertices(doc, (p) => {
+    const side = p[0] >= 0 ? 1 : -1;
+    const pelvisBlend = smoothstep(0.79, 0.87, p[1]);
+
+    const avPelvis = profile.sampleTorso(clamp(p[1], 0.84, 1.06));
+    const gPelvis = sampleBin(pelvisBins, clamp(p[1], 0.82, 1.06));
+    const dxPelvis = 0;
+    const dzPelvis = avPelvis.cz - gPelvis.cz;
+
+    const avLeg = profile.sampleLeg(clamp(p[1], 0.08, 0.88), side);
+    const gLeg = sampleBin(side > 0 ? legBinsPos : legBinsNeg, clamp(p[1], 0.08, 0.86));
+    const dxLeg = avLeg.cx - gLeg.cx;
+    const dzLeg = avLeg.cz - gLeg.cz;
+
+    p[0] += lerp(dxLeg, dxPelvis, pelvisBlend);
+    p[2] += lerp(dzLeg, dzPelvis, pelvisBlend);
+
+    // Guarantee clean outward radial clearance everywhere from ankle to waistband
+    if (pelvisBlend > 0.55) {
+      pushOutsideEllipseXZ(p, 0, avPelvis.cz, avPelvis.rx, avPelvis.rz, 0.015, 0.016);
+    } else {
+      pushOutsideEllipseXZ(p, avLeg.cx, avLeg.cz, avLeg.rx, avLeg.rz, 0.015, 0.016);
+    }
+  });
+
+  recomputeDocNormals(doc);
+  setAllMaterialsDoubleSided(doc);
+}
+
+/**
+ * Fits `habesha-midi-dress` (sleeveless white bodice + dark pleated flared skirt)
+ * cleanly onto Selam's bust, waist, and hips with zero chest sinking.
+ */
+function fitMidiDress(doc, profile) {
+  const nodes = doc.getRoot().listScenes()[0].listChildren().filter((n) => n.getMesh());
+  const bodiceNodes = nodes.filter((n) => n.getName() === 'Part_1');
+  const bAll = computeDocBounds(doc);
+  const bBodice = bodiceNodes.length > 0 ? computeNodesBounds(bodiceNodes) : bAll;
+
+  const targetBottomY = 0.34;
+  const targetTopY = 1.445;
+  const scaleY = (targetTopY - targetBottomY) / Math.max(bAll.size[1], 0.001);
+  // Compute horizontal scales from the BODICE (not the huge flared skirt!) so bodice fits bust cleanly
+  const scaleX = 0.395 / Math.max(bBodice.size[0], 0.001);
+  const scaleZ = 0.305 / Math.max(bBodice.size[2], 0.001);
+
+  // Measure garment Z centerline per Y slice
+  const scaledPts = [];
+  transformAllVertices(doc, (p) => {
+    p[0] = (p[0] - bBodice.center[0]) * scaleX;
+    p[1] = targetBottomY + (p[1] - bAll.min[1]) * scaleY;
+    p[2] = (p[2] - bBodice.center[2]) * scaleZ;
+    scaledPts.push([p[0], p[1], p[2]]);
+  });
+
+  const sampleGarmentCz = (y) => {
+    const sl = scaledPts.filter((pt) => Math.abs(pt[1] - y) <= 0.025);
+    if (sl.length < 4) return 0;
+    let mn = Infinity, mx = -Infinity;
+    for (const pt of sl) {
+      if (pt[2] < mn) mn = pt[2];
+      if (pt[2] > mx) mx = pt[2];
+    }
+    return (mn + mx) * 0.5;
+  };
+
+  transformAllVertices(doc, (p) => {
+    const yClamped = clamp(p[1], 0.85, 1.43);
+    const av = profile.sampleTorso(yClamped);
+    const gCz = sampleGarmentCz(clamp(p[1], 0.45, 1.42));
+    // Smoothly align upper bodice/waist/hip Z to avatar torso Z
+    const targetCz = p[1] >= 0.85 ? av.cz : profile.sampleLeg(clamp(p[1], 0.35, 0.85), 1).cz;
+    p[2] += targetCz - gCz;
+
+    if (p[1] >= 0.85 && p[1] <= 1.42) {
+      pushOutsideEllipseXZ(p, 0, av.cz, av.rx, av.rz, 0.015, 0.016);
+    } else if (p[1] < 0.85) {
+      const avLeg = profile.sampleLeg(clamp(p[1], 0.35, 0.85), 1);
+      const minRx = Math.abs(avLeg.cx) + avLeg.rx + 0.022;
+      const minRz = avLeg.rz + 0.022;
+      pushOutsideEllipseXZ(p, 0, avLeg.cz, minRx, minRz, 0, 0);
+    }
+  });
+
+  recomputeDocNormals(doc);
+  setAllMaterialsDoubleSided(doc);
+}
+
+/**
+ * Fits paired footwear (`chelsea-boots` and `court-sneakers`) directly onto Selam's
+ * measured foot bounds (`X[0.027..0.142]`, `Z[-0.047..0.231]`, flush at `Y=0.000`).
+ */
+function fitPairedFootwear(doc, opts) {
+  const { targetHeightM, targetLengthZ, targetWidthX, footCenterX, footMinZ } = opts;
+  const nodes = doc.getRoot().listScenes()[0].listChildren().filter((n) => n.getMesh());
+  const leftNodes = nodes.filter((n) => !n.getName().endsWith('_Right'));
+  const rightNodes = nodes.filter((n) => n.getName().endsWith('_Right'));
+
+  const fitSide = (sideNodes, side) => {
+    if (sideNodes.length === 0) return;
+    const sb = computeNodesBounds(sideNodes);
+    const sx = targetWidthX / Math.max(sb.size[0], 0.001);
+    const sy = targetHeightM / Math.max(sb.size[1], 0.001);
+    const sz = targetLengthZ / Math.max(sb.size[2], 0.001);
+    transformNodeVertices(sideNodes, (p) => {
+      p[0] = (p[0] - sb.center[0]) * sx + side * footCenterX;
+      p[1] = (p[1] - sb.min[1]) * sy;
+      p[2] = (p[2] - sb.min[2]) * sz + footMinZ;
+    });
+  };
+
+  fitSide(leftNodes, 1);
+  fitSide(rightNodes, -1);
+}
+
+/**
+ * Fits `horizon-sunglasses` directly onto Selam's nose bridge & eye level (`y=1.600, z=0.151`).
+ */
+function fitSunglasses(doc, profile) {
+  const b = computeDocBounds(doc);
+  const targetWidth = 0.15;
+  const scale = targetWidth / Math.max(b.size[0], 0.001);
+
+  // Locate nosepads center in source coordinates so nosepads sit right on Selam's nose bridge
+  const noseNode = doc
+    .getRoot()
+    .listNodes()
+    .find((n) => n.getMesh() && n.getMesh().getName().toLowerCase().includes('nose'));
+  const nb = noseNode ? computeNodesBounds([noseNode]) : b;
+
+  const targetNoseY = profile.noseBridge.y - 0.002;
+  const targetNoseZ = profile.noseBridge.z + 0.004;
+
+  transformAllVertices(doc, (p) => {
+    p[0] = (p[0] - b.center[0]) * scale;
+    p[1] = (p[1] - nb.center[1]) * scale + targetNoseY;
+    p[2] = (p[2] - nb.center[2]) * scale + targetNoseZ;
+  });
+}
+
+/**
+ * Smooth upper-body + sleeve skinning weights across VALID's exact torso & arm bones.
  */
 function computeTorsoArmWeights(x, y, z, includeHips = true) {
   const absX = Math.abs(x);
   const isLeft = x >= 0;
 
-  // Arm weight ramps smoothly from shoulder joint outward along +/-X
-  const armMask = y > 1.2 ? smoothstep(0.14, 0.22, absX) : 0;
+  // Arm weight ramps smoothly from shoulder joint (x=0.172) outward along +/-X
+  const armMask = y > 1.24 ? smoothstep(0.145, 0.215, absX) : 0;
   const weights = [];
 
   if (armMask > 0.01) {
@@ -1192,8 +2031,9 @@ function computeTorsoArmWeights(x, y, z, includeHips = true) {
     const upperIdx = isLeft ? BONE_IDX.LeftArm : BONE_IDX.RightArm;
     const foreIdx = isLeft ? BONE_IDX.LeftForeArm : BONE_IDX.RightForeArm;
 
-    const wFore = smoothstep(0.36, 0.48, absX);
-    const wUpper = (1 - wFore) * smoothstep(0.15, 0.23, absX);
+    // Exact elbow is at x = ±0.4236
+    const wFore = smoothstep(0.37, 0.47, absX);
+    const wUpper = (1 - wFore) * smoothstep(0.155, 0.23, absX);
     const wSh = Math.max(0, 1 - wFore - wUpper);
     if (wSh > 0.005) weights.push([shIdx, wSh * armMask]);
     if (wUpper > 0.005) weights.push([upperIdx, wUpper * armMask]);
@@ -1202,28 +2042,27 @@ function computeTorsoArmWeights(x, y, z, includeHips = true) {
 
   const torsoMask = 1 - armMask;
   if (torsoMask > 0.01) {
-    if (includeHips && y < 0.92) {
-      // Coat hem splits gently between Hips and Left/Right thighs so walking/breathing stays natural
-      const legBlend = smoothstep(0.92, 0.65, y);
+    if (includeHips && y < 0.94) {
+      const legBlend = smoothstep(0.94, 0.62, y);
       const sideBlend = smoothstep(0.02, 0.11, absX);
       const legIdx = isLeft ? BONE_IDX.LeftUpLeg : BONE_IDX.RightUpLeg;
-      const wLeg = legBlend * sideBlend * 0.65;
+      const wLeg = legBlend * sideBlend * 0.55;
       weights.push([BONE_IDX.Hips, (1 - wLeg) * torsoMask]);
       if (wLeg > 0.01) weights.push([legIdx, wLeg * torsoMask]);
-    } else if (y < 1.07) {
-      const t = smoothstep(0.94, 1.07, y);
+    } else if (y < 1.04) {
+      const t = smoothstep(0.94, 1.04, y);
       weights.push([BONE_IDX.Hips, (1 - t) * torsoMask]);
       weights.push([BONE_IDX.Spine, t * torsoMask]);
-    } else if (y < 1.18) {
-      const t = smoothstep(1.07, 1.18, y);
+    } else if (y < 1.15) {
+      const t = smoothstep(1.04, 1.15, y);
       weights.push([BONE_IDX.Spine, (1 - t) * torsoMask]);
       weights.push([BONE_IDX.Spine1, t * torsoMask]);
     } else if (y < 1.38) {
-      const t = smoothstep(1.18, 1.34, y);
+      const t = smoothstep(1.15, 1.32, y);
       weights.push([BONE_IDX.Spine1, (1 - t) * torsoMask]);
       weights.push([BONE_IDX.Spine2, t * torsoMask]);
     } else {
-      const t = smoothstep(1.38, 1.48, y) * (1 - smoothstep(0.06, 0.13, absX));
+      const t = smoothstep(1.4, 1.49, y) * (1 - smoothstep(0.06, 0.13, absX));
       weights.push([BONE_IDX.Spine2, (1 - t) * torsoMask]);
       if (t > 0.01) weights.push([BONE_IDX.Neck, t * torsoMask]);
     }
@@ -1239,22 +2078,23 @@ function computeTrouserWeights(x, y) {
   const upLeg = isLeft ? BONE_IDX.LeftUpLeg : BONE_IDX.RightUpLeg;
   const leg = isLeft ? BONE_IDX.LeftLeg : BONE_IDX.RightLeg;
 
-  if (y >= 0.94) {
-    const t = smoothstep(0.94, 1.04, y);
+  if (y >= 0.96) {
+    const t = smoothstep(0.96, 1.05, y);
     return [
-      [BONE_IDX.Hips, 1 - t * 0.45],
-      [BONE_IDX.Spine, t * 0.45],
+      [BONE_IDX.Hips, 1 - t * 0.4],
+      [BONE_IDX.Spine, t * 0.4],
     ];
   }
-  if (y >= 0.82) {
-    const t = smoothstep(0.82, 0.94, y);
+  if (y >= 0.84) {
+    const t = smoothstep(0.84, 0.96, y);
     return [
       [upLeg, 1 - t],
       [BONE_IDX.Hips, t],
     ];
   }
-  if (y >= 0.44) {
-    const t = smoothstep(0.44, 0.56, y);
+  // Exact knee is at y = 0.5148
+  if (y >= 0.45) {
+    const t = smoothstep(0.45, 0.58, y);
     return [
       [leg, 1 - t],
       [upLeg, t],
@@ -1269,29 +2109,29 @@ function computeTrouserWeights(x, y) {
 function computeDressWeights(x, y) {
   const isLeft = x >= 0;
   const upLeg = isLeft ? BONE_IDX.LeftUpLeg : BONE_IDX.RightUpLeg;
-  if (y > 1.2) {
-    const t = smoothstep(1.2, 1.34, y);
+  if (y > 1.18) {
+    const t = smoothstep(1.18, 1.32, y);
     return [
       [BONE_IDX.Spine1, 1 - t],
       [BONE_IDX.Spine2, t],
     ];
   }
-  if (y > 1.06) {
-    const t = smoothstep(1.06, 1.2, y);
+  if (y > 1.04) {
+    const t = smoothstep(1.04, 1.18, y);
     return [
       [BONE_IDX.Spine, 1 - t],
       [BONE_IDX.Spine1, t],
     ];
   }
   if (y > 0.93) {
-    const t = smoothstep(0.93, 1.06, y);
+    const t = smoothstep(0.93, 1.04, y);
     return [
       [BONE_IDX.Hips, 1 - t],
       [BONE_IDX.Spine, t],
     ];
   }
   const side = smoothstep(0.03, 0.14, Math.abs(x));
-  const skirtLeg = smoothstep(0.92, 0.55, y) * side * 0.55;
+  const skirtLeg = smoothstep(0.92, 0.52, y) * side * 0.5;
   return [
     [BONE_IDX.Hips, 1 - skirtLeg],
     [upLeg, skirtLeg],
@@ -1300,23 +2140,35 @@ function computeDressWeights(x, y) {
 
 /**
  * Paired footwear weights: Left (+X) bound to LeftFoot/LeftToeBase, Right (-X) bound to RightFoot/RightToeBase.
- * Enables VALID's Sole Inspection pose (lifting RightLeg + RightFoot) cleanly!
+ * Exact LeftFoot = [0.080, 0.096, 0.030], LeftToeBase = [0.078, 0.036, 0.164].
  */
 function computeFootwearWeights(x, y, z) {
   const isLeft = x >= 0;
   const foot = isLeft ? BONE_IDX.LeftFoot : BONE_IDX.RightFoot;
   const toe = isLeft ? BONE_IDX.LeftToeBase : BONE_IDX.RightToeBase;
-  const toeBlend = smoothstep(0.11, 0.17, z) * (1 - smoothstep(0.07, 0.13, y));
-  if (toeBlend > 0.02) {
-    return [
-      [foot, 1 - toeBlend],
-      [toe, toeBlend],
-    ];
-  }
-  return [[foot, 1.0]];
+  const leg = isLeft ? BONE_IDX.LeftLeg : BONE_IDX.RightLeg;
+  const toeBlend = smoothstep(0.135, 0.195, z) * (1 - smoothstep(0.06, 0.11, y));
+  const ankleBlend = smoothstep(0.14, 0.21, y) * 0.35;
+  const out = [];
+  const footW = Math.max(0, 1 - toeBlend - ankleBlend);
+  if (footW > 0.01) out.push([foot, footW]);
+  if (toeBlend > 0.01) out.push([toe, toeBlend]);
+  if (ankleBlend > 0.01) out.push([leg, ankleBlend]);
+  return out.length ? out : [[foot, 1.0]];
 }
 
-async function loadSourceDocument(io, spec) {
+async function loadSourceDocument(io, spec, { preferLocalDisplay = false } = {}) {
+  if (preferLocalDisplay) {
+    const localDisplayPath = path.join(MODEL_DIR, spec.filename);
+    try {
+      await fs.access(localDisplayPath);
+      const doc = await io.read(localDisplayPath);
+      await doc.transform(dequantize());
+      return bakeWorldTransforms(doc);
+    } catch {
+      // Fall back to remote source
+    }
+  }
   if (spec.sourceType === 'polyhaven') {
     const gltfPath = await downloadPolyHaven1kGltf(spec.polyhavenId);
     const doc = await io.read(gltfPath);
@@ -1432,44 +2284,33 @@ async function buildDisplayAsset(io, spec) {
  * Re-rigs a real online 3D garment, footwear pair, or sunglasses onto the canonical
  * 22-bone `valid-humanoid-v2` skeleton and writes both full and LOD wearable GLBs.
  */
-async function buildWearableAsset(io, cfg) {
-  const doc = await loadSourceDocument(io, cfg.sourceSpec);
+async function buildWearableAsset(io, cfg, avatarProfile, { preferLocalDisplay = false } = {}) {
+  const doc = await loadSourceDocument(io, cfg.sourceSpec, { preferLocalDisplay });
 
-  if (cfg.mode === 'footwear') {
-    buildFootwearPairInDoc(doc, {
-      rotY: cfg.sourceSpec.rotY || 0,
-      targetHeightM: cfg.targetHeightM,
-      pairOffsetX: cfg.footOffsetX,
-    });
-    // Align heel/ball cleanly under VALID LeftFoot/RightFoot (x=±0.080, z_ankle=0.030, z_toe=0.164)
-    transformAllVertices(doc, (p) => {
-      p[2] += cfg.footShiftZ;
-    });
-  } else if (cfg.mode === 'eyewear') {
-    const b = computeDocBounds(doc);
-    const targetWidth = 0.148;
-    const scale = targetWidth / Math.max(b.size[0], 0.001);
-    transformAllVertices(doc, (p) => {
-      p[0] = (p[0] - b.center[0]) * scale;
-      p[1] = (p[1] - b.center[1]) * scale + 1.592;
-      p[2] = (p[2] - b.center[2]) * scale + 0.118;
-    });
-  } else {
-    // Apparel garment: align into VALID anatomical bounding envelope in meters
-    const b = computeDocBounds(doc);
-    const scaleX = cfg.targetWidthX / Math.max(b.size[0], 0.001);
-    const scaleY = (cfg.targetTopY - cfg.targetBottomY) / Math.max(b.size[1], 0.001);
-    const scaleZ = cfg.targetDepthZ / Math.max(b.size[2], 0.001);
-    transformAllVertices(doc, (p) => {
-      p[0] = (p[0] - b.center[0]) * scaleX;
-      p[1] = cfg.targetBottomY + (p[1] - b.min[1]) * scaleY;
-      p[2] = (p[2] - b.center[2]) * scaleZ + cfg.centerZ;
-    });
-
-    // Lift A-pose sleeves smoothly into VALID horizontal T-pose before skinning
-    if (cfg.sleeveLift) {
-      liftSleevesToTPose(doc, cfg.sleeveLift);
+  if (cfg.fitStrategy === 'footwear') {
+    const hasPairedNodes = doc
+      .getRoot()
+      .listScenes()[0]
+      .listChildren()
+      .some((n) => n.getName().endsWith('_Right'));
+    if (!hasPairedNodes) {
+      buildFootwearPairInDoc(doc, {
+        rotY: cfg.sourceSpec.rotY || 0,
+        targetHeightM: cfg.fitOpts.targetHeightM,
+        pairOffsetX: cfg.fitOpts.footCenterX,
+      });
     }
+    fitPairedFootwear(doc, cfg.fitOpts);
+  } else if (cfg.fitStrategy === 'eyewear') {
+    fitSunglasses(doc, avatarProfile);
+  } else if (cfg.fitStrategy === 'shirt-separate-sleeves') {
+    fitShirtWithSeparateSleeves(doc, avatarProfile);
+  } else if (cfg.fitStrategy === 'outerwear-angled-sleeves') {
+    fitOuterwearWithAngledSleeves(doc, avatarProfile, cfg.fitOpts);
+  } else if (cfg.fitStrategy === 'trousers') {
+    fitTrousers(doc, avatarProfile);
+  } else if (cfg.fitStrategy === 'midi-dress') {
+    fitMidiDress(doc, avatarProfile);
   }
 
   if (cfg.sourceSpec.applyWoolPbrIfMissingUv) {
@@ -1767,12 +2608,22 @@ function getWearableConfigs(specByKey) {
       lodFilename: 'wearable-shemma-overcoat.lod.glb',
       sourceSpec: specByKey.get('shemma-overcoat'),
       mode: 'apparel',
-      targetBottomY: 0.56,
-      targetTopY: 1.48,
-      targetWidthX: 1.18,
-      targetDepthZ: 0.34,
-      centerZ: -0.005,
-      sleeveLift: { shoulderX: 0.175, shoulderY: 1.39, liftAngleRad: 0.58 },
+      fitStrategy: 'outerwear-angled-sleeves',
+      sleeveLift: true,
+      fitOpts: {
+        targetBottomY: 0.50,
+        targetTopY: 1.50,
+        targetTorsoWidthX: 0.45,
+        targetTorsoDepthZ: 0.34,
+        rawSleeveMinYRatio: 0.57,
+        rawSleeveStartAbsX: 0.22,
+        armEndAbsX: 0.575,
+        torsoPadX: 0.028,
+        torsoPadZ: 0.030,
+        skirtPad: 0.034,
+        armPad: 0.026,
+        hasSkirt: true,
+      },
       weightFn: (x, y, z) => computeTorsoArmWeights(x, y, z, true),
       lodRatio: 0.5,
     },
@@ -1783,12 +2634,22 @@ function getWearableConfigs(specByKey) {
       lodFilename: 'wearable-obsidian-blazer.lod.glb',
       sourceSpec: specByKey.get('obsidian-blazer'),
       mode: 'apparel',
-      targetBottomY: 0.9,
-      targetTopY: 1.49,
-      targetWidthX: 1.12,
-      targetDepthZ: 0.31,
-      centerZ: -0.005,
-      sleeveLift: { shoulderX: 0.175, shoulderY: 1.39, liftAngleRad: 0.62 },
+      fitStrategy: 'outerwear-angled-sleeves',
+      sleeveLift: true,
+      fitOpts: {
+        targetBottomY: 0.895,
+        targetTopY: 1.495,
+        targetTorsoWidthX: 0.435,
+        targetTorsoDepthZ: 0.325,
+        rawSleeveMinYRatio: 0.22,
+        rawSleeveStartAbsX: 0.215,
+        armEndAbsX: 0.625,
+        torsoPadX: 0.025,
+        torsoPadZ: 0.026,
+        skirtPad: 0.024,
+        armPad: 0.024,
+        hasSkirt: false,
+      },
       weightFn: (x, y, z) => computeTorsoArmWeights(x, y, z, false),
       lodRatio: 0.5,
     },
@@ -1799,12 +2660,8 @@ function getWearableConfigs(specByKey) {
       lodFilename: 'wearable-linen-tunic-shirt.lod.glb',
       sourceSpec: specByKey.get('linen-tunic-shirt'),
       mode: 'apparel',
-      targetBottomY: 0.88,
-      targetTopY: 1.48,
-      targetWidthX: 0.88,
-      targetDepthZ: 0.27,
-      centerZ: -0.008,
-      sleeveLift: { shoulderX: 0.17, shoulderY: 1.39, liftAngleRad: 0.88 },
+      fitStrategy: 'shirt-separate-sleeves',
+      sleeveLift: true,
       weightFn: (x, y, z) => computeTorsoArmWeights(x, y, z, false),
       lodRatio: 0.42,
     },
@@ -1815,12 +2672,8 @@ function getWearableConfigs(specByKey) {
       lodFilename: 'wearable-pleated-trousers.lod.glb',
       sourceSpec: specByKey.get('pleated-trousers'),
       mode: 'apparel',
-      targetBottomY: 0.09,
-      targetTopY: 1.05,
-      targetWidthX: 0.39,
-      targetDepthZ: 0.255,
-      centerZ: -0.014,
-      sleeveLift: null,
+      fitStrategy: 'trousers',
+      sleeveLift: false,
       weightFn: (x, y) => computeTrouserWeights(x, y),
       lodRatio: 0.55,
     },
@@ -1831,12 +2684,8 @@ function getWearableConfigs(specByKey) {
       lodFilename: 'wearable-habesha-midi-dress.lod.glb',
       sourceSpec: specByKey.get('habesha-midi-dress'),
       mode: 'apparel',
-      targetBottomY: 0.36,
-      targetTopY: 1.44,
-      targetWidthX: 0.64,
-      targetDepthZ: 0.34,
-      centerZ: -0.01,
-      sleeveLift: null,
+      fitStrategy: 'midi-dress',
+      sleeveLift: false,
       weightFn: (x, y) => computeDressWeights(x, y),
       lodRatio: 0.5,
     },
@@ -1847,9 +2696,14 @@ function getWearableConfigs(specByKey) {
       lodFilename: 'wearable-chelsea-boots.lod.glb',
       sourceSpec: specByKey.get('chelsea-boot'),
       mode: 'footwear',
-      targetHeightM: 0.215,
-      footOffsetX: 0.084,
-      footShiftZ: 0.072,
+      fitStrategy: 'footwear',
+      fitOpts: {
+        targetHeightM: 0.215,
+        targetLengthZ: 0.304,
+        targetWidthX: 0.128,
+        footCenterX: 0.084,
+        footMinZ: -0.06,
+      },
       weightFn: (x, y, z) => computeFootwearWeights(x, y, z),
       lodRatio: 0.48,
     },
@@ -1860,9 +2714,14 @@ function getWearableConfigs(specByKey) {
       lodFilename: 'wearable-court-sneakers.lod.glb',
       sourceSpec: specByKey.get('court-sneaker'),
       mode: 'footwear',
-      targetHeightM: 0.148,
-      footOffsetX: 0.084,
-      footShiftZ: 0.075,
+      fitStrategy: 'footwear',
+      fitOpts: {
+        targetHeightM: 0.138,
+        targetLengthZ: 0.304,
+        targetWidthX: 0.132,
+        footCenterX: 0.084,
+        footMinZ: -0.06,
+      },
       weightFn: (x, y, z) => computeFootwearWeights(x, y, z),
       lodRatio: 0.45,
     },
@@ -1873,6 +2732,7 @@ function getWearableConfigs(specByKey) {
       lodFilename: 'wearable-horizon-sunglasses.lod.glb',
       sourceSpec: specByKey.get('horizon-sunglasses'),
       mode: 'eyewear',
+      fitStrategy: 'eyewear',
       weightFn: () => [[BONE_IDX.Head, 1.0]],
       lodRatio: 0.5,
     },
@@ -1884,6 +2744,7 @@ async function main() {
   const args = new Set(rawArgs);
   const avatarsOnly = args.has('--avatars-only');
   const catalogOnly = args.has('--catalog-only');
+  const wearablesOnly = args.has('--wearables-only');
   const syncManifests = args.has('--sync-manifests');
   const redownloadAvatars = args.has('--redownload-avatars');
   const onlyArg = rawArgs.find((a) => a.startsWith('--only='));
@@ -1901,12 +2762,25 @@ async function main() {
   const io = createIO();
   const specByKey = new Map(REAL_DISPLAY_SPECS.map((s) => [s.key, s]));
   const wearableConfigs = getWearableConfigs(specByKey);
+  const avatarProfile = await extractCanonicalAvatarProfile(io);
 
   let avatarAssets;
   let displayAssets;
   let garmentAssets;
 
-  if (onlyKey) {
+  if (wearablesOnly) {
+    console.log('=== Re-Fitting & Re-Rigging 8 Wearables to Exact Canonical VALID Surface ===');
+    const prevDisplay = JSON.parse(await fs.readFile(DISPLAY_REGISTER_PATH, 'utf8'));
+    const prevTryOn = JSON.parse(await fs.readFile(TRYON_REGISTER_PATH, 'utf8'));
+    displayAssets = prevDisplay.assets;
+    avatarAssets = prevTryOn.avatars;
+    garmentAssets = [];
+    for (const cfg of wearableConfigs) {
+      garmentAssets.push(
+        await buildWearableAsset(io, cfg, avatarProfile, { preferLocalDisplay: true }),
+      );
+    }
+  } else if (onlyKey) {
     const spec = specByKey.get(onlyKey);
     if (!spec) throw new Error(`Unknown asset key for --only: ${onlyKey}`);
     console.log(`=== Rebuilding targeted asset: ${onlyKey} ===`);
@@ -1922,7 +2796,9 @@ async function main() {
     garmentAssets = [...prevTryOn.garments];
     const matchingWearable = wearableConfigs.find((c) => c.sourceSpec?.key === onlyKey);
     if (matchingWearable) {
-      const rebuiltWearable = await buildWearableAsset(io, matchingWearable);
+      const rebuiltWearable = await buildWearableAsset(io, matchingWearable, avatarProfile, {
+        preferLocalDisplay: true,
+      });
       garmentAssets = garmentAssets.map((g) => (g.id === matchingWearable.id ? rebuiltWearable : g));
     }
   } else if (avatarsOnly) {
@@ -2001,7 +2877,9 @@ async function main() {
     console.log('\n=== Re-Rigging 8 Real-World Wearables to valid-humanoid-v2 ===');
     garmentAssets = [];
     for (const cfg of wearableConfigs) {
-      garmentAssets.push(await buildWearableAsset(io, cfg));
+      garmentAssets.push(
+        await buildWearableAsset(io, cfg, avatarProfile, { preferLocalDisplay: true }),
+      );
     }
   }
 

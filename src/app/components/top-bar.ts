@@ -165,14 +165,14 @@ import { UserActivityStore } from '../services/user-activity';
               (click)="mobileMenuOpen.set(false)"
               class="rounded-lg px-3 py-2.5 text-xs font-medium uppercase tracking-[0.12em] text-[#171513] hover:bg-[#171513]/5"
             >
-              Grand Atrium
+              {{ prefs.t('grandAtrium') }}
             </a>
             <a
               routerLink="/stores"
               (click)="mobileMenuOpen.set(false)"
               class="rounded-lg px-3 py-2.5 text-xs font-medium uppercase tracking-[0.12em] text-[#171513] hover:bg-[#171513]/5"
             >
-              Vendor Directory ({{ vendorCount }})
+              {{ prefs.t('vendorDirectory') }} ({{ vendorCount }})
             </a>
             <a
               routerLink="/try-on"
@@ -199,14 +199,14 @@ import { UserActivityStore } from '../services/user-activity';
                 (click)="prefs.toggleCurrency()"
                 class="rounded-lg border border-[#171513]/15 bg-white px-3 py-1.5 text-[11px] font-semibold text-[#171513]"
               >
-                Currency: {{ prefs.currency() }}
+                {{ prefs.t('currencyLabel') }}: {{ prefs.currency() }}
               </button>
               <button
                 type="button"
                 (click)="prefs.toggleLocale()"
                 class="rounded-lg border border-[#171513]/15 bg-white px-3 py-1.5 text-[11px] font-semibold text-[#171513]"
               >
-                Language: {{ prefs.locale() === 'en' ? 'English' : 'አማርኛ' }}
+                {{ prefs.t('languageLabel') }}: {{ prefs.locale() === 'en' ? 'English' : 'አማርኛ' }}
               </button>
             </div>
             <button
@@ -214,14 +214,14 @@ import { UserActivityStore } from '../services/user-activity';
               (click)="mobileMenuOpen.set(false); activity.openWishlistDrawer()"
               class="rounded-lg px-3 py-2.5 text-left text-xs font-medium uppercase tracking-[0.12em] text-[#171513] hover:bg-[#171513]/5 cursor-pointer"
             >
-              Saved Wishlist ({{ activity.wishlistCount() }})
+              {{ prefs.t('savedWishlist') }} ({{ activity.wishlistCount() }})
             </button>
             <a
               routerLink="/cart"
               (click)="mobileMenuOpen.set(false)"
               class="rounded-lg px-3 py-2.5 text-xs font-medium uppercase tracking-[0.12em] text-[#171513] hover:bg-[#171513]/5"
             >
-              Full Shopping Cart ({{ cart.totalCount() }})
+              {{ prefs.t('shoppingCart') }} ({{ cart.totalCount() }})
             </a>
           </div>
         </nav>

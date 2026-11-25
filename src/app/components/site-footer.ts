@@ -62,8 +62,7 @@ import { PreferencesService } from '../services/preferences';
 
         <div class="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#171513]/8 pt-4 text-[11px] text-[#686259]">
           <p>
-            Vendor verifications, ratings, pricing, and checkout flows are simulated locally for
-            frontend demonstration.
+            {{ prefs.t('footerSimulationDisclaimer') }}
           </p>
 
           <div class="flex items-center gap-2">

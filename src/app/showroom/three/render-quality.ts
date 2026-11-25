@@ -96,3 +96,90 @@ export function resolveQualitySettings(
       };
   }
 }
+
+export interface DeviceCapabilitySnapshot {
+  isSoftwareGl: boolean;
+  isMobileViewport: boolean;
+  isTouchMobileUa: boolean;
+  hardwareConcurrency: number;
+  deviceMemoryGb: number;
+  devicePixelRatio: number;
+  saveData: boolean;
+  effectiveConnectionType?: string;
+}
+
+/**
+ * Pure automatic graphics quality selector inspecting GPU mode, viewport,
+ * CPU/RAM budget, and network data-saver hints.
+ */
+export function recommendQualityProfile(
+  caps: DeviceCapabilitySnapshot,
+): QualityProfile {
+  if (
+    caps.isSoftwareGl ||
+    caps.saveData ||
+    caps.effectiveConnectionType === 'slow-2g' ||
+    caps.effectiveConnectionType === '2g' ||
+    caps.hardwareConcurrency <= 2 ||
+    caps.deviceMemoryGb <= 2
+  ) {
+    return 'lite';
+  }
+
+  if (caps.isMobileViewport || caps.isTouchMobileUa) {
+    // High-end modern phones (>=6 cores, >=6 GB RAM) can run balanced (which uses mobile LODs);
+    // modest mobile devices default straight to lite.
+    return caps.hardwareConcurrency >= 6 && caps.deviceMemoryGb >= 6
+      ? 'balanced'
+      : 'lite';
+  }
+
+  if (
+    caps.hardwareConcurrency >= 8 &&
+    caps.deviceMemoryGb >= 8 &&
+    caps.devicePixelRatio >= 1.5
+  ) {
+    return 'high';
+  }
+
+  return 'balanced';
+}
+
+interface NavigatorConnectionHint {
+  saveData?: boolean;
+  effectiveType?: string;
+}
+
+/**
+ * Probes browser hardware/network hints once for automatic initial quality selection.
+ */
+export function detectDeviceCapabilities(isSoftwareGl = false): DeviceCapabilitySnapshot {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return {
+      isSoftwareGl,
+      isMobileViewport: false,
+      isTouchMobileUa: false,
+      hardwareConcurrency: 4,
+      deviceMemoryGb: 4,
+      devicePixelRatio: 1,
+      saveData: false,
+    };
+  }
+
+  const nav = navigator as Navigator & {
+    deviceMemory?: number;
+    connection?: NavigatorConnectionHint;
+  };
+
+  return {
+    isSoftwareGl,
+    isMobileViewport: window.innerWidth < 768,
+    isTouchMobileUa: /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent),
+    hardwareConcurrency: navigator.hardwareConcurrency ?? 4,
+    deviceMemoryGb: nav.deviceMemory ?? 4,
+    devicePixelRatio: window.devicePixelRatio || 1,
+    saveData: Boolean(nav.connection?.saveData),
+    effectiveConnectionType: nav.connection?.effectiveType,
+  };
+}
+

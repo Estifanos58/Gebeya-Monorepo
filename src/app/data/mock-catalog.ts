@@ -2081,6 +2081,41 @@ function buildMarketplaceData(): {
     });
   });
 
+  const WEARABLE_URL_BY_DISPLAY_SLUG: Record<string, { full: string; lod: string }> = {
+    'shemma-overcoat': {
+      full: '/assets/tryon/garments/wearable-shemma-overcoat.glb',
+      lod: '/assets/tryon/garments/wearable-shemma-overcoat.lod.glb',
+    },
+    'obsidian-blazer': {
+      full: '/assets/tryon/garments/wearable-obsidian-blazer.glb',
+      lod: '/assets/tryon/garments/wearable-obsidian-blazer.lod.glb',
+    },
+    'linen-tunic-shirt': {
+      full: '/assets/tryon/garments/wearable-linen-tunic-shirt.glb',
+      lod: '/assets/tryon/garments/wearable-linen-tunic-shirt.lod.glb',
+    },
+    'pleated-trousers': {
+      full: '/assets/tryon/garments/wearable-pleated-trousers.glb',
+      lod: '/assets/tryon/garments/wearable-pleated-trousers.lod.glb',
+    },
+    'habesha-midi-dress': {
+      full: '/assets/tryon/garments/wearable-habesha-midi-dress.glb',
+      lod: '/assets/tryon/garments/wearable-habesha-midi-dress.lod.glb',
+    },
+    'chelsea-boot': {
+      full: '/assets/tryon/garments/wearable-chelsea-boots.glb',
+      lod: '/assets/tryon/garments/wearable-chelsea-boots.lod.glb',
+    },
+    'court-sneaker': {
+      full: '/assets/tryon/garments/wearable-court-sneakers.glb',
+      lod: '/assets/tryon/garments/wearable-court-sneakers.lod.glb',
+    },
+    'horizon-sunglasses': {
+      full: '/assets/tryon/garments/wearable-horizon-sunglasses.glb',
+      lod: '/assets/tryon/garments/wearable-horizon-sunglasses.lod.glb',
+    },
+  };
+
   // Normalize displayModelUrl / lodDisplayModelUrl, 1-to-1 studio imageUrl, and representation metadata
   for (const product of products) {
     if (!product.displayModelUrl && product.modelUrl) {
@@ -2095,6 +2130,11 @@ function buildMarketplaceData(): {
     ) {
       const slug = product.modelUrl.slice('/assets/models/'.length, -'.glb'.length);
       product.imageUrl = `/assets/products/${slug}.jpg`;
+      const wearableRig = WEARABLE_URL_BY_DISPLAY_SLUG[slug];
+      if (wearableRig && !product.wearableModelUrl) {
+        product.wearableModelUrl = wearableRig.full;
+        product.lodWearableModelUrl = wearableRig.lod;
+      }
     }
     product.modelRepresentation ??= 'illustrative';
     product.sellerAssetMetadata ??= {

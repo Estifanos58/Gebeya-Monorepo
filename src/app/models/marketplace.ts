@@ -109,6 +109,8 @@ export interface ProductVariant {
   threeTintHex: string;
   priceDelta: number;
   inStock: boolean;
+  /** Optional explicit inventory count (when omitted, InventoryApiGateway resolves stock) */
+  stockQuantity?: number;
 }
 
 export type ProductColorFamily =
@@ -249,6 +251,7 @@ export interface HydratedCartItem extends CartItem {
   variant: ProductVariant;
   unitPrice: number;
   lineTotal: number;
+  maxAvailable?: number;
 }
 
 export interface MockUser {
@@ -278,6 +281,9 @@ export interface MockOrder {
   email: string;
   city: string;
   address: string;
+  /** Explicitly identifies local frontend demonstration orders (never a real charge) */
+  isSimulated: boolean;
+  paymentStatus: 'simulated_no_charge';
 }
 
 export interface ProjectedHotspot {

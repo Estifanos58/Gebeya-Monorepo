@@ -6,6 +6,13 @@ interface TryOnDebugSnapshot {
   loadingSlots: number;
   mountedSlots: string[];
   activePreset: string;
+  activePose?: string;
+  coverageMask?: {
+    tuckTorsoMeters: number;
+    tuckArmMeters: number;
+    tuckLegMeters: number;
+    tuckFootMeters: number;
+  };
   autoRotate: boolean;
   turntableYawRad: number;
   soleInspectionActive: boolean;
@@ -392,6 +399,81 @@ test.describe('Gebeya 3D Marketplace — Real Browser 3D & UX Verification', () 
 
     await page.getByRole('button', { name: /3D Runway/i }).click();
     await expect(page.locator('section[aria-label="3D Virtual Try-On Runway"]')).toBeVisible();
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('Fixed views stay stationary, My Measurements recommends fit, Amharic translates UI, and simulated checkout stays transparent', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto('/try-on', { waitUntil: 'domcontentloaded' });
+    await waitForTryOnReady(page);
+
+    // 1. Switch to 360° (rotates) then Back (locks fixed view & stops autoRotate)
+    const threeSixtyBtn = page
+      .locator('section[aria-label="3D Virtual Try-On Runway"] button', { hasText: '360°' })
+      .first();
+    await threeSixtyBtn.click();
+    await page.waitForTimeout(500);
+    const dbg360 = await getTryOnDebug(page);
+    expect(dbg360?.autoRotate).toBe(true);
+
+    const backBtn = page
+      .locator('section[aria-label="3D Virtual Try-On Runway"] button', { hasText: 'Back' })
+      .first();
+    await backBtn.click();
+    await page.waitForTimeout(700);
+    const dbgBack1 = await getTryOnDebug(page);
+    expect(dbgBack1?.autoRotate).toBe(false);
+    await page.waitForTimeout(500);
+    const dbgBack2 = await getTryOnDebug(page);
+    expect(Math.abs((dbgBack2?.turntableYawRad ?? 0) - (dbgBack1?.turntableYawRad ?? 0))).toBeLessThan(0.08);
+
+    // 1b. Switch Studio Pose modes (Walk -> Turn -> Neutral -> Editorial) with active base-body zone tucking
+    const stageSection = page.locator('section[aria-label="3D Virtual Try-On Runway"]');
+    for (const poseBtn of [
+      { label: 'Walk', expected: 'walk' },
+      { label: 'Turn', expected: 'turn' },
+      { label: 'Neutral', expected: 'neutral' },
+      { label: 'Editorial', expected: 'editorial' },
+    ]) {
+      await stageSection.getByRole('button', { name: new RegExp(`^${poseBtn.label}$`, 'i') }).click();
+      await page.waitForTimeout(250);
+      const poseDbg = await getTryOnDebug(page);
+      expect(poseDbg?.activePose).toBe(poseBtn.expected);
+    }
+    const maskDbg = await getTryOnDebug(page);
+    expect((maskDbg?.coverageMask?.tuckTorsoMeters ?? 0) + (maskDbg?.coverageMask?.tuckLegMeters ?? 0)).toBeGreaterThan(0);
+
+    // 2. Open My Measurements panel, verify zone-by-zone fit comfort readout, and apply recommended fit
+    const measurementsToggle = page.locator('aside[aria-label="Virtual fashion models"] summary', {
+      hasText: /My Measurements/i,
+    });
+    await expect(measurementsToggle).toBeVisible();
+    await measurementsToggle.click();
+    await expect(page.getByText(/Zone Fit Comfort/i)).toBeVisible();
+    const applyBtn = page.getByRole('button', { name: /Apply Recommended Fit/i });
+    await expect(applyBtn).toBeVisible();
+    await applyBtn.click();
+
+    // 3. Switch language to Amharic and verify localized navigation & labels render cleanly
+    const localeBtn = page.getByRole('button', { name: /Switch language between English and Amharic/i });
+    await localeBtn.click();
+    await expect(page.locator('header')).toContainText('ዋና አዳራሽ');
+    // Toggle back to English so subsequent checks stay deterministic
+    await localeBtn.click();
+    await expect(page.locator('header')).toContainText('Grand Atrium');
+
+    // 4. Add outfit to bag and verify Simulated Checkout clearly indicates no real payment
+    await page.getByRole('button', { name: /Add Entire Outfit to Bag/i }).click();
+    await page.goto('/checkout', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(/Simulated Demo Checkout — No Real Payment/i)).toBeVisible();
+    await page.getByRole('button', { name: /Confirm Simulated Order/i }).click();
+    await expect(page.getByText(/Simulated Order Confirmed/i)).toBeVisible();
+    await expect(page.getByText(/GBY-\d{4}/).first()).toBeVisible();
 
     expect(pageErrors).toEqual([]);
   });

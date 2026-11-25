@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, effect, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, inject, input, output, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { FocusTrapDirective } from '../directives/focus-trap';
 import { APPAREL_SIZE_CHART, SHOE_SIZE_CHART } from '../models/try-on';
+import { PreferencesService } from '../services/preferences';
 
 @Component({
   selector: 'app-size-guide-modal',
@@ -30,7 +31,7 @@ import { APPAREL_SIZE_CHART, SHOE_SIZE_CHART } from '../models/try-on';
                 Atelier Fit Reference
               </p>
               <h2 id="size-guide-title" class="font-display text-2xl font-medium tracking-tight">
-                Size &amp; Proportion Guide
+                {{ prefs.t('sizeGuide') }}
               </h2>
             </div>
             <button
@@ -86,10 +87,10 @@ import { APPAREL_SIZE_CHART, SHOE_SIZE_CHART } from '../models/try-on';
                 <table class="w-full text-left text-xs">
                   <thead class="border-b border-[#181614]/10 bg-[#F4EFE7] text-[10px] uppercase tracking-[0.16em] text-[#6F665B]">
                     <tr>
-                      <th class="px-4 py-3 font-semibold">Size</th>
-                      <th class="px-4 py-3 font-semibold">Chest (cm)</th>
-                      <th class="px-4 py-3 font-semibold">Waist (cm)</th>
-                      <th class="px-4 py-3 font-semibold">Hip (cm)</th>
+                      <th class="px-4 py-3 font-semibold">{{ prefs.t('sizeAndFit') }}</th>
+                      <th class="px-4 py-3 font-semibold">{{ prefs.t('chestCmLabel') }}</th>
+                      <th class="px-4 py-3 font-semibold">{{ prefs.t('waistCmLabel') }}</th>
+                      <th class="px-4 py-3 font-semibold">{{ prefs.t('hipCmLabel') }}</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-[#181614]/8">
@@ -159,6 +160,7 @@ export class SizeGuideModal {
   readonly initialTab = input<'apparel' | 'footwear'>('apparel');
   readonly closed = output<void>();
 
+  protected readonly prefs = inject(PreferencesService);
   protected readonly activeTab = signal<'apparel' | 'footwear'>('apparel');
   protected readonly apparelRows = APPAREL_SIZE_CHART;
   protected readonly shoeRows = SHOE_SIZE_CHART;

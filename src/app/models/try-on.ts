@@ -228,3 +228,357 @@ export function isGarmentCompatibleWithAvatar(
     garment.supportedAvatarIds.includes(avatar.id);
   return shapeOk && avatarOk;
 }
+
+export function isFixedViewPreset(preset: TryOnViewPreset): boolean {
+  return preset !== 'threeSixty';
+}
+
+export type FitPreference = 'tailored' | 'regular' | 'relaxed';
+
+export interface UserBodyMeasurements {
+  heightCm: number;
+  chestCm: number;
+  waistCm: number;
+  hipCm: number;
+  footLengthCm: number;
+  fitPreference: FitPreference;
+}
+
+export const DEFAULT_BODY_MEASUREMENTS: UserBodyMeasurements = {
+  heightCm: 174,
+  chestCm: 96,
+  waistCm: 80,
+  hipCm: 102,
+  footLengthCm: 26.0,
+  fitPreference: 'regular',
+};
+
+export interface BodyMeasurementRecommendation {
+  apparelSize: string;
+  shoeSizeEu: string;
+  recommendedAvatarId: string;
+  recommendedAvatarName: string;
+}
+
+const APPAREL_SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL'] as const;
+
+/**
+ * Recommends an apparel size (XS–XL) from user chest/waist/hip measurements (cm)
+ * and fit preference using the standard Gebeya atelier size chart.
+ */
+export function recommendApparelSize(measurements: UserBodyMeasurements): string {
+  const chest = Number.isFinite(measurements.chestCm) ? measurements.chestCm : 96;
+  const waist = Number.isFinite(measurements.waistCm) ? measurements.waistCm : 80;
+  const hip = Number.isFinite(measurements.hipCm) ? measurements.hipCm : 102;
+
+  const scoreIdx = (val: number, thresholds: readonly [number, number, number, number]): number => {
+    if (val <= thresholds[0]) return 0; // XS
+    if (val <= thresholds[1]) return 1; // S
+    if (val <= thresholds[2]) return 2; // M
+    if (val <= thresholds[3]) return 3; // L
+    return 4; // XL
+  };
+
+  const chestIdx = scoreIdx(chest, [87, 93, 100, 108]);
+  const waistIdx = scoreIdx(waist, [71, 77, 84, 92]);
+  const hipIdx = scoreIdx(hip, [93, 99, 106, 114]);
+
+  let idx = Math.max(chestIdx, waistIdx, hipIdx);
+  if (measurements.fitPreference === 'relaxed') {
+    idx = Math.min(APPAREL_SIZE_ORDER.length - 1, idx + 1);
+  } else if (measurements.fitPreference === 'tailored' && idx > 0) {
+    // Only size down if the tightest dimension is within 2 cm of the lower bracket
+    const weightedAvg = (chestIdx + waistIdx + hipIdx) / 3;
+    if (weightedAvg <= idx - 0.35) {
+      idx = Math.max(0, idx - 1);
+    }
+  }
+  return APPAREL_SIZE_ORDER[idx];
+}
+
+/**
+ * Recommends an EU shoe size string (e.g. 'EU 41') from foot length in cm.
+ */
+export function recommendShoeSizeEu(footLengthCm: number): string {
+  const safe = Number.isFinite(footLengthCm) ? footLengthCm : 26.0;
+  for (const row of SHOE_SIZE_CHART) {
+    if (safe <= row.footLengthCm + 0.25) {
+      return `EU ${row.eu}`;
+    }
+  }
+  const largest = SHOE_SIZE_CHART[SHOE_SIZE_CHART.length - 1];
+  return `EU ${largest.eu}`;
+}
+
+/**
+ * Selects the closest avatar from the catalog based on height and waist-to-hip/chest proportion.
+ */
+export function recommendClosestAvatar(
+  avatars: readonly AvatarDefinition[],
+  measurements: UserBodyMeasurements,
+): AvatarDefinition {
+  if (avatars.length === 0) {
+    throw new Error('Avatar catalog is empty.');
+  }
+  const targetHeight = Number.isFinite(measurements.heightCm) ? measurements.heightCm : 174;
+  const hipToWaist =
+    measurements.waistCm > 0 ? measurements.hipCm / measurements.waistCm : 1.25;
+  const chestToWaist =
+    measurements.waistCm > 0 ? measurements.chestCm / measurements.waistCm : 1.2;
+
+  let best = avatars[0];
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (const av of avatars) {
+    let score = Math.abs(av.heightCm - targetHeight) * 1.4;
+    if (av.bodyShape === 'curvy' && hipToWaist >= 1.32) score -= 4;
+    if (av.bodyShape === 'broad' && chestToWaist >= 1.25) score -= 4;
+    if (av.bodyShape === 'lean' && measurements.chestCm <= 94) score -= 3;
+    if (av.bodyShape === 'athletic' && chestToWaist >= 1.18 && hipToWaist < 1.32) score -= 2.5;
+    if (score < bestScore) {
+      bestScore = score;
+      best = av;
+    }
+  }
+  return best;
+}
+
+export type TryOnPoseMode = 'editorial' | 'walk' | 'turn' | 'neutral';
+
+export type FitZoneStatus = 'snug' | 'tailored' | 'ideal' | 'relaxed';
+
+export interface ZoneFitItem {
+  zone: 'chest' | 'waist' | 'hips' | 'footwear';
+  status: FitZoneStatus;
+  deltaCm: number;
+}
+
+export interface ZoneFitAssessment {
+  apparelSize: string;
+  shoeSizeEu: string;
+  zones: readonly ZoneFitItem[];
+}
+
+export interface AvatarCoverageMask {
+  tuckTorsoMeters: number;
+  tuckArmMeters: number;
+  tuckLegMeters: number;
+  tuckFootMeters: number;
+  torsoMinY: number;
+  torsoMaxY: number;
+  legMinY: number;
+  legMaxY: number;
+  footMaxY: number;
+}
+
+export interface BodyProportionMultipliers {
+  heightScale: number;
+  torsoScaleXZ: number;
+  waistScaleXZ: number;
+  hipScaleXZ: number;
+  shoulderScaleX: number;
+  footLengthScale: number;
+}
+
+/**
+ * Computes anatomical body-zone tucking parameters for the active outfit so baked-in
+ * avatar base clothing (shirt, pants, sneakers) tucks smoothly inside worn 3D garments
+ * without exposing cut seams at collars, cuffs, hems, or ankles.
+ */
+export function computeAvatarCoverageMask(
+  activeSlots: ReadonlySet<GarmentSlot>,
+  wornGarmentIds?: ReadonlySet<string>,
+): AvatarCoverageMask {
+  const hasOuterwear = activeSlots.has('outerwear');
+  const hasTop = activeSlots.has('top');
+  const hasBottom = activeSlots.has('bottom');
+  const hasDress = activeSlots.has('dress');
+  const hasFootwear = activeSlots.has('footwear');
+
+  const hasOvercoat = Boolean(wornGarmentIds?.has('garment-shemma-overcoat'));
+  const hasBlazer = Boolean(wornGarmentIds?.has('garment-obsidian-blazer'));
+  const hasBoots = Boolean(wornGarmentIds?.has('garment-chelsea-boots'));
+
+  const coverTorso = hasOuterwear || hasTop || hasDress;
+  const coverArms = hasOuterwear || hasTop;
+  const coverLegs = hasBottom || hasDress || hasOvercoat;
+
+  let torsoMinY = 0.90;
+  if (hasDress) {
+    torsoMinY = 0.42;
+  } else if (hasOvercoat) {
+    torsoMinY = 0.62;
+  } else if (hasBlazer || hasTop) {
+    torsoMinY = 0.91;
+  }
+
+  const torsoMaxY = hasDress && !hasOuterwear && !hasTop ? 1.38 : 1.43;
+
+  let legMinY = 0.14;
+  let legMaxY = 1.03;
+  if (hasBottom) {
+    legMinY = 0.12;
+    legMaxY = 1.03;
+  } else if (hasDress) {
+    legMinY = 0.42;
+    legMaxY = 0.98;
+  } else if (hasOvercoat) {
+    legMinY = 0.62;
+    legMaxY = 0.98;
+  }
+
+  return {
+    tuckTorsoMeters: coverTorso ? (hasOuterwear && hasTop ? 0.022 : 0.017) : 0,
+    tuckArmMeters: coverArms ? (hasOuterwear ? 0.020 : 0.015) : 0,
+    tuckLegMeters: coverLegs ? (hasBottom ? 0.018 : 0.014) : 0,
+    tuckFootMeters: hasFootwear ? (hasBoots ? 0.028 : 0.024) : 0,
+    torsoMinY,
+    torsoMaxY,
+    legMinY,
+    legMaxY,
+    footMaxY: hasBoots ? 0.195 : 0.128,
+  };
+}
+
+/**
+ * Computes bounded proportional avatar/garment body-shape multipliers from user measurements
+ * relative to the active avatar's baseline height so body sliders visibly reshape fit cleanly.
+ */
+export function computeBodyProportionMultipliers(
+  measurements: UserBodyMeasurements | undefined,
+  avatarBaselineHeightCm = 174,
+): BodyProportionMultipliers {
+  if (!measurements) {
+    return {
+      heightScale: 1,
+      torsoScaleXZ: 1,
+      waistScaleXZ: 1,
+      hipScaleXZ: 1,
+      shoulderScaleX: 1,
+      footLengthScale: 1,
+    };
+  }
+  const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
+  const safeBaseH = Math.max(150, avatarBaselineHeightCm);
+  const heightScale = clamp(measurements.heightCm / safeBaseH, 0.92, 1.09);
+  const torsoScaleXZ = clamp(1 + (measurements.chestCm - 96) / 360, 0.92, 1.12);
+  const waistScaleXZ = clamp(1 + (measurements.waistCm - 80) / 340, 0.91, 1.13);
+  const hipScaleXZ = clamp(1 + (measurements.hipCm - 102) / 360, 0.92, 1.12);
+  const shoulderScaleX = clamp(1 + (measurements.chestCm - 96) / 480, 0.94, 1.08);
+  const footLengthScale = clamp(1 + (measurements.footLengthCm - 26.0) / 38, 0.92, 1.1);
+
+  return {
+    heightScale,
+    torsoScaleXZ,
+    waistScaleXZ,
+    hipScaleXZ,
+    shoulderScaleX,
+    footLengthScale,
+  };
+}
+
+const SIZE_MIDPOINTS: Record<string, { chest: number; waist: number; hip: number }> = {
+  XS: { chest: 84.5, waist: 68.5, hip: 90.5 },
+  S: { chest: 90.5, waist: 74.5, hip: 96.5 },
+  M: { chest: 97.0, waist: 81.0, hip: 103.0 },
+  L: { chest: 104.5, waist: 88.5, hip: 110.5 },
+  XL: { chest: 113.0, waist: 97.0, hip: 119.0 },
+};
+
+function classifyZoneDelta(deltaCm: number, pref: FitPreference): FitZoneStatus {
+  const prefBias = pref === 'relaxed' ? -2.0 : pref === 'tailored' ? 1.5 : 0;
+  const effective = deltaCm + prefBias;
+  if (effective < -3.5) return 'snug';
+  if (effective < -0.5) return 'tailored';
+  if (effective <= 4.5) return 'ideal';
+  return 'relaxed';
+}
+
+/**
+ * Evaluates zone-by-zone comfort (Chest, Waist, Hips, Footwear) comparing the user's
+ * body measurements against the currently worn (or recommended) garment and shoe sizes.
+ */
+export function computeZoneFitAssessment(
+  measurements: UserBodyMeasurements,
+  wornApparelSize?: string,
+  wornShoeSizeEu?: string,
+): ZoneFitAssessment {
+  const apparelSize =
+    wornApparelSize && SIZE_MIDPOINTS[wornApparelSize]
+      ? wornApparelSize
+      : recommendApparelSize(measurements);
+  const target = SIZE_MIDPOINTS[apparelSize] ?? SIZE_MIDPOINTS['M'];
+
+  const shoeSizeEu = wornShoeSizeEu ?? recommendShoeSizeEu(measurements.footLengthCm);
+  const shoeNum = Number.parseFloat(shoeSizeEu.replace(/[^0-9.]/g, ''));
+  const shoeRow =
+    SHOE_SIZE_CHART.find((r) => r.eu === shoeNum) ??
+    SHOE_SIZE_CHART.find((r) => r.eu === 41) ??
+    SHOE_SIZE_CHART[0];
+
+  const chestDelta = Number((target.chest - measurements.chestCm).toFixed(1));
+  const waistDelta = Number((target.waist - measurements.waistCm).toFixed(1));
+  const hipDelta = Number((target.hip - measurements.hipCm).toFixed(1));
+  const footDelta = Number((shoeRow.footLengthCm - measurements.footLengthCm).toFixed(1));
+
+  const footStatus: FitZoneStatus =
+    footDelta < -0.45
+      ? 'snug'
+      : footDelta < -0.1
+        ? 'tailored'
+        : footDelta <= 0.65
+          ? 'ideal'
+          : 'relaxed';
+
+  return {
+    apparelSize,
+    shoeSizeEu,
+    zones: [
+      {
+        zone: 'chest',
+        status: classifyZoneDelta(chestDelta, measurements.fitPreference),
+        deltaCm: chestDelta,
+      },
+      {
+        zone: 'waist',
+        status: classifyZoneDelta(waistDelta, measurements.fitPreference),
+        deltaCm: waistDelta,
+      },
+      {
+        zone: 'hips',
+        status: classifyZoneDelta(hipDelta, measurements.fitPreference),
+        deltaCm: hipDelta,
+      },
+      {
+        zone: 'footwear',
+        status: footStatus,
+        deltaCm: footDelta,
+      },
+    ],
+  };
+}
+
+/**
+ * Computes bounded subtle visual proportion ease deltas from user body measurements
+ * relative to canonical reference dimensions (clearly a visual ease preview only).
+ */
+export function computeMeasurementEaseDelta(measurements?: UserBodyMeasurements): {
+  torsoEase: number;
+  hipEase: number;
+  prefEase: number;
+} {
+  if (!measurements) {
+    return { torsoEase: 0, hipEase: 0, prefEase: 0 };
+  }
+  const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
+  const torsoEase = clamp((measurements.chestCm - 96) / 420, -0.04, 0.05);
+  const hipEase = clamp((measurements.hipCm - 102) / 420, -0.04, 0.05);
+  const prefEase =
+    measurements.fitPreference === 'relaxed'
+      ? 0.025
+      : measurements.fitPreference === 'tailored'
+        ? -0.015
+        : 0;
+  return { torsoEase, hipEase, prefEase };
+}
+
+

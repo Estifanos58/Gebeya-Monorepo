@@ -1,7 +1,7 @@
 {
   "schemaVersion": "4.0.0",
   "pipeline": "scripts/build-real-3d-catalog.mjs",
-  "generatedAt": "2026-11-23T13:25:50.098Z",
+  "generatedAt": "2026-11-25T11:50:19.295Z",
   "description": "15 real-world open-licensed 3D display assets (Poly Haven CC0, KhronosGroup CC-BY-4.0, Google Scanned Objects CC-BY-4.0, Objaverse Clean CC-BY-4.0) with compressed 1K WebP textures, Meshopt geometry, companion LODs, and SHA-256 integrity hashes.",
   "assets": [
     {
