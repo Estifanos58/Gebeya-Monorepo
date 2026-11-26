@@ -4,9 +4,15 @@ import * as THREE from 'three';
 import { App } from './app';
 import { routes } from './app.routes';
 import { ModelPhotoGallery } from './components/model-photo-gallery';
+import { PhotoSequence360 } from './components/photo-sequence-360';
 import { Product3dViewer } from './components/product-3d-viewer';
 import { SELLER_ASSET_UPLOAD_SPEC } from './models/asset-management';
-import { ProductModelPhotoSet } from './models/marketplace';
+import { ProductModelPhotoSet, ProductPhotoSequence360 } from './models/marketplace';
+import {
+  isSafeMediaUrl,
+  validateModelPhotoManifest,
+  validateModelPhotoSet,
+} from './models/model-photo-validator';
 import {
   CANONICAL_BONE_NAMES,
   formatShoeSizeLabel,
@@ -29,6 +35,10 @@ import { UserActivityStore } from './services/user-activity';
 import { buildProductDisplayRig } from './showroom/three/product-displays';
 import { recommendQualityProfile, resolveQualitySettings } from './showroom/three/render-quality';
 import { sharedRenderResourceCache } from './showroom/three/resource-cache';
+import {
+  buildStudioProceduralObject,
+  tintStudioProceduralObject,
+} from './showroom/three/studio-3d-objects';
 
 /**
  * Builds a standards-compliant glTF 2.0 binary (.glb) ArrayBuffer in memory
@@ -667,38 +677,68 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     loader.clearCache();
   });
 
-  it('should enforce Model View Studio slot exclusivity, variant/size sync, footwear conversions, deep links, saved looks, and zero-canvas rendering', async () => {
+  it('should enforce 3D Model View Studio across all 3D objects, slot exclusivity, variant/size sync, deep links, saved looks, and default 3D viewer stage', async () => {
     const tryOn = TestBed.inject(TryOnStore);
     const catalog = TestBed.inject(CatalogRepository);
     const cart = TestBed.inject(CartStore);
     const router = TestBed.inject(Router);
 
-    // 1. Studio catalog covers apparel, footwear, and eyewear while excluding non-apparel display objects
-    expect(tryOn.wearables.length).toBeGreaterThanOrEqual(8);
+    // 1. Studio catalog covers all 15 marketplace GLB objects + 3 sculpted 3D studio objects
+    expect(tryOn.wearables.length).toBeGreaterThanOrEqual(18);
     expect(CANONICAL_BONE_NAMES.length).toBe(22);
 
     const tote = catalog.getProductById('prod-saddle-tote');
     const coat = catalog.getProductById('prod-shemma-coat');
+    const jebena = catalog.getProductById('prod-kaffa-jebena');
+    const lamp = catalog.getProductById('prod-entoto-lamp');
+    const stool = catalog.getProductById('prod-jimma-stool');
     expect(tote?.displayModelUrl).toBeTruthy();
-    expect(tryOn.isProductWearable('prod-saddle-tote')).toBe(false);
+    expect(tryOn.isProductWearable('prod-saddle-tote')).toBe(true);
     expect(coat?.displayModelUrl).toBeTruthy();
     expect(tryOn.isProductWearable('prod-shemma-coat')).toBe(true);
+    expect(jebena?.proceduralStudioModel).toBe('jebena-carafe');
+    expect(lamp?.proceduralStudioModel).toBe('travertine-lamp');
+    expect(stool?.proceduralStudioModel).toBe('sculpted-stool');
 
-    // 2. Dress vs Top/Bottom exclusivity & removal
+    // Verify all 3 sculpted 3D studio objects build valid resting geometry, tint live, and dispose cleanly
+    for (const modelType of ['jebena-carafe', 'travertine-lamp', 'sculpted-stool'] as const) {
+      const handle = buildStudioProceduralObject(modelType, '#3A2B22');
+      const box = new THREE.Box3().setFromObject(handle.scene);
+      expect(box.isEmpty()).toBe(false);
+      expect(box.min.y).toBeGreaterThanOrEqual(-0.01);
+      expect(handle.tintMaterials.length).toBeGreaterThan(0);
+
+      tintStudioProceduralObject(handle, '#9C5439');
+      expect(handle.tintMaterials[0].color.getHexString()).toBe('9c5439');
+
+      const geoSpy = vi.spyOn(THREE.BufferGeometry.prototype, 'dispose');
+      const matSpy = vi.spyOn(THREE.Material.prototype, 'dispose');
+      handle.dispose();
+      expect(geoSpy.mock.calls.length).toBeGreaterThan(0);
+      expect(matSpy.mock.calls.length).toBeGreaterThan(0);
+      geoSpy.mockRestore();
+      matSpy.mockRestore();
+    }
+
+    // 2. Dress vs Top/Bottom exclusivity while keeping footwear & other 3D object slots
     tryOn.clearOutfit();
     expect(tryOn.wornCount()).toBe(0);
 
     expect(tryOn.wearGarment('garment-linen-tunic-shirt', { size: 'L' }).ok).toBe(true);
     expect(tryOn.wearGarment('garment-pleated-trousers', { size: 'M' }).ok).toBe(true);
     expect(tryOn.wearGarment('garment-chelsea-boots', { size: 'EU 42', shoeWidth: 'wide' }).ok).toBe(true);
-    expect(tryOn.wornCount()).toBe(3);
+    expect(tryOn.wearGarment('garment-saddle-tote').ok).toBe(true);
+    expect(tryOn.wearGarment('garment-kaffa-jebena').ok).toBe(true);
+    expect(tryOn.wornCount()).toBe(5);
 
-    // Selecting a dress replaces top & bottom while keeping footwear
+    // Selecting a dress replaces top & bottom while keeping footwear, bags, and home objects
     expect(tryOn.wearGarment('garment-habesha-midi-dress').ok).toBe(true);
     expect(tryOn.wornGarments().dress?.garmentId).toBe('garment-habesha-midi-dress');
     expect(tryOn.wornGarments().top).toBeUndefined();
     expect(tryOn.wornGarments().bottom).toBeUndefined();
     expect(tryOn.wornGarments().footwear?.garmentId).toBe('garment-chelsea-boots');
+    expect(tryOn.wornGarments().bags?.garmentId).toBe('garment-saddle-tote');
+    expect(tryOn.wornGarments().home?.garmentId).toBe('garment-kaffa-jebena');
 
     // 3. Variant & size changes synchronize active selection and equipped outfit slot
     const coatProduct = catalog.getProductById('prod-shemma-coat')!;
@@ -720,16 +760,28 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     tryOn.setSlotWidth('footwear', 'narrow');
     expect(tryOn.wornGarments().footwear?.shoeWidth).toBe('narrow');
 
-    // 5. Deep-linking studio-supported vs non-apparel slugs
+    // 5. Deep-linking apparel, footwear, leather goods, jewelry, ceramics, timepieces & sculpted objects
     const bootLink = tryOn.openWithProductSlug('entoto-burnished-chelsea-boot');
     expect(bootLink.matched).toBe(true);
     expect(bootLink.isWearable).toBe(true);
     expect(tryOn.activeGarmentId()).toBe('garment-chelsea-boots');
-    expect(tryOn.activeAngle()).toBe('front');
 
     const toteLink = tryOn.openWithProductSlug('lalibela-architectural-tote');
     expect(toteLink.matched).toBe(true);
-    expect(toteLink.isWearable).toBe(false);
+    expect(toteLink.isWearable).toBe(true);
+    expect(toteLink.garmentSlot).toBe('bags');
+    expect(tryOn.activeGarmentId()).toBe('garment-saddle-tote');
+
+    const lampLink = tryOn.openWithProductSlug('entoto-travertine-table-lamp');
+    expect(lampLink.matched).toBe(true);
+    expect(lampLink.isWearable).toBe(true);
+    expect(lampLink.garmentSlot).toBe('home');
+    expect(tryOn.activeGarmentId()).toBe('garment-entoto-lamp');
+
+    const watchLink = tryOn.openWithProductSlug('aurelius-brass-automatic-watch');
+    expect(watchLink.matched).toBe(true);
+    expect(watchLink.isWearable).toBe(true);
+    expect(watchLink.garmentSlot).toBe('timepiece');
 
     // 6. Save Look locally, restore, & Add Entire Outfit to multi-vendor Cart
     const saved = tryOn.saveCurrentLook('Addis Gala');
@@ -747,7 +799,7 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     expect(addedCount).toBe(tryOn.wornCount());
     expect(cart.totalCount()).toBe(addedCount);
 
-    // 7. Route navigation to /try-on renders Model View Studio with ZERO <canvas> elements
+    // 7. Route navigation to /try-on renders the interactive 3D Product3dViewer by default
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     expect(await router.navigateByUrl('/try-on')).toBe(true);
@@ -755,7 +807,15 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     await fixture.whenStable();
     expect(router.url).toBe('/try-on');
     const host = fixture.nativeElement as HTMLElement;
-    expect(host.querySelectorAll('canvas').length).toBe(0);
+    expect(host.querySelector('[data-testid="product-3d-viewer"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="filter-slot-bags"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="filter-slot-jewelry"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="filter-slot-home"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="filter-slot-timepiece"]')).not.toBeNull();
+
+    // Optional Photo Gallery tab mounts ModelPhotoGallery on demand
+    host.querySelector<HTMLButtonElement>('[data-testid="studio-stage-photo-tab"]')?.click();
+    fixture.detectChanges();
     expect(host.querySelector('[data-testid="model-photo-gallery"]')).not.toBeNull();
     fixture.destroy();
   });
@@ -813,48 +873,194 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     expect(prefs.t('assetCredits')).toBe('የ3D ንብረት ምስጋናዎች');
   });
 
-  it('should enforce strict product, variant, and photoSetId matching for model photography and resolve product size charts', () => {
+  it('should enforce strict structural, provenance, and vendor-approval validation for model photography and resolve product size charts', () => {
     const catalog = TestBed.inject(CatalogRepository);
     const modelPhotos = TestBed.inject(ModelPhotoCatalogService);
     const coat = catalog.getProductById('prod-shemma-coat')!;
     const boot = catalog.getProductById('prod-chelsea-boot')!;
     const coatVariantA = coat.variants[0];
     const coatVariantB = coat.variants[1];
+    const productsById = new Map(catalog.getProducts().map((p) => [p.id, p]));
+
+    const validTurntable: ProductPhotoSequence360 = {
+      sequenceId: 'SEQ-SHEMMA-01',
+      frameCount: 8,
+      direction: 'clockwise',
+      altPrefix: 'Shemma Tailored Overcoat Ivory',
+      frames: Array.from({ length: 8 }, (_, idx) => ({
+        url: `/assets/model-photos/test/shemma-360-${idx + 1}.jpg`,
+        alt: `Shemma Tailored Overcoat Ivory 360 frame ${idx + 1}`,
+      })),
+    };
 
     const validSetA: ProductModelPhotoSet = {
       photoSetId: 'SET-SHEMMA-01',
       productId: coat.id,
       variantId: coatVariantA.id,
+      modelId: 'MDL-AA-01',
+      shootId: 'SHOOT-ADDIS-2026-A',
+      shootStudio: 'Addis Atelier Studio',
       modelHeightCm: 179,
       modelWearingSize: 'M',
-      front: { url: '/assets/products/shemma-overcoat.jpg', alt: 'Coat front view' },
-      back: { url: '/assets/products/shemma-overcoat.jpg#back', alt: 'Coat back view' },
-      detail: { url: '/assets/products/shemma-overcoat.jpg#detail', alt: 'Coat weave detail' },
+      provenance: {
+        approvalStatus: 'vendor_approved',
+        approvedBy: 'Addis Atelier Creative Desk',
+        approvedAt: '2026-04-15T10:00:00Z',
+        sourceType: 'vendor_studio',
+      },
+      front: {
+        url: '/assets/products/shemma-overcoat.jpg',
+        srcSet: '/assets/products/shemma-overcoat.jpg 800w',
+        sizes: '(min-width: 1024px) 56vw, 100vw',
+        width: 800,
+        height: 1000,
+        alt: 'Shemma Tailored Overcoat Ivory front view on model',
+      },
+      back: {
+        url: '/assets/products/shemma-overcoat.jpg#back',
+        alt: 'Shemma Tailored Overcoat Ivory back view on model',
+      },
+      detail: {
+        url: '/assets/products/shemma-overcoat.jpg#detail',
+        alt: 'Shemma Tailored Overcoat woven cotton lapel detail',
+      },
+      video: {
+        url: '/assets/model-photos/test/shemma-turn.mp4',
+        posterUrl: '/assets/products/shemma-overcoat.jpg',
+        alt: 'Shemma Tailored Overcoat studio runway clip',
+        durationSec: 12,
+      },
+      turntable360: validTurntable,
     };
 
-    // Exact match returns the set and its verified angles
+    // 1. Valid vendor-approved set passes strict validation and resolves exact match
+    const validCheck = validateModelPhotoSet(validSetA, { productsById });
+    expect(validCheck.valid).toBe(true);
+    expect(validCheck.issues.length).toBe(0);
+
     const resolvedA = resolveModelPhotoSet(coat, coatVariantA.id, [validSetA]);
     expect(resolvedA?.photoSetId).toBe('SET-SHEMMA-01');
     expect(getAvailablePhotoAngles(resolvedA)).toEqual(['front', 'back', 'detail']);
-    expect(getPhotoViewForAngle(resolvedA, 'back')?.url).toBe('/assets/products/shemma-overcoat.jpg#back');
+    expect(getPhotoViewForAngle(resolvedA, 'back')?.url).toBe(
+      '/assets/products/shemma-overcoat.jpg#back',
+    );
     expect(getPhotoViewForAngle(resolvedA, 'side')).toBeNull();
 
-    // Different variant MUST return null (never substitute another colorway's model photo)
+    // 2. Different variant or different product MUST return null
     expect(resolveModelPhotoSet(coat, coatVariantB.id, [validSetA])).toBeNull();
-    // Different product MUST return null
     expect(resolveModelPhotoSet(boot, coatVariantA.id, [validSetA])).toBeNull();
 
-    // Set missing photoSetId or front URL is rejected cleanly
-    const malformedSet = { ...validSetA, photoSetId: '' };
-    expect(resolveModelPhotoSet(coat, coatVariantA.id, [malformedSet])).toBeNull();
+    // 3. URL presence alone is NEVER verification — missing provenance or unapproved statuses are rejected
+    const missingProvenance = { ...validSetA, provenance: undefined } as unknown as ProductModelPhotoSet;
+    expect(
+      validateModelPhotoSet(missingProvenance, { productsById }).issues.some(
+        (i) => i.code === 'MISSING_PROVENANCE',
+      ),
+    ).toBe(true);
+    expect(resolveModelPhotoSet(coat, coatVariantA.id, [missingProvenance])).toBeNull();
 
-    // Service hydration & resolution
+    for (const status of ['pending_review', 'rejected', 'unverified'] as const) {
+      const unapproved: ProductModelPhotoSet = {
+        ...validSetA,
+        provenance: { ...validSetA.provenance, approvalStatus: status },
+      };
+      const res = validateModelPhotoSet(unapproved, { productsById });
+      expect(res.valid).toBe(false);
+      expect(res.issues.some((i) => i.code === 'UNAPPROVED_PHOTO_SET')).toBe(true);
+    }
+
+    // 4. Missing modelId, shootId, unknown product/variant, duplicate front/back, bad height, unsafe URLs rejected
+    expect(
+      validateModelPhotoSet({ ...validSetA, modelId: '' }, { productsById }).issues.some(
+        (i) => i.code === 'MISSING_MODEL_ID',
+      ),
+    ).toBe(true);
+    expect(
+      validateModelPhotoSet({ ...validSetA, shootId: '  ' }, { productsById }).issues.some(
+        (i) => i.code === 'MISSING_SHOOT_ID',
+      ),
+    ).toBe(true);
+    expect(
+      validateModelPhotoSet({ ...validSetA, productId: 'prod-does-not-exist' }, { productsById }).issues.some(
+        (i) => i.code === 'UNKNOWN_PRODUCT_ID',
+      ),
+    ).toBe(true);
+    expect(
+      validateModelPhotoSet({ ...validSetA, variantId: 'var-wrong-color' }, { productsById }).issues.some(
+        (i) => i.code === 'UNKNOWN_VARIANT_ID',
+      ),
+    ).toBe(true);
+    expect(
+      validateModelPhotoSet(
+        { ...validSetA, back: { url: validSetA.front.url, alt: 'Duplicate back photo' } },
+        { productsById },
+      ).issues.some((i) => i.code === 'DUPLICATE_FRONT_BACK_URL'),
+    ).toBe(true);
+    expect(
+      validateModelPhotoSet({ ...validSetA, modelHeightCm: 80 }, { productsById }).issues.some(
+        (i) => i.code === 'INVALID_MODEL_HEIGHT',
+      ),
+    ).toBe(true);
+
+    // 5. Unsafe URLs & default data: URL blocking
+    expect(isSafeMediaUrl('javascript:alert(1)')).toBe(false);
+    expect(isSafeMediaUrl('/assets/../etc/passwd')).toBe(false);
+    expect(isSafeMediaUrl('data:image/svg+xml,<svg/>')).toBe(false);
+    expect(isSafeMediaUrl('data:image/svg+xml,<svg/>', { allowDataUrls: true })).toBe(true);
+    expect(isSafeMediaUrl('/assets/model-photos/coat-front.webp')).toBe(true);
+    expect(isSafeMediaUrl('https://cdn.example.com/photos/coat.webp')).toBe(true);
+
+    // 6. 360-degree sequence structural checks (<8 frames, mismatched frameCount, duplicate URLs)
+    const tooFewFrames = validateModelPhotoSet(
+      {
+        ...validSetA,
+        turntable360: {
+          sequenceId: 'SEQ-SHORT',
+          frameCount: 3,
+          frames: validTurntable.frames.slice(0, 3),
+        },
+      },
+      { productsById },
+    );
+    expect(tooFewFrames.valid).toBe(false);
+    expect(tooFewFrames.issues.some((i) => i.code === 'INSUFFICIENT_360_FRAMES')).toBe(true);
+
+    const mismatchedCount = validateModelPhotoSet(
+      {
+        ...validSetA,
+        turntable360: { ...validTurntable, frameCount: 12 },
+      },
+      { productsById },
+    );
+    expect(mismatchedCount.issues.some((i) => i.code === 'MISMATCHED_360_FRAME_COUNT')).toBe(true);
+
+    // 7. Manifest validation rejects duplicates and separates approved vs rejected entries cleanly
+    const manifestReport = validateModelPhotoManifest(
+      {
+        schemaVersion: '2.0.0',
+        sets: [
+          validSetA,
+          { ...validSetA, photoSetId: 'SET-SHEMMA-DUP' }, // duplicate product+variant pair
+          {
+            ...validSetA,
+            photoSetId: 'SET-PENDING',
+            variantId: coatVariantB.id,
+            provenance: { ...validSetA.provenance, approvalStatus: 'pending_review' },
+          },
+        ],
+      },
+      { productsById },
+    );
+    expect(manifestReport.validSets.length).toBe(1);
+    expect(manifestReport.rejectedSets.length).toBe(2);
+
+    // 8. Service hydration & resolution
     modelPhotos.setExternalPhotoSets([validSetA]);
     expect(modelPhotos.resolvePhotoSet(coat, coatVariantA.id)?.photoSetId).toBe('SET-SHEMMA-01');
     expect(modelPhotos.resolvePhotoSet(coat, coatVariantB.id)).toBeNull();
     modelPhotos.setExternalPhotoSets([]);
 
-    // Reference size chart resolution for apparel vs footwear vs eyewear
+    // 9. Reference size chart resolution for apparel vs footwear vs eyewear
     const coatChart = resolveProductSizeChart(coat, 'outerwear');
     expect(coatChart?.rows.length).toBeGreaterThanOrEqual(5);
     const bootChart = resolveProductSizeChart(boot, 'footwear');
@@ -893,7 +1099,7 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     await fixture.whenStable();
     expect(host.querySelectorAll('app-product-card-3d-preview').length).toBeGreaterThan(0);
 
-    // 3. Navigating from a footwear card into /try-on/alabaster-court-sneaker focuses and equips the sneaker in 2D Model View Studio
+    // 3. Navigating from a footwear card into /try-on/alabaster-court-sneaker focuses and equips the sneaker in 3D Model View Studio
     tryOn.clearOutfit();
     expect(await router.navigateByUrl('/try-on/alabaster-court-sneaker')).toBe(true);
     fixture.detectChanges();
@@ -901,12 +1107,12 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     expect(router.url).toBe('/try-on/alabaster-court-sneaker');
     expect(tryOn.activeGarmentId()).toBe('garment-court-sneakers');
     expect(tryOn.wornGarments().footwear?.garmentId).toBe('garment-court-sneakers');
-    expect(host.querySelectorAll('canvas').length).toBe(0);
+    expect(host.querySelector('[data-testid="product-3d-viewer"]')).not.toBeNull();
 
     fixture.destroy();
   });
 
-  it('should render ModelPhotoGallery fallback notice when model photos are unavailable, switch Front/Back when supplied, zoom, and recover on image error', () => {
+  it('should render advanced ModelPhotoGallery with thumbnail rail, lightbox, wheel/pinch zoom, pan, keyboard nav, video, 360 sequence, error recovery, and zero visible photoSetId', () => {
     const catalog = TestBed.inject(CatalogRepository);
     const coat = catalog.getProductById('prod-shemma-coat')!;
     const variant = coat.variants[0];
@@ -931,15 +1137,52 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     const backBtn = host.querySelector<HTMLButtonElement>('[data-testid="angle-back-btn"]');
     expect(backBtn?.disabled).toBe(true);
 
-    // 2. Providing a verified same-set model photo set enables Back switching and renders model metadata
+    // 2. Providing a verified vendor-approved set enables thumbnails, Back/Side/Detail/Video/360, and NEVER leaks raw photoSetId
     const verifiedSet: ProductModelPhotoSet = {
-      photoSetId: 'SET-COAT-TEST-01',
+      photoSetId: 'INTERNAL-RAW-SET-999',
       productId: coat.id,
       variantId: variant.id,
+      modelId: 'MDL-ADDIS-09',
+      shootId: 'SHOOT-2026-05',
+      shootStudio: 'Addis Atelier Studio',
       modelHeightCm: 180,
       modelWearingSize: 'M',
-      front: { url: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>', alt: 'Coat front' },
-      back: { url: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" id="back"/>', alt: 'Coat back' },
+      provenance: {
+        approvalStatus: 'vendor_approved',
+        approvedBy: 'Addis Atelier Creative Desk',
+        sourceType: 'vendor_studio',
+      },
+      front: {
+        url: '/assets/products/shemma-overcoat.jpg',
+        srcSet: '/assets/products/shemma-overcoat.jpg 900w',
+        alt: 'Shemma Overcoat Ivory front view',
+      },
+      back: {
+        url: '/assets/products/shemma-overcoat.jpg#back',
+        alt: 'Shemma Overcoat Ivory back view',
+      },
+      side: {
+        url: '/assets/products/shemma-overcoat.jpg#side',
+        alt: 'Shemma Overcoat Ivory side view',
+      },
+      detail: {
+        url: '/assets/products/shemma-overcoat.jpg#detail',
+        alt: 'Shemma Overcoat Ivory fabric detail',
+      },
+      video: {
+        url: '/assets/model-photos/test/coat-turn.mp4',
+        posterUrl: '/assets/products/shemma-overcoat.jpg',
+        alt: 'Shemma Overcoat studio movement clip',
+        durationSec: 10,
+      },
+      turntable360: {
+        sequenceId: 'SEQ-COAT-8F',
+        frameCount: 8,
+        frames: Array.from({ length: 8 }, (_, idx) => ({
+          url: `/assets/products/shemma-overcoat.jpg#360-${idx}`,
+          alt: `Shemma Overcoat 360 degree photograph ${idx + 1} of 8`,
+        })),
+      },
     };
     fixture.componentRef.setInput('photoSet', verifiedSet);
     fixture.detectChanges();
@@ -947,31 +1190,127 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     expect(host.querySelector('[data-testid="model-photo-unavailable-notice"]')).toBeNull();
     expect(host.querySelector('[data-testid="model-height-info"]')?.textContent).toContain('180 cm');
     expect(host.querySelector('[data-testid="model-wearing-size-info"]')?.textContent).toContain('M');
+    expect(host.querySelector('[data-testid="photo-provenance-label"]')?.textContent).toContain(
+      'Addis Atelier Studio',
+    );
+    // Raw internal photoSetId MUST NOT appear in customer-facing text
+    expect(host.textContent).not.toContain('INTERNAL-RAW-SET-999');
+    expect(host.querySelector('[data-testid="photo-set-id"]')).toBeNull();
+    expect(host.querySelector('[data-testid="gallery-thumbnail-rail"]')).not.toBeNull();
     expect(backBtn?.disabled).toBe(false);
 
+    // 3. Switching angles via button and keyboard navigation
     const emittedAngles: string[] = [];
     fixture.componentInstance.angleChange.subscribe((a) => emittedAngles.push(a));
     backBtn?.click();
-    expect(emittedAngles).toEqual(['back']);
-
-    fixture.componentRef.setInput('activeAngle', 'back');
     fixture.detectChanges();
+    expect(emittedAngles).toEqual(['back']);
     const backImg = host.querySelector<HTMLImageElement>('[data-testid="active-model-image"]');
     expect(backImg?.getAttribute('data-photo-angle')).toBe('back');
-    expect(backImg?.getAttribute('alt')).toBe('Coat back');
+    expect(backImg?.getAttribute('alt')).toBe('Shemma Overcoat Ivory back view');
 
-    // 3. Zoom controls scale up and reset cleanly
+    // Keyboard ArrowRight advances from Back -> Side
+    const galleryEl = host.querySelector<HTMLElement>('[data-testid="model-photo-gallery"]')!;
+    galleryEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="active-model-image"]')?.getAttribute('data-photo-angle')).toBe('side');
+
+    // 4. Mouse-wheel zoom, toolbar zoom, pan transform, and reset
+    const stageEl = host.querySelector<HTMLElement>('[data-testid="photo-stage"]')!;
+    stageEl.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, cancelable: true }));
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="zoom-level-readout"]')?.textContent?.trim()).toBe('125%');
+
     const zoomInBtn = host.querySelector<HTMLButtonElement>('[data-testid="zoom-in-btn"]');
     zoomInBtn?.click();
     fixture.detectChanges();
     expect(host.querySelector('[data-testid="zoom-level-readout"]')?.textContent?.trim()).toBe('175%');
+
+    // Drag-to-pan updates translate3d while zoomed
+    const makePointerEvent = (type: string, clientX: number, clientY: number) => {
+      const evt = new MouseEvent(type, { bubbles: true, button: 0, clientX, clientY });
+      Object.defineProperty(evt, 'pointerId', { value: 1 });
+      Object.defineProperty(evt, 'pointerType', { value: 'mouse' });
+      return evt;
+    };
+    stageEl.dispatchEvent(makePointerEvent('pointerdown', 200, 200));
+    stageEl.dispatchEvent(makePointerEvent('pointermove', 245, 170));
+    stageEl.dispatchEvent(makePointerEvent('pointerup', 245, 170));
+    fixture.detectChanges();
+    const pannedTransform =
+      host.querySelector<HTMLImageElement>('[data-testid="active-model-image"]')?.style.transform ?? '';
+    expect(pannedTransform).toContain('translate3d(45px, -30px, 0)');
+
     const resetBtn = host.querySelector<HTMLButtonElement>('[data-testid="zoom-reset-btn"]');
     resetBtn?.click();
     fixture.detectChanges();
     expect(host.querySelector('[data-testid="zoom-level-readout"]')?.textContent?.trim()).toBe('100%');
 
-    // 4. Image load error renders clear error state with working retry button
-    backImg?.dispatchEvent(new Event('error'));
+    // 4b. Mobile pinch-to-zoom scales smoothly and horizontal swipe navigates next view when unzoomed
+    const makeTouchEvent = (
+      type: string,
+      touches: { clientX: number; clientY: number }[],
+      changedTouches: { clientX: number; clientY: number }[] = touches,
+    ) => {
+      const evt = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(evt, 'touches', { value: touches });
+      Object.defineProperty(evt, 'changedTouches', { value: changedTouches });
+      return evt;
+    };
+
+    // Two-finger pinch out doubles zoom (100px -> 200px => 200%)
+    stageEl.dispatchEvent(
+      makeTouchEvent('touchstart', [
+        { clientX: 100, clientY: 200 },
+        { clientX: 200, clientY: 200 },
+      ]),
+    );
+    stageEl.dispatchEvent(
+      makeTouchEvent('touchmove', [
+        { clientX: 50, clientY: 200 },
+        { clientX: 250, clientY: 200 },
+      ]),
+    );
+    stageEl.dispatchEvent(makeTouchEvent('touchend', [], [{ clientX: 250, clientY: 200 }]));
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="zoom-level-readout"]')?.textContent?.trim()).toBe('200%');
+
+    // Reset zoom back to 100%, then swipe left (Side -> Detail)
+    host.querySelector<HTMLButtonElement>('[data-testid="zoom-reset-btn"]')?.click();
+    fixture.detectChanges();
+    stageEl.dispatchEvent(makeTouchEvent('touchstart', [{ clientX: 280, clientY: 220 }]));
+    stageEl.dispatchEvent(makeTouchEvent('touchend', [], [{ clientX: 160, clientY: 225 }]));
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="active-model-image"]')?.getAttribute('data-photo-angle')).toBe('detail');
+
+    // 5. Fullscreen lightbox opens via button and closes cleanly on Escape
+    host.querySelector<HTMLButtonElement>('[data-testid="fullscreen-open-btn"]')?.click();
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="gallery-lightbox"]')).not.toBeNull();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="gallery-lightbox"]')).toBeNull();
+
+    // 6. Switching to Video & 360° photographic sequence views (zero <canvas> elements)
+    host.querySelector<HTMLButtonElement>('[data-testid="media-video-btn"]')?.click();
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="active-model-video"]')).not.toBeNull();
+
+    host.querySelector<HTMLButtonElement>('[data-testid="media-360-btn"]')?.click();
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="photo-sequence-360"]')).not.toBeNull();
+    expect(host.querySelectorAll('canvas').length).toBe(0);
+    expect(host.querySelector('[data-testid="sequence-360-readout"]')?.textContent).toContain('1 / 8');
+
+    host.querySelector<HTMLButtonElement>('[data-testid="sequence-360-next-btn"]')?.click();
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="sequence-360-readout"]')?.textContent).toContain('2 / 8');
+
+    // 7. Return to Front photo and verify image load error renders clear error state with working retry
+    host.querySelector<HTMLButtonElement>('[data-testid="angle-front-btn"]')?.click();
+    fixture.detectChanges();
+    const frontImg = host.querySelector<HTMLImageElement>('[data-testid="active-model-image"]');
+    frontImg?.dispatchEvent(new Event('error'));
     fixture.detectChanges();
     expect(host.querySelector('[data-testid="photo-error-state"]')).not.toBeNull();
     const retryBtn = host.querySelector<HTMLButtonElement>('[data-testid="photo-retry-btn"]');
@@ -979,6 +1318,47 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     retryBtn?.click();
     fixture.detectChanges();
     expect(host.querySelector('[data-testid="photo-error-state"]')).toBeNull();
+
+    fixture.destroy();
+  });
+
+  it('should scrub and step ordered frames in PhotoSequence360 using slider, buttons, and keyboard without WebGL', () => {
+    const seq: ProductPhotoSequence360 = {
+      sequenceId: 'SEQ-UNIT-12F',
+      frameCount: 12,
+      direction: 'clockwise',
+      frames: Array.from({ length: 12 }, (_, idx) => ({
+        url: `/assets/model-photos/test/frame-${idx}.jpg`,
+        alt: `Test coat frame ${idx + 1} of 12`,
+      })),
+    };
+
+    const fixture = TestBed.createComponent(PhotoSequence360);
+    fixture.componentRef.setInput('sequence', seq);
+    fixture.componentRef.setInput('reducedMotion', true);
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelectorAll('canvas').length).toBe(0);
+    expect(host.querySelector('[data-testid="sequence-360-image"]')?.getAttribute('data-frame-index')).toBe('0');
+
+    // Prev wraps cleanly from frame 0 -> frame 11
+    host.querySelector<HTMLButtonElement>('[data-testid="sequence-360-prev-btn"]')?.click();
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="sequence-360-image"]')?.getAttribute('data-frame-index')).toBe('11');
+
+    // Range slider jumps directly to frame 5
+    const slider = host.querySelector<HTMLInputElement>('[data-testid="sequence-360-slider"]')!;
+    slider.value = '5';
+    slider.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="sequence-360-image"]')?.getAttribute('data-frame-index')).toBe('5');
+
+    // Keyboard Home resets cleanly to frame 0
+    const stage = host.querySelector<HTMLElement>('[data-testid="sequence-360-stage"]')!;
+    stage.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="sequence-360-image"]')?.getAttribute('data-frame-index')).toBe('0');
 
     fixture.destroy();
   });
@@ -1104,7 +1484,7 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     }
   });
 
-  it('should cover all 6 studio slots across fashion, footwear, and eyewear while excluding non-apparel objects and resetting photo angle on product/variant switch', () => {
+  it('should cover all 10 3D studio slots across fashion, footwear, eyewear, bags, jewelry, home objects, and timepieces while resetting photo angle on product/variant switch', () => {
     const tryOn = TestBed.inject(TryOnStore);
     const catalog = TestBed.inject(CatalogRepository);
     const modelPhotos = TestBed.inject(ModelPhotoCatalogService);
@@ -1116,12 +1496,16 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     expect(slots.has('dress')).toBe(true);
     expect(slots.has('footwear')).toBe(true);
     expect(slots.has('accessory')).toBe(true);
+    expect(slots.has('bags')).toBe(true);
+    expect(slots.has('jewelry')).toBe(true);
+    expect(slots.has('home')).toBe(true);
+    expect(slots.has('timepiece')).toBe(true);
 
-    // Non-apparel categories are never included in the Model View Studio catalog
-    const nonStudioCategories = new Set(['leather-goods', 'fine-jewelry', 'home-objects']);
+    // Leather goods, fine jewelry, home objects, and timepieces are now first-class 3D Studio objects
+    const expanded3dCategories = new Set(['leather-goods', 'fine-jewelry', 'home-objects', 'timepieces']);
     for (const product of catalog.getProducts()) {
-      if (nonStudioCategories.has(product.categorySlug)) {
-        expect(tryOn.isProductWearable(product.id)).toBe(false);
+      if (expanded3dCategories.has(product.categorySlug)) {
+        expect(tryOn.isProductWearable(product.id)).toBe(true);
       }
     }
 
@@ -1132,8 +1516,15 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
         photoSetId: 'SET-RESET-TEST',
         productId: coat.id,
         variantId: coat.variants[0].id,
-        front: { url: '/assets/products/shemma-overcoat.jpg', alt: 'Front' },
-        back: { url: '/assets/products/shemma-overcoat.jpg#back', alt: 'Back' },
+        modelId: 'MDL-RESET-01',
+        shootId: 'SHOOT-RESET-01',
+        provenance: {
+          approvalStatus: 'vendor_approved',
+          approvedBy: 'Addis Atelier Creative Desk',
+          sourceType: 'vendor_studio',
+        },
+        front: { url: '/assets/products/shemma-overcoat.jpg', alt: 'Overcoat front photograph' },
+        back: { url: '/assets/products/shemma-overcoat.jpg#back', alt: 'Overcoat back photograph' },
       },
     ]);
 
@@ -1400,7 +1791,7 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     fixture.destroy();
   });
 
-  it('should load and validate manifest entries cleanly in ModelPhotoCatalogService without failing on unavailable manifest', async () => {
+  it('should load and strictly validate v2.0.0 manifest entries in ModelPhotoCatalogService, rejecting unapproved or malformed sets', async () => {
     const service = TestBed.inject(ModelPhotoCatalogService);
     const catalog = TestBed.inject(CatalogRepository);
     const coat = catalog.getProductById('prod-shemma-coat')!;
@@ -1408,19 +1799,40 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
         JSON.stringify({
-          schemaVersion: '1.0.0',
+          schemaVersion: '2.0.0',
           sets: [
             {
               photoSetId: 'SET-MANIFEST-01',
               productId: coat.id,
               variantId: coat.variants[0].id,
+              modelId: 'MDL-MANIFEST-01',
+              shootId: 'SHOOT-MANIFEST-01',
               modelHeightCm: 177,
               modelWearingSize: 'S',
-              front: { url: '/assets/products/shemma-overcoat.jpg', alt: 'Manifest front' },
-              back: { url: '/assets/products/shemma-overcoat.jpg#back', alt: 'Manifest back' },
+              provenance: {
+                approvalStatus: 'vendor_approved',
+                approvedBy: 'Addis Atelier Studio',
+                sourceType: 'vendor_studio',
+              },
+              front: { url: '/assets/products/shemma-overcoat.jpg', alt: 'Manifest coat front view' },
+              back: { url: '/assets/products/shemma-overcoat.jpg#back', alt: 'Manifest coat back view' },
             },
-            // Malformed entry missing front URL should be filtered out silently
-            { photoSetId: 'BAD-SET', productId: coat.id, variantId: coat.variants[1].id },
+            // Unapproved pending_review entry MUST be rejected even with valid URLs
+            {
+              photoSetId: 'SET-PENDING-REJECTED',
+              productId: coat.id,
+              variantId: coat.variants[1].id,
+              modelId: 'MDL-MANIFEST-02',
+              shootId: 'SHOOT-MANIFEST-02',
+              provenance: {
+                approvalStatus: 'pending_review',
+                approvedBy: 'Pending Reviewer',
+                sourceType: 'vendor_studio',
+              },
+              front: { url: '/assets/products/shemma-overcoat.jpg', alt: 'Pending front view' },
+            },
+            // Malformed entry missing provenance & front URL MUST be rejected
+            { photoSetId: 'BAD-SET', productId: coat.id, variantId: coat.variants[2]?.id ?? 'var-x' },
           ],
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -1429,7 +1841,9 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
 
     await service.reloadManifest();
     expect(service.manifestSets().length).toBe(1);
+    expect(service.rejectedSetCount()).toBe(2);
     expect(service.resolvePhotoSet(coat, coat.variants[0].id)?.photoSetId).toBe('SET-MANIFEST-01');
+    expect(service.resolvePhotoSet(coat, coat.variants[1].id)).toBeNull();
     expect(service.loadError()).toBeNull();
 
     // Non-OK manifest response clears sets and records loadError cleanly without throwing

@@ -1,6 +1,9 @@
 import { isPlatformBrowser } from '@angular/common';
 import { computed, inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
-import { buildWearableGarmentCatalog } from '../data/tryon-catalog';
+import {
+  buildWearableGarmentCatalog,
+  createStudioPieceForProduct,
+} from '../data/tryon-catalog';
 import {
   ModelPhotoAngle,
   Product,
@@ -59,21 +62,25 @@ export class TryOnStore {
   private readonly cart = inject(CartStore);
   private readonly modelPhotos = inject(ModelPhotoCatalogService);
 
-  readonly wearables: readonly WearableGarment[] = buildWearableGarmentCatalog(
+  private readonly initialWearables: readonly WearableGarment[] = buildWearableGarmentCatalog(
     this.catalog.getProducts(),
   );
 
+  private readonly extraWearables = signal<readonly WearableGarment[]>([]);
+
+  readonly wearables: readonly WearableGarment[] = this.initialWearables;
+
   private readonly wearableById = new Map<string, WearableGarment>(
-    this.wearables.map((w) => [w.id, w]),
+    this.initialWearables.map((w) => [w.id, w]),
   );
   private readonly wearableByProductId = new Map<string, WearableGarment>(
-    this.wearables.map((w) => [w.productId, w]),
+    this.initialWearables.map((w) => [w.productId, w]),
   );
   private readonly wearableByProductSlug = new Map<string, WearableGarment>(
-    this.wearables.map((w) => [w.productSlug, w]),
+    this.initialWearables.map((w) => [w.productSlug, w]),
   );
 
-  readonly hydratedWearables: readonly HydratedWearable[] = this.wearables
+  readonly hydratedWearables: readonly HydratedWearable[] = this.initialWearables
     .map((garment) => {
       const product = this.catalog.getProductById(garment.productId);
       const vendor = product ? this.catalog.getVendorById(product.vendorId) : undefined;
@@ -81,6 +88,18 @@ export class TryOnStore {
       return { garment, product, vendor };
     })
     .filter((item): item is HydratedWearable => item !== null);
+
+  readonly allHydratedPieces = computed<readonly HydratedWearable[]>(() => {
+    const extras = this.extraWearables()
+      .map((garment) => {
+        const product = this.catalog.getProductById(garment.productId);
+        const vendor = product ? this.catalog.getVendorById(product.vendorId) : undefined;
+        if (!product || !vendor) return null;
+        return { garment, product, vendor };
+      })
+      .filter((item): item is HydratedWearable => item !== null);
+    return [...this.hydratedWearables, ...extras];
+  });
 
   readonly activeGarmentId = signal<string>(this.wearables[0]?.id ?? '');
   readonly activeAngle = signal<ModelPhotoAngle>('front');
@@ -94,9 +113,10 @@ export class TryOnStore {
 
   readonly activePiece = computed<HydratedWearable | null>(() => {
     const id = this.activeGarmentId();
+    const list = this.allHydratedPieces();
     return (
-      this.hydratedWearables.find((item) => item.garment.id === id) ??
-      this.hydratedWearables[0] ??
+      list.find((item) => item.garment.id === id) ??
+      list[0] ??
       null
     );
   });
@@ -174,7 +194,11 @@ export class TryOnStore {
       'top',
       'bottom',
       'footwear',
+      'bags',
+      'jewelry',
+      'timepiece',
       'accessory',
+      'home',
     ];
     const result: HydratedWornSlot[] = [];
 
@@ -236,7 +260,11 @@ export class TryOnStore {
   }
 
   isProductWearable(productId: string): boolean {
-    return this.wearableByProductId.has(productId);
+    if (this.wearableByProductId.has(productId)) return true;
+    const product = this.catalog.getProductById(productId);
+    return Boolean(
+      product && (product.displayModelUrl || product.modelUrl || product.proceduralStudioModel),
+    );
   }
 
   isGarmentWorn(garmentId: string): boolean {
@@ -506,23 +534,29 @@ export class TryOnStore {
   }
 
   /**
-   * Deep-links a product slug into `/try-on/:productSlug`.
-   * Apparel, footwear, and eyewear pieces are focused and added to the active outfit;
-   * non-apparel items (bags, ceramics, jewelry) return a clear fallback result.
+   * Deep-links any 3D catalog product slug into `/try-on/:productSlug`.
+   * Resolves curated studio pieces directly or registers partner-house 3D objects on demand.
    */
   openWithProductSlug(productSlug: string): DeepLinkResult {
     const product = this.catalog.getProductBySlug(productSlug);
     if (!product) {
       return { matched: false, isWearable: false };
     }
-    const wearable = this.wearableByProductId.get(product.id);
+    let wearable = this.wearableByProductId.get(product.id);
     if (!wearable) {
-      return {
-        matched: true,
-        isWearable: false,
-        productName: product.name,
-        productSlug: product.slug,
-      };
+      if (!product.displayModelUrl && !product.modelUrl && !product.proceduralStudioModel) {
+        return {
+          matched: true,
+          isWearable: false,
+          productName: product.name,
+          productSlug: product.slug,
+        };
+      }
+      wearable = createStudioPieceForProduct(product);
+      this.wearableById.set(wearable.id, wearable);
+      this.wearableByProductId.set(wearable.productId, wearable);
+      this.wearableByProductSlug.set(wearable.productSlug, wearable);
+      this.extraWearables.update((list) => [...list, wearable!]);
     }
 
     this.wearGarment(wearable.id);

@@ -252,10 +252,7 @@ export class CategoryDiscoveryPage {
     this.catalog.getCategoryBySlug(this.categorySlug()) ?? null,
   );
 
-  protected readonly isInteractive3dCategory = computed(() => {
-    const slug = this.category()?.slug;
-    return slug === 'fashion' || slug === 'footwear';
-  });
+  protected readonly isInteractive3dCategory = computed(() => Boolean(this.category()));
 
   protected readonly categoryVendors = computed(() => {
     const cat = this.category();

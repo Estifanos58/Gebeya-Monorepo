@@ -29,6 +29,7 @@ const VIEW_PRESETS: readonly { id: ProductViewPreset; labelKey: TranslationKey }
   { id: 'back', labelKey: 'backView' },
   { id: 'left', labelKey: 'leftView' },
   { id: 'right', labelKey: 'rightView' },
+  { id: 'top', labelKey: 'topView' },
 ];
 
 @Component({
@@ -42,8 +43,9 @@ const VIEW_PRESETS: readonly { id: ProductViewPreset; labelKey: TranslationKey }
   template: `
     <div
       #viewerShell
+      data-testid="product-3d-viewer"
       class="relative overflow-hidden rounded-2xl border border-[#171513]/10 bg-[#EFEAE2]"
-      [class]="isFullscreen() ? 'h-screen w-screen rounded-none' : 'aspect-square w-full'"
+      [class]="isFullscreen() ? 'h-screen w-screen rounded-none' : stageHeightClass()"
     >
       <!-- Top Mode Switcher: 3D Interactive vs Studio Photo -->
       <div
@@ -60,6 +62,7 @@ const VIEW_PRESETS: readonly { id: ProductViewPreset; labelKey: TranslationKey }
             [attr.aria-selected]="viewMode() === '3d'"
             (click)="setViewMode('3d')"
             [disabled]="viewerError()"
+            data-testid="viewer-mode-3d"
             class="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] transition-colors cursor-pointer disabled:opacity-45"
             [class.bg-[#171513]]="viewMode() === '3d'"
             [class.text-[#FAF8F5]]="viewMode() === '3d'"
@@ -75,6 +78,7 @@ const VIEW_PRESETS: readonly { id: ProductViewPreset; labelKey: TranslationKey }
             role="tab"
             [attr.aria-selected]="viewMode() === 'photo'"
             (click)="setViewMode('photo')"
+            data-testid="viewer-mode-photo"
             class="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] transition-colors cursor-pointer"
             [class.bg-[#171513]]="viewMode() === 'photo'"
             [class.text-[#FAF8F5]]="viewMode() === 'photo'"
@@ -210,6 +214,7 @@ const VIEW_PRESETS: readonly { id: ProductViewPreset; labelKey: TranslationKey }
                   type="button"
                   (click)="selectPreset(preset.id)"
                   [attr.aria-pressed]="activePreset() === preset.id"
+                  [attr.data-testid]="'viewer-preset-' + preset.id"
                   class="whitespace-nowrap shrink-0 rounded-lg px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] transition-colors cursor-pointer"
                   [class.bg-[#171513]]="activePreset() === preset.id"
                   [class.text-[#FAF8F5]]="activePreset() === preset.id"
@@ -313,6 +318,7 @@ export class Product3dViewer implements OnDestroy {
 
   readonly product = input.required<Product>();
   readonly tintHex = input.required<string>();
+  readonly stageHeightClass = input<string>('aspect-square w-full');
 
   private readonly canvasHost = viewChild<ElementRef<HTMLElement>>('canvasHost');
   private readonly viewerShell = viewChild<ElementRef<HTMLElement>>('viewerShell');
@@ -345,6 +351,7 @@ export class Product3dViewer implements OnDestroy {
         untracked(() => {
           this.viewerError.set(false);
           this.contextLost.set(false);
+          this.activePreset.set('front');
         });
       }
       this.lastSeenProductId = prod.id;

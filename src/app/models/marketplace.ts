@@ -56,6 +56,11 @@ export type ProceduralDisplayType =
   | 'ceramic-vessel'
   | 'atelier-timepiece';
 
+export type ProceduralStudioObjectType =
+  | 'jebena-carafe'
+  | 'travertine-lamp'
+  | 'sculpted-stool';
+
 export interface Vec3Tuple {
   x: number;
   y: number;
@@ -156,32 +161,118 @@ export interface SellerAssetMetadata {
 
 export type ModelPhotoAngle = 'front' | 'back' | 'side' | 'detail';
 
+export type PhotoApprovalStatus =
+  | 'vendor_approved'
+  | 'pending_review'
+  | 'rejected'
+  | 'unverified';
+
+export type PhotoSourceType =
+  | 'vendor_studio'
+  | 'marketplace_studio'
+  | 'authorized_brand';
+
+export interface ProductPhotoProvenance {
+  /** Only `vendor_approved` sets may be presented as verified model photography */
+  approvalStatus: PhotoApprovalStatus;
+  /** Vendor representative or studio reviewer who approved the shoot */
+  approvedBy?: string;
+  /** ISO-8601 timestamp recording when approval was granted */
+  approvedAt?: string;
+  /** Origin studio or authorized brand source of the photography set */
+  sourceType: PhotoSourceType;
+  /** Optional usage rights or licensing documentation note */
+  licenseNote?: string;
+  /** Optional SHA-256 digest of the approved photography package */
+  checksumSha256?: string;
+}
+
 export interface ProductModelPhotoView {
-  /** Relative or absolute image URL for this angle */
+  /** Relative (`/assets/...`) or HTTPS image URL for this angle */
   url: string;
   /** Accessible descriptive alt text identifying the product, colorway, and viewing angle */
   alt: string;
+  /** Optional responsive `srcset` descriptor list for adaptive image loading */
+  srcSet?: string;
+  /** Optional responsive `sizes` attribute paired with `srcSet` */
+  sizes?: string;
+  /** Intrinsic pixel width when known */
+  width?: number;
+  /** Intrinsic pixel height when known */
+  height?: number;
+  /** Optional smaller thumbnail image URL for navigation rails */
+  thumbnailUrl?: string;
+}
+
+export interface ProductModelVideoAsset {
+  /** Relative (`/assets/...`) or HTTPS video URL */
+  url: string;
+  /** Poster frame image URL displayed before playback */
+  posterUrl: string;
+  /** Accessible description of the product-on-model video */
+  alt: string;
+  /** Optional MIME type (e.g. `video/mp4`, `video/webm`) */
+  mimeType?: string;
+  /** Optional clip duration in seconds */
+  durationSec?: number;
+  /** Optional WebVTT captions/descriptions track URL */
+  captionsUrl?: string;
+  /** Defaults to muted playback unless explicitly set to false */
+  mutedByDefault?: boolean;
+}
+
+export interface ProductPhotoSequence360 {
+  /** Unique identifier for this ordered 360-degree photographic capture */
+  sequenceId: string;
+  /** Total frame count; must exactly match `frames.length` and be >= 8 */
+  frameCount: number;
+  /** Ordered actual studio photographs captured around the model/product */
+  frames: readonly ProductModelPhotoView[];
+  /** Optional capture rotation direction */
+  direction?: 'clockwise' | 'counterclockwise';
+  /** Optional prefix used in accessible frame descriptions */
+  altPrefix?: string;
 }
 
 /**
  * Product-specific human model photography set bound strictly to a single product,
- * color variant, model, and studio photography shoot (`photoSetId`).
- * Front and back photographs must belong to the same set; unrelated images are never mixed.
+ * color variant, human model (`modelId`), and studio shoot (`shootId`).
+ * Front, back, optional side/detail photos, video, and 360° photographic frames
+ * must belong to the same vendor-approved set; unrelated images are never mixed.
  */
 export interface ProductModelPhotoSet {
+  /** Internal unique set identifier (never exposed as raw ID in shopper-facing UI) */
   photoSetId: string;
   productId: string;
   variantId: string;
+  /** Canonical human model identifier for this photography set */
+  modelId: string;
+  /** Optional editorial display name for the model */
+  modelDisplayName?: string;
+  /** Canonical studio shoot session identifier */
+  shootId: string;
+  /** Optional ISO date string of the photography shoot */
+  shootDate?: string;
+  /** Optional editorial studio location or partner name */
+  shootStudio?: string;
   /** Model height in cm, displayed only when supplied by the photography metadata */
   modelHeightCm?: number;
   /** Size photographed on the model (e.g. 'M', 'EU 41'), displayed only when supplied */
   modelWearingSize?: string;
-  /** Optional studio or photography set provenance note */
+  /** Optional editorial studio note */
   shootNote?: string;
+  /** Mandatory vendor approval and provenance record */
+  provenance: ProductPhotoProvenance;
   front: ProductModelPhotoView;
   back?: ProductModelPhotoView;
   side?: ProductModelPhotoView;
   detail?: ProductModelPhotoView;
+  /** Optional additional close-up or drape detail views from the same shoot */
+  additionalDetails?: readonly ProductModelPhotoView[];
+  /** Optional on-model editorial product video from the same shoot */
+  video?: ProductModelVideoAsset;
+  /** Optional multi-frame 360° photographic sequence from the same shoot */
+  turntable360?: ProductPhotoSequence360;
 }
 
 export interface ProductSizeChartRow {
@@ -247,6 +338,8 @@ export interface Product {
   /** Initial asset loading status before runtime load */
   assetStatus?: AssetLoadingStatus;
   proceduralType: ProceduralDisplayType;
+  /** Optional dedicated sculpted Three.js PBR studio object rendered directly in the 3D viewer */
+  proceduralStudioModel?: ProceduralStudioObjectType;
   featuredIn3D: boolean;
   isNewArrival: boolean;
   isFeaturedInAtrium: boolean;

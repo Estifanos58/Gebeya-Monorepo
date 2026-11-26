@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "1.0.0",
-  "description": "Verified product-specific human model photography sets for Gebeya Model View Studio. Populate sets only with authentic front/back/side/detail studio photographs from the same shoot, model, product, and color variant.",
+  "schemaVersion": "2.0.0",
+  "description": "Registry of vendor-approved, product- and variant-specific human model photography sets for Gebeya Fashion Studio. Intentionally empty until authentic studio shoots with model identity, shoot provenance, and vendor approval are supplied. Never populate with synthetic renders, stock photos, or unrelated product imagery.",
   "sets": []
 }

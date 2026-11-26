@@ -130,9 +130,9 @@ import { ProductCard3dPreview } from './product-card-3d-preview';
               <a
                 [routerLink]="['/try-on', product().slug]"
                 class="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg bg-[#171513] px-2.5 py-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-[#FAF8F5] hover:bg-[#2E2A26] transition-colors"
-                [attr.aria-label]="'View ' + product().name + ' in Model View Studio'"
+                [attr.aria-label]="'View ' + product().name + ' 3D model in Model View Studio'"
               >
-                <mat-icon class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px]">checkroom</mat-icon>
+                <mat-icon class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px]">view_in_ar</mat-icon>
                 <span>{{ prefs.t('tryOnAction') }}</span>
               </a>
               <a
@@ -192,9 +192,12 @@ export class ProductCard {
   protected readonly isWishlisted = computed(() =>
     this.activity.wishlistIds().includes(this.product().id),
   );
-  protected readonly isWearable = computed(() =>
-    Boolean(this.product().wearableModelUrl),
-  );
+  protected readonly isWearable = computed(() => {
+    const p = this.product();
+    return Boolean(
+      p.wearableModelUrl || p.displayModelUrl || p.modelUrl || p.proceduralStudioModel,
+    );
+  });
   protected readonly previewModelUrl = computed(() => {
     const p = this.product();
     return p.lodDisplayModelUrl || p.lodModelUrl || p.displayModelUrl || p.modelUrl || null;

@@ -29,16 +29,16 @@ async function measureCanvasNonBlankPixels(page: Page, selector: string): Promis
 }
 
 /**
- * Generates an unmistakable SVG data-URL test fixture for E2E manifest interception
- * (strictly test-only — never used as production photography).
+ * Generates an unmistakable SVG payload served strictly via Playwright route interception
+ * at `/assets/model-photos/test-fixtures/*.svg` so production manifest URL validation runs
+ * unmodified with zero bypasses.
  */
-function makeTestFixtureSvg(label: string, bgHex: string, accentHex: string): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="750" viewBox="0 0 600 750">
+function makeTestFixtureSvgBody(label: string, bgHex: string, accentHex: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="750" viewBox="0 0 600 750">
     <rect width="600" height="750" fill="${bgHex}"/>
     <rect x="80" y="90" width="440" height="570" rx="18" fill="none" stroke="${accentHex}" stroke-width="6"/>
     <text x="300" y="385" text-anchor="middle" font-family="sans-serif" font-size="30" font-weight="700" fill="${accentHex}">${label}</text>
   </svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
 test.describe('Gebeya Marketplace — Model View Studio & Preserved 3D Viewers', () => {
@@ -94,103 +94,186 @@ test.describe('Gebeya Marketplace — Model View Studio & Preserved 3D Viewers',
     expect(pageErrors).toEqual([]);
   });
 
-  test('Model View Studio initializes ZERO WebGL contexts, renders honest fallback when model photos are unavailable, and omits misleading avatar/fit UI', async ({
+  test('Model View Studio previews interactive 3D product models by default and supports leather goods, fine jewelry, home ceramics, timepieces, and sculpted 3D studio objects', async ({
     page,
   }) => {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    // Spy on every WebGL context request before navigation
-    await page.addInitScript(() => {
-      const w = window as unknown as { __webglRequests?: string[] };
-      w.__webglRequests = [];
-      const orig = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function (
-        this: HTMLCanvasElement,
-        type: string,
-        ...args: unknown[]
-      ) {
-        if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
-          w.__webglRequests?.push(type);
-        }
-        return (orig as (...a: unknown[]) => unknown).apply(this, [type, ...args]);
-      } as typeof HTMLCanvasElement.prototype.getContext;
-    });
-
     await page.goto('/try-on', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByTestId('model-photo-gallery')).toBeVisible();
+    await expect(page.getByTestId('product-3d-viewer')).toBeVisible();
+    await expect(page.getByTestId('studio-stage-3d-tab')).toHaveAttribute('aria-selected', 'true');
 
-    // Zero <canvas> elements & zero WebGL context calls on /try-on
-    expect(await page.locator('canvas').count()).toBe(0);
-    const webglCalls = await page.evaluate(
-      () => (window as unknown as { __webglRequests?: string[] }).__webglRequests ?? [],
-    );
-    expect(webglCalls).toEqual([]);
+    // Interactive WebGL 3D <canvas> mounts and renders non-empty stage pixels
+    await expect
+      .poll(
+        async () => measureCanvasNonBlankPixels(page, '[data-testid="product-3d-viewer"] canvas'),
+        { timeout: 25_000, intervals: [300, 500] },
+      )
+      .toBeGreaterThan(25);
 
-    // Honest missing-model-photography fallback displays standard product image + clear notice
-    const img = page.getByTestId('active-model-image');
-    await expect(img).toBeVisible();
-    await expect(img).toHaveAttribute('data-photo-source', 'product-fallback');
-    const imgOk = await img.evaluate(
-      (el: HTMLImageElement) => el.complete && el.naturalWidth > 0 && el.src.includes('/assets/products/'),
-    );
-    expect(imgOk).toBe(true);
-    await expect(page.getByTestId('model-photo-unavailable-notice')).toBeVisible();
-    await expect(page.getByTestId('angle-back-btn')).toBeDisabled();
+    // Camera angle presets including Top angle work without error
+    await page.getByTestId('viewer-preset-back').click();
+    await expect(page.getByTestId('viewer-preset-back')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('viewer-preset-top').click();
+    await expect(page.getByTestId('viewer-preset-top')).toHaveAttribute('aria-pressed', 'true');
 
-    // Product details, description, materials, and expandable size chart are present
-    await expect(page.getByTestId('active-product-title')).toBeVisible();
+    // Switch to newly added 3D object categories: Bags & Leather, Fine Jewelry, Home & Objects (including sculpted 3D objects), Timepieces
+    await page.getByTestId('filter-slot-bags').click();
+    await page.getByTestId('catalog-piece-garment-saddle-tote').getByRole('button', { name: /3D View/i }).click();
+    await expect(page.getByTestId('active-product-title')).toContainText('Architectural Tote');
+
+    await page.getByTestId('filter-slot-jewelry').click();
+    await page.getByTestId('catalog-piece-garment-solstice-cuff').getByRole('button', { name: /3D View/i }).click();
+    await expect(page.getByTestId('active-product-title')).toContainText('Solstice Sculpted Loop Cuff');
+
+    await page.getByTestId('filter-slot-home').click();
+    await page.getByTestId('catalog-piece-garment-kaffa-jebena').getByRole('button', { name: /3D View/i }).click();
+    await expect(page.getByTestId('active-product-title')).toContainText('Kaffa Ceremonial Clay Jebena');
+
+    await page.getByTestId('catalog-piece-garment-entoto-lamp').getByRole('button', { name: /3D View/i }).click();
+    await expect(page.getByTestId('active-product-title')).toContainText('Entoto Fluted Travertine Lamp');
+
+    await page.getByTestId('catalog-piece-garment-jimma-stool').getByRole('button', { name: /3D View/i }).click();
+    await expect(page.getByTestId('active-product-title')).toContainText('Jimma Carved Ash Stool');
+
+    await page.getByTestId('filter-slot-timepiece').click();
+    await page.getByTestId('catalog-piece-garment-atelier-timepiece').getByRole('button', { name: /3D View/i }).click();
+    await expect(page.getByTestId('active-product-title')).toContainText('Aurelius Mechanical Chronograph');
+
+    // Product details, description, and materials remain intact
     await expect(page.getByTestId('active-product-description')).toBeVisible();
     await expect(page.getByTestId('active-product-materials')).toBeVisible();
-    await expect(page.getByTestId('product-size-chart')).toBeVisible();
-
-    // Misleading retired 3D try-on controls must NOT exist
-    await expect(page.getByText('Zone Fit Comfort')).toHaveCount(0);
-    await expect(page.getByText('Apply Recommended Fit')).toHaveCount(0);
-    await expect(page.getByText('3D Avatar Try-On')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /^360°$/ })).toHaveCount(0);
+    await expect(page.getByTestId('product-3d-viewer').locator('canvas')).toBeVisible();
 
     expect(pageErrors).toEqual([]);
   });
 
-  test('Model View Studio switches Front/Back photographs within the same set, matches variant photos strictly, displays model height & wearing size, and zooms', async ({
+  test('Advanced Model Gallery validates v2.0.0 provenance, hides raw photoSetId, supports thumbnails, wheel zoom, lightbox, 360° photo sequence, and strict variant matching', async ({
     page,
   }) => {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    const ivoryFront = makeTestFixtureSvg('COAT IVORY FRONT', '#EFEAE1', '#171513');
-    const ivoryBack = makeTestFixtureSvg('COAT IVORY BACK', '#E4DDD0', '#171513');
-    const ivorySide = makeTestFixtureSvg('COAT IVORY SIDE', '#EAE3D6', '#8E6C34');
-    const slateFront = makeTestFixtureSvg('COAT SLATE FRONT', '#2D3035', '#FAF8F5');
-    const slateBack = makeTestFixtureSvg('COAT SLATE BACK', '#212429', '#E4C992');
+    const fixtureSvgs: Record<string, string> = {
+      'coat-ivory-front.svg': makeTestFixtureSvgBody('COAT IVORY FRONT', '#EFEAE1', '#171513'),
+      'coat-ivory-back.svg': makeTestFixtureSvgBody('COAT IVORY BACK', '#E4DDD0', '#171513'),
+      'coat-ivory-side.svg': makeTestFixtureSvgBody('COAT IVORY SIDE', '#EAE3D6', '#8E6C34'),
+      'coat-ivory-detail.svg': makeTestFixtureSvgBody('COAT IVORY DETAIL', '#E7DFD1', '#5C4319'),
+      'coat-slate-front.svg': makeTestFixtureSvgBody('COAT SLATE FRONT', '#2D3035', '#FAF8F5'),
+      'coat-slate-back.svg': makeTestFixtureSvgBody('COAT SLATE BACK', '#212429', '#E4C992'),
+      'coat-espresso-pending.svg': makeTestFixtureSvgBody('PENDING UNAPPROVED', '#503425', '#FAF8F5'),
+    };
+    for (let i = 1; i <= 8; i++) {
+      fixtureSvgs[`coat-ivory-360-${i}.svg`] = makeTestFixtureSvgBody(
+        `360 FRAME ${i}`,
+        '#EFEAE1',
+        '#8E6C34',
+      );
+    }
 
-    // Supply deterministic verified-format test manifest strictly inside this E2E test
+    await page.route('**/assets/model-photos/test-fixtures/**', async (route) => {
+      const filename = route.request().url().split('/').pop()?.split('?')[0] ?? '';
+      const body = fixtureSvgs[filename];
+      if (!body) {
+        await route.fulfill({ status: 404, body: 'Not Found' });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'image/svg+xml',
+        body,
+      });
+    });
+
+    // Supply deterministic v2.0.0 manifest with 2 vendor_approved sets and 1 unapproved pending_review set
     await page.route('**/assets/model-photos/manifest.json', async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          schemaVersion: '1.0.0',
+          schemaVersion: '2.0.0',
           sets: [
             {
-              photoSetId: 'TEST-SET-COAT-IVORY',
+              photoSetId: 'INTERNAL-SET-COAT-IVORY-SECRET',
               productId: 'prod-shemma-coat',
               variantId: 'var-coat-ivory',
+              modelId: 'MDL-AA-01',
+              shootId: 'SHOOT-ADDIS-2026A',
+              shootStudio: 'Addis Atelier Studio',
               modelHeightCm: 179,
               modelWearingSize: 'M',
-              front: { url: ivoryFront, alt: 'Shemma Tailored Overcoat Ivory — Front view' },
-              back: { url: ivoryBack, alt: 'Shemma Tailored Overcoat Ivory — Back view' },
-              side: { url: ivorySide, alt: 'Shemma Tailored Overcoat Ivory — Side view' },
+              provenance: {
+                approvalStatus: 'vendor_approved',
+                approvedBy: 'Addis Atelier Creative Desk',
+                approvedAt: '2026-04-15T10:30:00Z',
+                sourceType: 'vendor_studio',
+              },
+              front: {
+                url: '/assets/model-photos/test-fixtures/coat-ivory-front.svg',
+                alt: 'Shemma Tailored Overcoat Ivory — Front view',
+              },
+              back: {
+                url: '/assets/model-photos/test-fixtures/coat-ivory-back.svg',
+                alt: 'Shemma Tailored Overcoat Ivory — Back view',
+              },
+              side: {
+                url: '/assets/model-photos/test-fixtures/coat-ivory-side.svg',
+                alt: 'Shemma Tailored Overcoat Ivory — Side view',
+              },
+              detail: {
+                url: '/assets/model-photos/test-fixtures/coat-ivory-detail.svg',
+                alt: 'Shemma Tailored Overcoat Ivory — Fabric detail',
+              },
+              turntable360: {
+                sequenceId: 'SEQ-IVORY-8F',
+                frameCount: 8,
+                direction: 'clockwise',
+                frames: Array.from({ length: 8 }, (_, idx) => ({
+                  url: `/assets/model-photos/test-fixtures/coat-ivory-360-${idx + 1}.svg`,
+                  alt: `Shemma Tailored Overcoat Ivory — 360 degree photograph ${idx + 1} of 8`,
+                })),
+              },
             },
             {
-              photoSetId: 'TEST-SET-COAT-SLATE',
+              photoSetId: 'INTERNAL-SET-COAT-SLATE-SECRET',
               productId: 'prod-shemma-coat',
               variantId: 'var-coat-slate',
+              modelId: 'MDL-AA-02',
+              shootId: 'SHOOT-ADDIS-2026B',
+              shootStudio: 'Addis Atelier Studio',
               modelHeightCm: 182,
               modelWearingSize: 'L',
-              front: { url: slateFront, alt: 'Shemma Tailored Overcoat Slate — Front view' },
-              back: { url: slateBack, alt: 'Shemma Tailored Overcoat Slate — Back view' },
+              provenance: {
+                approvalStatus: 'vendor_approved',
+                approvedBy: 'Addis Atelier Creative Desk',
+                sourceType: 'vendor_studio',
+              },
+              front: {
+                url: '/assets/model-photos/test-fixtures/coat-slate-front.svg',
+                alt: 'Shemma Tailored Overcoat Slate — Front view',
+              },
+              back: {
+                url: '/assets/model-photos/test-fixtures/coat-slate-back.svg',
+                alt: 'Shemma Tailored Overcoat Slate — Back view',
+              },
+            },
+            {
+              // Unapproved pending_review entry MUST be rejected by strict provenance validation
+              photoSetId: 'INTERNAL-SET-COAT-ESPRESSO-PENDING',
+              productId: 'prod-shemma-coat',
+              variantId: 'var-coat-espresso',
+              modelId: 'MDL-AA-03',
+              shootId: 'SHOOT-ADDIS-2026C',
+              provenance: {
+                approvalStatus: 'pending_review',
+                approvedBy: 'Pending Reviewer',
+                sourceType: 'vendor_studio',
+              },
+              front: {
+                url: '/assets/model-photos/test-fixtures/coat-espresso-pending.svg',
+                alt: 'Unapproved Espresso coat front photograph',
+              },
             },
           ],
         }),
@@ -198,48 +281,69 @@ test.describe('Gebeya Marketplace — Model View Studio & Preserved 3D Viewers',
     });
 
     await page.goto('/try-on/shemma-tailored-overcoat', { waitUntil: 'domcontentloaded' });
+    // Switch from default 3D Model stage to optional Photo Gallery tab
+    await page.getByTestId('studio-stage-photo-tab').click();
     const img = page.getByTestId('active-model-image');
     await expect(img).toHaveAttribute('data-photo-source', 'model-photo');
-    await expect(img).toHaveAttribute('data-photo-set-id', 'TEST-SET-COAT-IVORY');
     await expect(img).toHaveAttribute('data-photo-angle', 'front');
-    await expect(img).toHaveAttribute('src', ivoryFront);
+    await expect(img).toHaveAttribute('src', '/assets/model-photos/test-fixtures/coat-ivory-front.svg');
 
-    // Model height & photographed wearing size displayed cleanly from set metadata
+    // Raw internal photoSetId MUST NEVER be visible to customers
+    await expect(page.getByTestId('model-photo-gallery')).not.toContainText(
+      'INTERNAL-SET-COAT-IVORY-SECRET',
+    );
+    await expect(page.getByTestId('photo-set-id')).toHaveCount(0);
+
+    // Clean editorial metadata displayed
     await expect(page.getByTestId('model-height-info')).toContainText('179 cm');
     await expect(page.getByTestId('model-wearing-size-info')).toContainText('M');
+    await expect(page.getByTestId('photo-provenance-label')).toContainText('Addis Atelier Studio');
 
-    // Switch to Back view within the exact same set
-    await page.getByTestId('angle-back-btn').click();
+    // Thumbnail rail navigation switches cleanly to Back and Detail
+    await expect(page.getByTestId('gallery-thumbnail-rail')).toBeVisible();
+    await page.getByTestId('gallery-thumb-angle-back').click();
     await expect(img).toHaveAttribute('data-photo-angle', 'back');
-    await expect(img).toHaveAttribute('data-photo-set-id', 'TEST-SET-COAT-IVORY');
-    await expect(img).toHaveAttribute('src', ivoryBack);
+    await expect(img).toHaveAttribute('src', '/assets/model-photos/test-fixtures/coat-ivory-back.svg');
 
-    // Optional Side view from same set
-    await page.getByTestId('angle-side-btn').click();
-    await expect(img).toHaveAttribute('data-photo-angle', 'side');
-    await expect(img).toHaveAttribute('src', ivorySide);
+    await page.getByTestId('gallery-thumb-angle-detail').click();
+    await expect(img).toHaveAttribute('data-photo-angle', 'detail');
+    await expect(img).toHaveAttribute('src', '/assets/model-photos/test-fixtures/coat-ivory-detail.svg');
 
-    // Interactive zoom in, readout check, and reset
+    // Mouse-wheel zoom on stage + toolbar zoom + reset
+    const stage = page.getByTestId('photo-stage');
+    await stage.hover();
+    await page.mouse.wheel(0, -120);
+    await expect(page.getByTestId('zoom-level-readout')).toHaveText('125%');
     await page.getByTestId('zoom-in-btn').click();
     await expect(page.getByTestId('zoom-level-readout')).toHaveText('175%');
-    await page.getByTestId('zoom-in-btn').click();
-    await expect(page.getByTestId('zoom-level-readout')).toHaveText('250%');
     await page.getByTestId('zoom-reset-btn').click();
     await expect(page.getByTestId('zoom-level-readout')).toHaveText('100%');
 
-    // Switching variant to Slate switches strictly to Slate's own set and resets angle to Front
+    // Fullscreen lightbox opens, navigates, and closes cleanly on Escape
+    await page.getByTestId('fullscreen-open-btn').click();
+    await expect(page.getByTestId('gallery-lightbox')).toBeVisible();
+    await page.getByTestId('lightbox-next-btn').click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('gallery-lightbox')).toHaveCount(0);
+
+    // 360-degree photographic sequence renders ordered frames with zero <canvas>
+    await page.getByTestId('media-360-btn').click();
+    await expect(page.getByTestId('photo-sequence-360')).toBeVisible();
+    await expect(page.locator('canvas')).toHaveCount(0);
+    await expect(page.getByTestId('sequence-360-readout')).toContainText('1 / 8');
+    await page.getByTestId('sequence-360-next-btn').click();
+    await expect(page.getByTestId('sequence-360-readout')).toContainText('2 / 8');
+
+    // Switching variant to Slate resets cleanly to Slate's verified Front view
     await page.getByTestId('variant-btn-var-coat-slate').click();
-    await expect(img).toHaveAttribute('data-photo-set-id', 'TEST-SET-COAT-SLATE');
     await expect(img).toHaveAttribute('data-photo-angle', 'front');
-    await expect(img).toHaveAttribute('src', slateFront);
+    await expect(img).toHaveAttribute('src', '/assets/model-photos/test-fixtures/coat-slate-front.svg');
     await expect(page.getByTestId('model-height-info')).toContainText('182 cm');
     await expect(page.getByTestId('model-wearing-size-info')).toContainText('L');
-
-    // Slate's Back view belongs strictly to Slate's set
     await page.getByTestId('angle-back-btn').click();
-    await expect(img).toHaveAttribute('src', slateBack);
+    await expect(img).toHaveAttribute('src', '/assets/model-photos/test-fixtures/coat-slate-back.svg');
 
-    // Variant without model photography (var-coat-espresso) falls back honestly to standard product photo
+    // Variant whose manifest entry was `pending_review` MUST be rejected and fall back honestly
     await page.getByTestId('variant-btn-var-coat-espresso').click();
     await expect(img).toHaveAttribute('data-photo-source', 'product-fallback');
     await expect(page.getByTestId('model-photo-unavailable-notice')).toBeVisible();
@@ -254,15 +358,19 @@ test.describe('Gebeya Marketplace — Model View Studio & Preserved 3D Viewers',
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    // 1. Deep-link footwear product into Model View Studio
+    // 1. Deep-link footwear product into 3D Model View Studio
     await page.goto('/try-on/entoto-burnished-chelsea-boot', { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('active-product-title')).toContainText('Chelsea Boot');
-    await expect(page.locator('canvas')).toHaveCount(0);
+    await expect(page.getByTestId('product-3d-viewer')).toBeVisible();
 
-    // 2. Non-apparel deep-link shows clear notice linking to standalone product page
+    // 2. Deep-link leather tote & sculpted home lamp directly into 3D Model View Studio
     await page.goto('/try-on/lalibela-architectural-tote', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByTestId('non-wearable-notice')).toBeVisible();
-    await expect(page.locator('a[href="/products/lalibela-architectural-tote"]').first()).toBeVisible();
+    await expect(page.getByTestId('active-product-title')).toContainText('Architectural Tote');
+    await expect(page.getByTestId('product-3d-viewer')).toBeVisible();
+
+    await page.goto('/try-on/entoto-travertine-table-lamp', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('active-product-title')).toContainText('Entoto Fluted Travertine Lamp');
+    await expect(page.getByTestId('product-3d-viewer')).toBeVisible();
 
     // 3. Open Outfit Builder tab, verify individual multi-product photography list, save a look, and reload
     await page.goto('/try-on', { waitUntil: 'domcontentloaded' });
@@ -395,10 +503,10 @@ test.describe('Gebeya Marketplace — Model View Studio & Preserved 3D Viewers',
     );
     expect(imgLoaded).toBe(true);
 
-    // /try-on works seamlessly with zero WebGL dependency
+    // /try-on falls back gracefully to studio photo inside Product3dViewer when WebGL is disabled
     await page.goto('/try-on', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByTestId('model-photo-gallery')).toBeVisible();
-    await expect(page.getByTestId('active-model-image')).toBeVisible();
+    await expect(page.getByTestId('product-3d-viewer')).toBeVisible();
+    await expect(page.getByTestId('product-3d-viewer').locator('img')).toBeVisible();
     expect(pageErrors).toEqual([]);
   });
 
@@ -418,14 +526,14 @@ test.describe('Gebeya Marketplace — Model View Studio & Preserved 3D Viewers',
     expect(fashionOverflow).toBeLessThanOrEqual(2);
 
     await page.goto('/try-on', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByTestId('model-photo-gallery')).toBeVisible();
+    await expect(page.getByTestId('product-3d-viewer')).toBeVisible();
 
     const tryOnOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(tryOnOverflow).toBeLessThanOrEqual(2);
 
-    // Switch mobile studio tabs cleanly: Catalog -> Outfit -> Model View
+    // Switch mobile studio tabs cleanly: Catalog -> Outfit -> 3D View
     await page.getByTestId('mobile-tab-catalog').click();
     await expect(page.getByTestId('studio-catalog-panel')).toBeVisible();
 
@@ -433,7 +541,7 @@ test.describe('Gebeya Marketplace — Model View Studio & Preserved 3D Viewers',
     await expect(page.getByTestId('outfit-look-panel')).toBeVisible();
 
     await page.getByTestId('mobile-tab-viewer').click();
-    await expect(page.getByTestId('model-photo-gallery')).toBeVisible();
+    await expect(page.getByTestId('product-3d-viewer')).toBeVisible();
 
     expect(pageErrors).toEqual([]);
   });

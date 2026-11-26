@@ -5,8 +5,13 @@ import { Product, QualityProfile } from '../../models/marketplace';
 import { AssetLoader, ModelInstanceHandle } from '../../services/asset-loader';
 import { applyPhotorealisticVariantTint } from './materials';
 import { detectWebGLSupport, resolveQualitySettings } from './render-quality';
+import {
+  buildStudioProceduralObject,
+  StudioProceduralHandle,
+  tintStudioProceduralObject,
+} from './studio-3d-objects';
 
-export type ProductViewPreset = 'front' | 'back' | 'left' | 'right';
+export type ProductViewPreset = 'front' | 'back' | 'left' | 'right' | 'top';
 
 export interface ProductViewerCallbacks {
   onLoadingProgress: (loading: boolean, progress: number) => void;
@@ -40,6 +45,7 @@ export class ProductViewerEngine {
   private readonly localMaterials: THREE.Material[] = [];
   private readonly anchor = new THREE.Group();
   private activeHandle: ModelInstanceHandle | null = null;
+  private activeProceduralHandle: StudioProceduralHandle | null = null;
   private activeProduct: Product | null = null;
   private currentTintHex = '#EAE3D4';
 
@@ -194,9 +200,9 @@ export class ProductViewerEngine {
     controls.enablePan = false;
     controls.enableDamping = !this.isSoftwareGl;
     controls.dampingFactor = 0.075;
-    controls.minDistance = 0.65;
+    controls.minDistance = 0.55;
     controls.maxDistance = 5.0;
-    controls.minPolarAngle = 0.18;
+    controls.minPolarAngle = 0.12;
     controls.maxPolarAngle = Math.PI / 2 - 0.04;
     controls.addEventListener('start', this.onControlsStart);
     controls.addEventListener('change', this.onControlsChange);
@@ -219,6 +225,26 @@ export class ProductViewerEngine {
     const controller = new AbortController();
     this.loadAbortController = controller;
     const token = ++this.loadToken;
+
+    if (product.proceduralStudioModel) {
+      this.callbacks.onLoadingProgress(true, 45);
+      this.clearActiveModel();
+      const procHandle = buildStudioProceduralObject(product.proceduralStudioModel, tintHex);
+      if (this.disposed || controller.signal.aborted || token !== this.loadToken) {
+        procHandle.dispose();
+        return;
+      }
+      this.activeProceduralHandle = procHandle;
+      this.anchor.rotation.y = 0;
+      this.anchor.add(procHandle.scene);
+      this.frameCameraToObject(procHandle.scene);
+      if (this.renderer.shadowMap.enabled) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+      this.callbacks.onLoadingProgress(false, 100);
+      this.requestRender();
+      return;
+    }
 
     const settings = resolveQualitySettings(
       this.qualityProfile,
@@ -258,10 +284,7 @@ export class ProductViewerEngine {
         return;
       }
 
-      if (this.activeHandle) {
-        this.anchor.remove(this.activeHandle.scene);
-        this.activeHandle.release();
-      }
+      this.clearActiveModel();
       this.activeHandle = handle;
       this.anchor.rotation.y = 0;
       this.applySmartTint(handle, this.currentTintHex);
@@ -331,6 +354,9 @@ export class ProductViewerEngine {
       case 'right':
         _camGoal.set(c.x + d, c.y + d * 0.16, c.z);
         break;
+      case 'top':
+        _camGoal.set(c.x, c.y + d * 0.98, c.z + d * 0.28);
+        break;
     }
     this.transitionActive = true;
     this.requestRender();
@@ -345,7 +371,7 @@ export class ProductViewerEngine {
     return {
       autoRotate: this.autoRotate,
       transitionActive: this.transitionActive,
-      hasModel: this.activeHandle !== null,
+      hasModel: this.activeHandle !== null || this.activeProceduralHandle !== null,
       contextLost: this.contextLostActive,
     };
   }
@@ -386,9 +412,27 @@ export class ProductViewerEngine {
 
   setTintHex(hex: string): void {
     this.currentTintHex = hex;
+    if (this.activeProceduralHandle) {
+      tintStudioProceduralObject(this.activeProceduralHandle, hex);
+      this.requestRender();
+      return;
+    }
     if (this.activeHandle) {
       this.applySmartTint(this.activeHandle, hex);
       this.requestRender();
+    }
+  }
+
+  private clearActiveModel(): void {
+    if (this.activeHandle) {
+      this.anchor.remove(this.activeHandle.scene);
+      this.activeHandle.release();
+      this.activeHandle = null;
+    }
+    if (this.activeProceduralHandle) {
+      this.anchor.remove(this.activeProceduralHandle.scene);
+      this.activeProceduralHandle.dispose();
+      this.activeProceduralHandle = null;
     }
   }
 
@@ -604,11 +648,7 @@ export class ProductViewerEngine {
       this.controls = null;
     }
 
-    if (this.activeHandle) {
-      this.anchor.remove(this.activeHandle.scene);
-      this.activeHandle.release();
-      this.activeHandle = null;
-    }
+    this.clearActiveModel();
 
     for (const g of this.localGeometries) g.dispose();
     for (const m of this.localMaterials) m.dispose();

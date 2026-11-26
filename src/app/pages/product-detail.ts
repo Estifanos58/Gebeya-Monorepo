@@ -304,15 +304,15 @@ import { UserActivityStore } from '../services/user-activity';
                   </button>
                 </div>
 
-                <!-- Virtual Try-On CTA (Shown ONLY when product has a verified rigged wearable GLB) -->
-                @if (item.wearableModelUrl) {
+                <!-- Open in 3D Model View Studio CTA (Supported for all 3D marketplace objects) -->
+                @if (item.displayModelUrl || item.modelUrl || item.proceduralStudioModel) {
                   <div class="mt-3">
                     <a
                       [routerLink]="['/try-on', item.slug]"
                       class="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#B08948] bg-[#FBF4E4] px-4 text-xs font-semibold uppercase tracking-[0.14em] text-[#5C4319] hover:bg-[#B08948] hover:text-white transition-colors"
                     >
                       <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px]">
-                        checkroom
+                        view_in_ar
                       </mat-icon>
                       <span>{{ prefs.t('tryOnInStudio') }}</span>
                     </a>

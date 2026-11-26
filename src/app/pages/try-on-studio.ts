@@ -13,6 +13,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 import { ModelPhotoGallery } from '../components/model-photo-gallery';
 import { OutfitLookPanel } from '../components/outfit-look-panel';
+import { Product3dViewer } from '../components/product-3d-viewer';
 import { SizeGuideModal } from '../components/size-guide-modal';
 import { ModelPhotoAngle } from '../models/marketplace';
 import {
@@ -31,6 +32,7 @@ import { DeepLinkResult, HydratedWearable, TryOnStore } from '../services/tryon-
 
 type DesktopRailTab = 'catalog' | 'outfit';
 type MobileStudioTab = 'viewer' | 'catalog' | 'outfit';
+type StudioStageMode = '3d' | 'photo';
 
 const CATEGORY_FILTERS: readonly { id: GarmentFilterCategory; labelKey: string }[] = [
   { id: 'all', labelKey: 'slotAll' },
@@ -39,6 +41,10 @@ const CATEGORY_FILTERS: readonly { id: GarmentFilterCategory; labelKey: string }
   { id: 'bottom', labelKey: 'slotBottom' },
   { id: 'dress', labelKey: 'slotDress' },
   { id: 'footwear', labelKey: 'slotFootwear' },
+  { id: 'bags', labelKey: 'slotBags' },
+  { id: 'jewelry', labelKey: 'slotJewelry' },
+  { id: 'home', labelKey: 'slotHome' },
+  { id: 'timepiece', labelKey: 'slotTimepiece' },
   { id: 'accessory', labelKey: 'slotAccessory' },
 ];
 
@@ -51,7 +57,14 @@ const SHOE_WIDTH_OPTIONS: readonly { id: ShoeWidth; label: string }[] = [
 
 @Component({
   selector: 'app-try-on-studio',
-  imports: [MatIconModule, RouterLink, ModelPhotoGallery, OutfitLookPanel, SizeGuideModal],
+  imports: [
+    MatIconModule,
+    RouterLink,
+    Product3dViewer,
+    ModelPhotoGallery,
+    OutfitLookPanel,
+    SizeGuideModal,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="min-h-screen bg-[#F4F1EC] text-[#171513]">
@@ -184,16 +197,78 @@ const SHOE_WIDTH_OPTIONS: readonly { id: ShoeWidth; label: string }[] = [
             [class.lg:block]="true"
           >
             @if (tryOn.activePiece(); as active) {
-              <!-- Responsive 2D Model Photography Gallery -->
-              <app-model-photo-gallery
-                [product]="active.product"
-                [variant]="tryOn.activeVariant()"
-                [selectedSize]="formattedActiveSize()"
-                [photoSet]="tryOn.activePhotoSet()"
-                [activeAngle]="tryOn.activeAngle()"
-                [manifestLoading]="modelPhotos.loading()"
-                (angleChange)="onAngleChange($event)"
-              />
+              <!-- Stage Header: 3D Interactive Model (Default) vs Optional Photo Gallery -->
+              <div
+                class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#171513]/12 bg-[#FAF8F5] px-4 py-2.5"
+              >
+                <div class="flex items-center gap-2 min-w-0">
+                  <mat-icon class="!text-[17px] !w-[17px] !h-[17px] !leading-[17px] text-[#8E6C34] shrink-0">
+                    view_in_ar
+                  </mat-icon>
+                  <p class="truncate text-xs font-semibold uppercase tracking-[0.14em] text-[#171513]">
+                    {{ active.product.name }}
+                  </p>
+                </div>
+
+                <div
+                  class="inline-flex items-center rounded-xl bg-[#EFEAE2] p-0.5 shrink-0"
+                  role="tablist"
+                  aria-label="Studio stage presentation mode"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    [attr.aria-selected]="stageMode() === '3d'"
+                    (click)="stageMode.set('3d')"
+                    data-testid="studio-stage-3d-tab"
+                    class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] transition-colors cursor-pointer"
+                    [class.bg-[#171513]]="stageMode() === '3d'"
+                    [class.text-[#FAF8F5]]="stageMode() === '3d'"
+                    [class.text-[#524C44]]="stageMode() !== '3d'"
+                  >
+                    <mat-icon class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px]">
+                      3d_rotation
+                    </mat-icon>
+                    <span>{{ prefs.t('stage3dMode') }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    [attr.aria-selected]="stageMode() === 'photo'"
+                    (click)="stageMode.set('photo')"
+                    data-testid="studio-stage-photo-tab"
+                    class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] transition-colors cursor-pointer"
+                    [class.bg-[#171513]]="stageMode() === 'photo'"
+                    [class.text-[#FAF8F5]]="stageMode() === 'photo'"
+                    [class.text-[#524C44]]="stageMode() !== 'photo'"
+                  >
+                    <mat-icon class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px]">
+                      photo_library
+                    </mat-icon>
+                    <span>{{ prefs.t('stagePhotoMode') }}</span>
+                  </button>
+                </div>
+              </div>
+
+              @if (stageMode() === '3d') {
+                <!-- Primary Interactive 3D Product Model Viewer -->
+                <app-product-3d-viewer
+                  [product]="active.product"
+                  [tintHex]="activeTintHex()"
+                  stageHeightClass="aspect-[4/3] min-h-[380px] sm:min-h-[460px] w-full"
+                />
+              } @else {
+                <!-- Optional Verified Model & Studio Photo Gallery -->
+                <app-model-photo-gallery
+                  [product]="active.product"
+                  [variant]="tryOn.activeVariant()"
+                  [selectedSize]="formattedActiveSize()"
+                  [photoSet]="tryOn.activePhotoSet()"
+                  [activeAngle]="tryOn.activeAngle()"
+                  [manifestLoading]="modelPhotos.loading()"
+                  (angleChange)="onAngleChange($event)"
+                />
+              }
 
               <!-- Active Product Details, Variants, Sizes, Actions & Size Chart -->
               <article
@@ -526,6 +601,7 @@ const SHOE_WIDTH_OPTIONS: readonly { id: ShoeWidth; label: string }[] = [
                       type="button"
                       (click)="tryOn.setCategoryFilter(cat.id)"
                       [attr.aria-pressed]="tryOn.activeCategoryFilter() === cat.id"
+                      [attr.data-testid]="'filter-slot-' + cat.id"
                       class="whitespace-nowrap shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors cursor-pointer"
                       [class.bg-[#171513]]="tryOn.activeCategoryFilter() === cat.id"
                       [class.text-[#FAF8F5]]="tryOn.activeCategoryFilter() === cat.id"
@@ -608,9 +684,12 @@ const SHOE_WIDTH_OPTIONS: readonly { id: ShoeWidth; label: string }[] = [
                               <button
                                 type="button"
                                 (click)="focusCatalogPiece(item.garment.id)"
-                                class="whitespace-nowrap shrink-0 rounded-lg border border-[#171513]/15 bg-white px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#171513] hover:border-[#B08948] transition-colors cursor-pointer"
+                                class="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg border border-[#171513]/15 bg-white px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#171513] hover:border-[#B08948] transition-colors cursor-pointer"
                               >
-                                {{ prefs.t('viewPhotoAction') }}
+                                <mat-icon class="!text-[12px] !w-[12px] !h-[12px] !leading-[12px] text-[#8E6C34]">
+                                  view_in_ar
+                                </mat-icon>
+                                <span>{{ prefs.t('inspectIn3dAction') }}</span>
                               </button>
                               @if (inOutfit) {
                                 <button
@@ -673,6 +752,7 @@ export class TryOnStudioPage {
 
   protected readonly desktopTab = signal<DesktopRailTab>('catalog');
   protected readonly mobileTab = signal<MobileStudioTab>('viewer');
+  protected readonly stageMode = signal<StudioStageMode>('3d');
   protected readonly sizeGuideOpen = signal<boolean>(false);
   protected readonly sizeGuideTab = signal<'apparel' | 'footwear'>('apparel');
   protected readonly deepLinkNotice = signal<DeepLinkResult | null>(null);
@@ -684,6 +764,13 @@ export class TryOnStudioPage {
 
   protected readonly showCatalogPanel = computed(() => this.mobileTab() === 'catalog');
   protected readonly showOutfitPanel = computed(() => this.mobileTab() === 'outfit');
+
+  protected readonly activeTintHex = computed<string>(
+    () =>
+      this.tryOn.activeVariant()?.threeTintHex ??
+      this.tryOn.activePiece()?.product.fallbackTone ??
+      '#EAE3D4',
+  );
 
   protected readonly activeSizeChart = computed(() => {
     const active = this.tryOn.activePiece();

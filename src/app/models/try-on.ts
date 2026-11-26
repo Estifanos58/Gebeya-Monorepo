@@ -3,8 +3,11 @@ import {
   Product,
   ProductModelPhotoSet,
   ProductModelPhotoView,
+  ProductModelVideoAsset,
+  ProductPhotoSequence360,
   ProductSizeChart,
 } from './marketplace';
+import { ModelPhotoValidationOptions, validateModelPhotoSet } from './model-photo-validator';
 
 /**
  * Shared 3D seller-asset validation schema constants retained for `GlbValidator`
@@ -46,6 +49,10 @@ export type GarmentSlot =
   | 'bottom'
   | 'dress'
   | 'footwear'
+  | 'bags'
+  | 'jewelry'
+  | 'home'
+  | 'timepiece'
   | 'accessory';
 
 export type GarmentFilterCategory =
@@ -55,6 +62,10 @@ export type GarmentFilterCategory =
   | 'bottom'
   | 'dress'
   | 'footwear'
+  | 'bags'
+  | 'jewelry'
+  | 'home'
+  | 'timepiece'
   | 'accessory';
 
 export type ShoeSizeSystem = 'EU' | 'UK' | 'US';
@@ -72,6 +83,27 @@ export interface ModelPhotoManifest {
   schemaVersion: string;
   description?: string;
   sets: readonly ProductModelPhotoSet[];
+}
+
+export type GalleryMediaKind =
+  | 'front'
+  | 'back'
+  | 'side'
+  | 'detail'
+  | 'extra-detail'
+  | 'video'
+  | 'turntable360';
+
+export interface GalleryMediaItem {
+  id: string;
+  kind: GalleryMediaKind;
+  angle?: ModelPhotoAngle;
+  label: string;
+  thumbnailUrl: string;
+  alt: string;
+  photoView?: ProductModelPhotoView;
+  video?: ProductModelVideoAsset;
+  turntable360?: ProductPhotoSequence360;
 }
 
 export interface WearableGarment {
@@ -116,7 +148,11 @@ export const GARMENT_SLOT_LABELS: Record<GarmentSlot, string> = {
   bottom: 'Trousers',
   dress: 'Dresses',
   footwear: 'Footwear',
-  accessory: 'Eyewear & Accessories',
+  bags: 'Bags & Leather',
+  jewelry: 'Fine Jewelry',
+  home: 'Home & Objects',
+  timepiece: 'Timepieces',
+  accessory: 'Eyewear',
 };
 
 export const MODEL_PHOTO_ANGLE_ORDER: readonly ModelPhotoAngle[] = [
@@ -164,33 +200,48 @@ function isValidPhotoView(view: ProductModelPhotoView | undefined): view is Prod
 }
 
 /**
- * Resolves the verified model photography set for an exact product + color variant pair.
- * Enforces strict single-set provenance (`photoSetId`, `productId`, `variantId`) and never
- * substitutes photographs from another product or color variant.
+ * Resolves the verified, vendor-approved model photography set for an exact product + color
+ * variant pair. Enforces strict structural & provenance validation (`modelId`, `shootId`,
+ * `provenance.approvalStatus === 'vendor_approved'`, safe URLs, distinct angles) and never
+ * substitutes photographs from another product, variant, or unapproved source.
  */
 export function resolveModelPhotoSet(
   product: Product | undefined,
   variantId: string,
   externalSets: readonly ProductModelPhotoSet[] = [],
+  options?: Pick<ModelPhotoValidationOptions, 'allowDataUrls'>,
 ): ProductModelPhotoSet | null {
   if (!product || !variantId) return null;
+  if (!product.variants.some((v) => v.id === variantId)) return null;
 
-  const isMatch = (candidate: ProductModelPhotoSet | undefined): candidate is ProductModelPhotoSet =>
-    Boolean(
-      candidate &&
-        candidate.productId === product.id &&
-        candidate.variantId === variantId &&
-        typeof candidate.photoSetId === 'string' &&
-        candidate.photoSetId.trim().length > 0 &&
-        isValidPhotoView(candidate.front),
-    );
+  const productsById = new Map<string, Product>([[product.id, product]]);
+  const validationOptions: ModelPhotoValidationOptions = {
+    productsById,
+    allowDataUrls: options?.allowDataUrls,
+  };
+
+  const tryMatch = (candidate: ProductModelPhotoSet | undefined): ProductModelPhotoSet | null => {
+    if (!candidate || candidate.productId !== product.id || candidate.variantId !== variantId) {
+      return null;
+    }
+    const result = validateModelPhotoSet(candidate, validationOptions);
+    return result.valid ? result.photoSet : null;
+  };
 
   // External manifest / CMS-supplied verified sets take precedence over inline product sets
-  const externalMatch = externalSets.find(isMatch);
-  if (externalMatch) return externalMatch;
+  for (const candidate of externalSets) {
+    const validated = tryMatch(candidate);
+    if (validated) return validated;
+  }
 
-  const inlineMatch = product.modelPhotoSets?.find(isMatch);
-  return inlineMatch ?? null;
+  if (product.modelPhotoSets) {
+    for (const candidate of product.modelPhotoSets) {
+      const validated = tryMatch(candidate);
+      if (validated) return validated;
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -218,6 +269,127 @@ export function getPhotoViewForAngle(
   if (!photoSet) return null;
   const view = photoSet[angle];
   return isValidPhotoView(view) ? view : null;
+}
+
+/**
+ * Builds the ordered list of gallery media items (front, back, side, detail,
+ * additional close-ups, product video, and 360° photographic frame sequence)
+ * from a verified `ProductModelPhotoSet`, or a single honest product fallback item.
+ */
+export function buildGalleryMediaItems(
+  photoSet: ProductModelPhotoSet | null,
+  fallbackImageUrl: string,
+  fallbackAlt: string,
+  labels: {
+    front: string;
+    back: string;
+    side: string;
+    detail: string;
+    video: string;
+    sequence360: string;
+  },
+): readonly GalleryMediaItem[] {
+  if (!photoSet) {
+    return [
+      {
+        id: 'fallback-product',
+        kind: 'front',
+        angle: 'front',
+        label: labels.front,
+        thumbnailUrl: fallbackImageUrl,
+        alt: fallbackAlt,
+        photoView: { url: fallbackImageUrl, alt: fallbackAlt },
+      },
+    ];
+  }
+
+  const items: GalleryMediaItem[] = [
+    {
+      id: 'angle-front',
+      kind: 'front',
+      angle: 'front',
+      label: labels.front,
+      thumbnailUrl: photoSet.front.thumbnailUrl ?? photoSet.front.url,
+      alt: photoSet.front.alt,
+      photoView: photoSet.front,
+    },
+  ];
+
+  if (photoSet.back) {
+    items.push({
+      id: 'angle-back',
+      kind: 'back',
+      angle: 'back',
+      label: labels.back,
+      thumbnailUrl: photoSet.back.thumbnailUrl ?? photoSet.back.url,
+      alt: photoSet.back.alt,
+      photoView: photoSet.back,
+    });
+  }
+
+  if (photoSet.side) {
+    items.push({
+      id: 'angle-side',
+      kind: 'side',
+      angle: 'side',
+      label: labels.side,
+      thumbnailUrl: photoSet.side.thumbnailUrl ?? photoSet.side.url,
+      alt: photoSet.side.alt,
+      photoView: photoSet.side,
+    });
+  }
+
+  if (photoSet.detail) {
+    items.push({
+      id: 'angle-detail',
+      kind: 'detail',
+      angle: 'detail',
+      label: labels.detail,
+      thumbnailUrl: photoSet.detail.thumbnailUrl ?? photoSet.detail.url,
+      alt: photoSet.detail.alt,
+      photoView: photoSet.detail,
+    });
+  }
+
+  if (photoSet.additionalDetails?.length) {
+    photoSet.additionalDetails.forEach((extra, index) => {
+      items.push({
+        id: `extra-detail-${index + 1}`,
+        kind: 'extra-detail',
+        label: `${labels.detail} ${index + 2}`,
+        thumbnailUrl: extra.thumbnailUrl ?? extra.url,
+        alt: extra.alt,
+        photoView: extra,
+      });
+    });
+  }
+
+  if (photoSet.video) {
+    items.push({
+      id: 'media-video',
+      kind: 'video',
+      label: labels.video,
+      thumbnailUrl: photoSet.video.posterUrl,
+      alt: photoSet.video.alt,
+      video: photoSet.video,
+    });
+  }
+
+  if (photoSet.turntable360 && photoSet.turntable360.frames.length >= 8) {
+    const firstFrame = photoSet.turntable360.frames[0];
+    items.push({
+      id: 'media-360',
+      kind: 'turntable360',
+      label: labels.sequence360,
+      thumbnailUrl: firstFrame.thumbnailUrl ?? firstFrame.url,
+      alt: photoSet.turntable360.altPrefix
+        ? `${photoSet.turntable360.altPrefix} — 360° photographic sequence`
+        : firstFrame.alt,
+      turntable360: photoSet.turntable360,
+    });
+  }
+
+  return items;
 }
 
 /**
