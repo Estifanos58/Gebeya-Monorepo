@@ -8,8 +8,10 @@ import {
   MockUser,
   Vendor,
 } from '../models/marketplace';
+import { AuthStore } from './auth-store';
 import { CatalogRepository } from './catalog';
 import { INVENTORY_API, ORDER_API } from './marketplace-api';
+import { VendorStudioStore } from './vendor-studio-store';
 
 const CART_STORAGE_KEY = 'gebeya3d_cart_v1';
 const USER_STORAGE_KEY = 'gebeya3d_user_v1';
@@ -26,6 +28,8 @@ export class CartStore {
   private readonly catalog = inject(CatalogRepository);
   private readonly inventoryApi = inject(INVENTORY_API);
   private readonly orderApi = inject(ORDER_API);
+  private readonly auth = inject(AuthStore);
+  private readonly vendorStudio = inject(VendorStudioStore);
 
   private readonly rawItems = signal<CartItem[]>([]);
   readonly user = signal<MockUser>(this.catalog.getDefaultUser());
@@ -222,6 +226,10 @@ export class CartStore {
 
     this.lastOrder.set(order);
     this.orderHistory.update((history) => [order, ...history].slice(0, 10));
+
+    const customerId = this.auth.currentUser()?.id ?? 'guest-session';
+    this.vendorStudio.recordCheckoutOrder(order, items, customerId, details?.deliveryNotes);
+
     this.clearCart();
     return order;
   }

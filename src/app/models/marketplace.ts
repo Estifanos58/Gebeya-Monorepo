@@ -105,6 +105,13 @@ export interface Vendor {
   verified: boolean;
   verificationNote: string;
   createdAt: string;
+  /** Optional extended storefront & business details managed in Vendor Studio */
+  tagline?: string;
+  email?: string;
+  phone?: string;
+  businessRegNumber?: string;
+  leadTimeDays?: number;
+  returnPolicy?: string;
 }
 
 export interface ProductVariant {
@@ -116,6 +123,10 @@ export interface ProductVariant {
   inStock: boolean;
   /** Optional explicit inventory count (when omitted, InventoryApiGateway resolves stock) */
   stockQuantity?: number;
+  /** Optional SKU code for variant-level inventory & fulfillment tracking */
+  sku?: string;
+  /** Optional low-stock alert threshold (defaults to 3) */
+  lowStockThreshold?: number;
 }
 
 export type ProductColorFamily =
@@ -345,6 +356,14 @@ export interface Product {
   isFeaturedInAtrium: boolean;
   sizes: string[];
   variants: ProductVariant[];
+  /** Publication lifecycle managed in Vendor Studio (defaults to 'published' when omitted) */
+  status?: 'published' | 'draft' | 'archived';
+  /** Optional multi-image gallery URLs uploaded or linked by the vendor */
+  galleryImages?: string[];
+  /** Optional ISO timestamp of last vendor edit */
+  updatedAt?: string;
+  /** Optional link to a vendor-uploaded 3D GLB asset record */
+  vendorAssetId?: string;
 }
 
 export interface AssetRegisterEntry {

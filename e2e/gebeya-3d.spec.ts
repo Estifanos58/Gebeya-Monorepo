@@ -121,7 +121,7 @@ test.describe('Gebeya Marketplace — Model View Studio & Preserved 3D Viewers',
     // Switch to newly added 3D object categories: Bags & Leather, Fine Jewelry, Home & Objects (including sculpted 3D objects), Timepieces
     await page.getByTestId('filter-slot-bags').click();
     await page.getByTestId('catalog-piece-garment-saddle-tote').getByRole('button', { name: /3D View/i }).click();
-    await expect(page.getByTestId('active-product-title')).toContainText('Architectural Tote');
+    await expect(page.getByTestId('active-product-title')).toContainText('Heritage Leather Satchel');
 
     await page.getByTestId('filter-slot-jewelry').click();
     await page.getByTestId('catalog-piece-garment-solstice-cuff').getByRole('button', { name: /3D View/i }).click();
@@ -197,7 +197,7 @@ test.describe('Gebeya Marketplace — Model View Studio & Preserved 3D Viewers',
             {
               photoSetId: 'INTERNAL-SET-COAT-IVORY-SECRET',
               productId: 'prod-shemma-coat',
-              variantId: 'var-coat-ivory',
+              variantId: 'var-shemma-ivory',
               modelId: 'MDL-AA-01',
               shootId: 'SHOOT-ADDIS-2026A',
               shootStudio: 'Addis Atelier Studio',
@@ -236,9 +236,9 @@ test.describe('Gebeya Marketplace — Model View Studio & Preserved 3D Viewers',
               },
             },
             {
-              photoSetId: 'INTERNAL-SET-COAT-SLATE-SECRET',
+              photoSetId: 'INTERNAL-SET-COAT-SAND-SECRET',
               productId: 'prod-shemma-coat',
-              variantId: 'var-coat-slate',
+              variantId: 'var-shemma-sand',
               modelId: 'MDL-AA-02',
               shootId: 'SHOOT-ADDIS-2026B',
               shootStudio: 'Addis Atelier Studio',
@@ -251,18 +251,18 @@ test.describe('Gebeya Marketplace — Model View Studio & Preserved 3D Viewers',
               },
               front: {
                 url: '/assets/model-photos/test-fixtures/coat-slate-front.svg',
-                alt: 'Shemma Tailored Overcoat Slate — Front view',
+                alt: 'Shemma Tailored Overcoat Travertine Sand — Front view',
               },
               back: {
                 url: '/assets/model-photos/test-fixtures/coat-slate-back.svg',
-                alt: 'Shemma Tailored Overcoat Slate — Back view',
+                alt: 'Shemma Tailored Overcoat Travertine Sand — Back view',
               },
             },
             {
               // Unapproved pending_review entry MUST be rejected by strict provenance validation
-              photoSetId: 'INTERNAL-SET-COAT-ESPRESSO-PENDING',
+              photoSetId: 'INTERNAL-SET-COAT-OLIVE-PENDING',
               productId: 'prod-shemma-coat',
-              variantId: 'var-coat-espresso',
+              variantId: 'var-shemma-olive',
               modelId: 'MDL-AA-03',
               shootId: 'SHOOT-ADDIS-2026C',
               provenance: {
@@ -272,7 +272,7 @@ test.describe('Gebeya Marketplace — Model View Studio & Preserved 3D Viewers',
               },
               front: {
                 url: '/assets/model-photos/test-fixtures/coat-espresso-pending.svg',
-                alt: 'Unapproved Espresso coat front photograph',
+                alt: 'Unapproved Olive coat front photograph',
               },
             },
           ],
@@ -334,8 +334,8 @@ test.describe('Gebeya Marketplace — Model View Studio & Preserved 3D Viewers',
     await page.getByTestId('sequence-360-next-btn').click();
     await expect(page.getByTestId('sequence-360-readout')).toContainText('2 / 8');
 
-    // Switching variant to Slate resets cleanly to Slate's verified Front view
-    await page.getByTestId('variant-btn-var-coat-slate').click();
+    // Switching variant to Travertine Sand resets cleanly to Sand's verified Front view
+    await page.getByTestId('variant-btn-var-shemma-sand').click();
     await expect(img).toHaveAttribute('data-photo-angle', 'front');
     await expect(img).toHaveAttribute('src', '/assets/model-photos/test-fixtures/coat-slate-front.svg');
     await expect(page.getByTestId('model-height-info')).toContainText('182 cm');
@@ -344,7 +344,7 @@ test.describe('Gebeya Marketplace — Model View Studio & Preserved 3D Viewers',
     await expect(img).toHaveAttribute('src', '/assets/model-photos/test-fixtures/coat-slate-back.svg');
 
     // Variant whose manifest entry was `pending_review` MUST be rejected and fall back honestly
-    await page.getByTestId('variant-btn-var-coat-espresso').click();
+    await page.getByTestId('variant-btn-var-shemma-olive').click();
     await expect(img).toHaveAttribute('data-photo-source', 'product-fallback');
     await expect(page.getByTestId('model-photo-unavailable-notice')).toBeVisible();
     await expect(page.getByTestId('angle-back-btn')).toBeDisabled();
@@ -360,12 +360,12 @@ test.describe('Gebeya Marketplace — Model View Studio & Preserved 3D Viewers',
 
     // 1. Deep-link footwear product into 3D Model View Studio
     await page.goto('/try-on/entoto-burnished-chelsea-boot', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByTestId('active-product-title')).toContainText('Chelsea Boot');
+    await expect(page.getByTestId('active-product-title')).toContainText('Highland 6-Inch Leather Boot');
     await expect(page.getByTestId('product-3d-viewer')).toBeVisible();
 
     // 2. Deep-link leather tote & sculpted home lamp directly into 3D Model View Studio
     await page.goto('/try-on/lalibela-architectural-tote', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByTestId('active-product-title')).toContainText('Architectural Tote');
+    await expect(page.getByTestId('active-product-title')).toContainText('Heritage Leather Satchel');
     await expect(page.getByTestId('product-3d-viewer')).toBeVisible();
 
     await page.goto('/try-on/entoto-travertine-table-lamp', { waitUntil: 'domcontentloaded' });
@@ -542,6 +542,102 @@ test.describe('Gebeya Marketplace — Model View Studio & Preserved 3D Viewers',
 
     await page.getByTestId('mobile-tab-viewer').click();
     await expect(page.getByTestId('product-3d-viewer')).toBeVisible();
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('Vendor Studio end-to-end: demo vendor login, product publish live sync, 3D asset inspection, inventory adjustment, order fulfillment, and storefront branding', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    // 1. Sign in via One-Click Demo Vendor button
+    await page.goto('/auth/login', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('auth-page')).toBeVisible();
+    await page.getByTestId('demo-login-vendor').click();
+    await expect(page).toHaveURL(/\/vendor\/dashboard\/overview$/);
+    await expect(page.getByTestId('vendor-dashboard-shell')).toBeVisible();
+    await expect(page.getByTestId('vendor-overview-page')).toBeVisible();
+
+    // 2. Create & publish a brand-new product from Vendor Studio
+    await page.getByTestId('overview-new-product-btn').click();
+    await expect(page.getByTestId('vendor-product-editor')).toBeVisible();
+    await page.getByTestId('product-editor-name').fill('Entoto Cashmere Cape');
+    await page.getByTestId('product-editor-tagline').fill('Architectural highland cashmere drape');
+    await page
+      .getByTestId('product-editor-description')
+      .fill('Hand-finished in Addis Ababa with concealed horn clasps and natural linen lining.');
+    await page.getByTestId('product-editor-price').fill('590');
+    await page.getByTestId('product-editor-publish-btn').click();
+
+    await expect(page).toHaveURL(/\/vendor\/dashboard\/products$/);
+    await expect(page.getByTestId('vendor-products-page')).toContainText('Entoto Cashmere Cape');
+
+    // 3. Inspect 3D Assets Manager & verify glTF 2.0 Validation Report + live 3D viewer
+    await page.getByTestId('vendor-nav-3d-assets').click();
+    await expect(page.getByTestId('vendor-3d-assets-page')).toBeVisible();
+    await expect(page.getByTestId('glb-validation-report')).toBeVisible();
+    await expect(page.getByTestId('product-3d-viewer')).toBeVisible();
+
+    // 4. Inventory Management: quick stock increment & verify ledger updates
+    await page.getByTestId('vendor-nav-inventory').click();
+    await expect(page.getByTestId('vendor-inventory-page')).toBeVisible();
+    await page.getByTestId('inv-inc-var-shemma-ivory').click();
+    await expect(page.getByTestId('vendor-inventory-page')).toContainText('Quick +1 studio restock');
+
+    // 5. Orders Management: advance GBY-9218 to Confirmed
+    await page.getByTestId('vendor-nav-orders').click();
+    await expect(page.getByTestId('vendor-orders-page')).toBeVisible();
+    await page.getByTestId('vendor-order-row-GBY-9218').click();
+    await page.getByTestId('order-status-select').selectOption('confirmed');
+    await page.getByTestId('order-status-update-btn').click();
+    await expect(page.getByTestId('vendor-order-detail')).toContainText('Confirmed');
+
+    // 6. Store Management: update storefront description & verify live on public /stores/addis-atelier
+    await page.getByTestId('vendor-nav-storefront').click();
+    await expect(page.getByTestId('vendor-store-settings-page')).toBeVisible();
+    await page
+      .getByTestId('store-settings-description')
+      .fill('Live-synced flagship Addis Ababa tailoring studio and 3D atelier.');
+    await page.getByTestId('store-settings-save-btn').click();
+    await page.getByTestId('store-settings-view-public').click();
+    await expect(page).toHaveURL(/\/stores\/addis-atelier$/);
+    await expect(page.locator('main')).toContainText('Live-synced flagship Addis Ababa tailoring studio');
+    await expect(page.locator('main')).toContainText('Entoto Cashmere Cape');
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('Pending vendor onboarding Demo Approve & Customer Account portal (Orders, Saved Addresses, Wishlist) work end-to-end', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    // 1. Pending Vendor Demo Approve unlocks Vendor Studio & live storefront in /stores
+    await page.goto('/auth/login', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('demo-login-pending').click();
+    await expect(page).toHaveURL(/\/vendor\/onboarding$/);
+    await expect(page.getByTestId('onboarding-pending-screen')).toBeVisible();
+    await page.getByTestId('demo-approve-application-btn').click();
+    await expect(page).toHaveURL(/\/vendor\/dashboard\/overview$/);
+    await expect(page.getByTestId('vendor-overview-page')).toContainText('Entoto Loom & Clay');
+
+    await page.goto('/stores', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('main')).toContainText('Entoto Loom & Clay');
+
+    // 2. Switch to Customer Demo Account & inspect Profile, Orders, Addresses, and Checkout auto-fill
+    await page.goto('/auth/login', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('demo-login-customer').click();
+    await expect(page).toHaveURL(/\/account$/);
+    await expect(page.getByTestId('customer-account-page')).toBeVisible();
+
+    await page.getByTestId('account-tab-orders').click();
+    await expect(page.getByTestId('account-orders-section')).toContainText('GBY-9104');
+
+    await page.getByTestId('account-tab-addresses').click();
+    await expect(page.getByTestId('account-addresses-section')).toContainText('Home Residence');
 
     expect(pageErrors).toEqual([]);
   });

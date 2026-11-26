@@ -1,4 +1,5 @@
-import { inject, Injectable, InjectionToken } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
+import { inject, Injectable, InjectionToken, PLATFORM_ID, signal, Signal } from '@angular/core';
 import {
   DEFAULT_MOCK_USER,
   MARKETPLACE_CATEGORIES,
@@ -14,6 +15,8 @@ import {
   Product,
   Vendor,
 } from '../models/marketplace';
+
+const INVENTORY_STORAGE_KEY = 'gebeya3d_inventory_overrides_v1';
 
 export interface MarketplaceApiConfig {
   /** Null when operating in standalone frontend demonstration mode */
@@ -49,12 +52,16 @@ export interface StockAvailability {
   inStock: boolean;
   availableQuantity: number;
   lowStock: boolean;
+  lowStockThreshold?: number;
 }
 
 export interface InventoryApiGateway {
+  readonly stockVersion?: Signal<number>;
   getVariantStock(product: Product, variantId: string): StockAvailability;
   clampQuantity(product: Product, variantId: string, requestedQuantity: number): number;
   reserveLocalStock(items: readonly HydratedCartItem[]): void;
+  setVariantStock?(productId: string, variantId: string, quantity: number): void;
+  setLowStockThreshold?(productId: string, variantId: string, threshold: number): void;
 }
 
 export interface OrderSubmissionRequest {
@@ -106,27 +113,62 @@ export class LocalMockCatalogGateway implements CatalogApiGateway {
   }
 }
 
+interface StoredInventoryState {
+  overrides?: Record<string, number>;
+  thresholds?: Record<string, number>;
+}
+
 @Injectable({ providedIn: 'root' })
 export class LocalMockInventoryGateway implements InventoryApiGateway {
+  private readonly platformId = inject(PLATFORM_ID);
   private readonly localReservations = new Map<string, number>();
+  private readonly explicitOverrides = new Map<string, number>();
+  private readonly thresholdOverrides = new Map<string, number>();
+
+  readonly stockVersion = signal<number>(0);
+
+  constructor() {
+    this.hydrate();
+  }
 
   getVariantStock(product: Product, variantId: string): StockAvailability {
+    // Establish reactive signal dependency when called inside Angular computed()
+    this.stockVersion();
     const variant =
       product.variants.find((v) => v.id === variantId) ?? product.variants[0];
-    if (!variant || !variant.inStock) {
-      return { inStock: false, availableQuantity: 0, lowStock: false };
+    if (!variant) {
+      return { inStock: false, availableQuantity: 0, lowStock: false, lowStockThreshold: 3 };
+    }
+
+    const key = `${product.id}::${variant.id}`;
+    const threshold =
+      this.thresholdOverrides.get(key) ?? variant.lowStockThreshold ?? 3;
+
+    if (this.explicitOverrides.has(key)) {
+      const qty = Math.max(0, Math.floor(this.explicitOverrides.get(key)!));
+      return {
+        inStock: qty > 0,
+        availableQuantity: qty,
+        lowStock: qty > 0 && qty <= threshold,
+        lowStockThreshold: threshold,
+      };
+    }
+
+    if (!variant.inStock) {
+      return { inStock: false, availableQuantity: 0, lowStock: false, lowStockThreshold: threshold };
     }
 
     const baseStock =
       typeof variant.stockQuantity === 'number'
         ? Math.max(0, Math.floor(variant.stockQuantity))
         : computeDeterministicStock(product.id, variant.id, variant.inStock);
-    const reserved = this.localReservations.get(`${product.id}::${variant.id}`) ?? 0;
+    const reserved = this.localReservations.get(key) ?? 0;
     const availableQuantity = Math.max(0, baseStock - reserved);
     return {
       inStock: availableQuantity > 0,
       availableQuantity,
-      lowStock: availableQuantity > 0 && availableQuantity <= 3,
+      lowStock: availableQuantity > 0 && availableQuantity <= threshold,
+      lowStockThreshold: threshold,
     };
   }
 
@@ -139,7 +181,67 @@ export class LocalMockInventoryGateway implements InventoryApiGateway {
   reserveLocalStock(items: readonly HydratedCartItem[]): void {
     for (const item of items) {
       const k = `${item.productId}::${item.variantId}`;
-      this.localReservations.set(k, (this.localReservations.get(k) ?? 0) + item.quantity);
+      if (this.explicitOverrides.has(k)) {
+        const next = Math.max(0, this.explicitOverrides.get(k)! - item.quantity);
+        this.explicitOverrides.set(k, next);
+      } else {
+        this.localReservations.set(k, (this.localReservations.get(k) ?? 0) + item.quantity);
+      }
+    }
+    this.stockVersion.update((v) => v + 1);
+    this.persist();
+  }
+
+  setVariantStock(productId: string, variantId: string, quantity: number): void {
+    const k = `${productId}::${variantId}`;
+    this.localReservations.delete(k);
+    this.explicitOverrides.set(k, Math.max(0, Math.floor(quantity)));
+    this.stockVersion.update((v) => v + 1);
+    this.persist();
+  }
+
+  setLowStockThreshold(productId: string, variantId: string, threshold: number): void {
+    const k = `${productId}::${variantId}`;
+    this.thresholdOverrides.set(k, Math.max(1, Math.floor(threshold)));
+    this.stockVersion.update((v) => v + 1);
+    this.persist();
+  }
+
+  private hydrate(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    try {
+      const raw = window.localStorage.getItem(INVENTORY_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as StoredInventoryState;
+      if (parsed.overrides && typeof parsed.overrides === 'object') {
+        for (const [k, v] of Object.entries(parsed.overrides)) {
+          if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+            this.explicitOverrides.set(k, Math.floor(v));
+          }
+        }
+      }
+      if (parsed.thresholds && typeof parsed.thresholds === 'object') {
+        for (const [k, v] of Object.entries(parsed.thresholds)) {
+          if (typeof v === 'number' && Number.isFinite(v) && v >= 1) {
+            this.thresholdOverrides.set(k, Math.floor(v));
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed localStorage
+    }
+  }
+
+  private persist(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    try {
+      const payload: StoredInventoryState = {
+        overrides: Object.fromEntries(this.explicitOverrides.entries()),
+        thresholds: Object.fromEntries(this.thresholdOverrides.entries()),
+      };
+      window.localStorage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota errors
     }
   }
 }

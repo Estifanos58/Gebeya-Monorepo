@@ -277,6 +277,10 @@ export class ShowroomStore {
     }, 2800);
   }
 
+  notify(message: string): void {
+    this.showToast(message);
+  }
+
   private hydratePreferences(): void {
     if (!isPlatformBrowser(this.platformId)) return;
     try {

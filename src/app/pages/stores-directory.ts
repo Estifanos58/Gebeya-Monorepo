@@ -34,12 +34,12 @@ type VendorSortOption = 'featured' | 'name-asc' | 'rating-desc' | 'newest' | 'mo
                 Independent Vendor Directory
               </h1>
               <p class="mt-2 max-w-2xl text-sm leading-relaxed text-[#686259]">
-                Browse all {{ allVendors.length }} resident ateliers, leather workshops, jewelers, and studios.
+                Browse all {{ allVendors().length }} resident ateliers, leather workshops, jewelers, and studios.
                 Visit any house's full catalog or step directly into its customized 3D showroom.
               </p>
             </div>
             <div class="tabular-nums text-xs font-medium uppercase tracking-[0.14em] text-[#686259]">
-              Showing {{ filteredVendors().length }} of {{ allVendors.length }} vendors
+              Showing {{ filteredVendors().length }} of {{ allVendors().length }} vendors
             </div>
           </div>
 
@@ -126,10 +126,10 @@ type VendorSortOption = 'featured' | 'name-asc' | 'rating-desc' | 'newest' | 'mo
               [class.text-[#524C44]]="selectedCategory() !== 'all'"
               [class.border-[#171513]/12]="selectedCategory() !== 'all'"
             >
-              All Disciplines ({{ allVendors.length }})
+              All Disciplines ({{ allVendors().length }})
             </button>
 
-            @for (summary of categorySummaries; track summary.category.slug) {
+            @for (summary of categorySummaries(); track summary.category.slug) {
               <button
                 type="button"
                 (click)="selectCategory(summary.category.slug)"
@@ -236,8 +236,8 @@ export class StoresDirectoryPage {
   protected readonly showroom = inject(ShowroomStore);
   private readonly activity = inject(UserActivityStore);
 
-  protected readonly allVendors = this.catalog.getVendors();
-  protected readonly categorySummaries = this.catalog.getCategorySummaries();
+  protected readonly allVendors = computed(() => this.catalog.getVendors());
+  protected readonly categorySummaries = computed(() => this.catalog.getCategorySummaries());
   protected readonly templateOptions: { id: ShowroomTemplateId; label: string }[] = (
     Object.keys(SHOWROOM_TEMPLATE_LABELS) as ShowroomTemplateId[]
   ).map((id) => ({ id, label: SHOWROOM_TEMPLATE_LABELS[id] }));
@@ -276,7 +276,7 @@ export class StoresDirectoryPage {
     const onlyVerified = this.verifiedOnly();
     const sort = this.sortOption();
 
-    const list = this.allVendors.filter((vendor) => {
+    const list = this.allVendors().filter((vendor) => {
       if (onlyVerified && !vendor.verified) {
         return false;
       }

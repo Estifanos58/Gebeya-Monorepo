@@ -22,6 +22,7 @@ import {
   resolveProductSizeChart,
 } from './models/try-on';
 import { AssetLoader, buildVersionedAssetUrl } from './services/asset-loader';
+import { AuthStore } from './services/auth-store';
 import { Card3dPreviewPool } from './services/card-3d-preview-pool';
 import { CartStore } from './services/cart-store';
 import { CatalogRepository } from './services/catalog';
@@ -32,6 +33,7 @@ import { PreferencesService, TRANSLATIONS } from './services/preferences';
 import { ShowroomStore } from './services/showroom-store';
 import { TryOnStore } from './services/tryon-store';
 import { UserActivityStore } from './services/user-activity';
+import { VendorStudioStore } from './services/vendor-studio-store';
 import { buildProductDisplayRig } from './showroom/three/product-displays';
 import { recommendQualityProfile, resolveQualitySettings } from './showroom/three/render-quality';
 import { sharedRenderResourceCache } from './showroom/three/resource-cache';
@@ -1853,5 +1855,217 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     expect(service.loadError()).toContain('HTTP 404');
 
     fetchSpy.mockRestore();
+  });
+
+  it('should support AuthStore demo accounts, signup, password reset, profile updates, and saved address CRUD', () => {
+    const auth = TestBed.inject(AuthStore);
+
+    // 1. One-click demo customer sign-in
+    const demoCust = auth.signInAsDemo('customer');
+    expect(demoCust.ok).toBe(true);
+    expect(auth.isCustomer()).toBe(true);
+    expect(auth.currentUser()?.savedAddresses.length).toBeGreaterThanOrEqual(2);
+
+    // 2. Saved address add, default switch, and delete
+    const createdAddr = auth.saveAddress({
+      label: 'Hawassa Villa',
+      recipient: 'Selamawit Bekele',
+      phone: '+251 911 555 222',
+      city: 'Hawassa',
+      subCity: 'Tabor',
+      streetAddress: 'Lakeside Drive 11',
+      isDefault: true,
+    });
+    expect(createdAddr).not.toBeNull();
+    expect(auth.defaultAddress()?.id).toBe(createdAddr?.id);
+    auth.deleteAddress(createdAddr!.id);
+    expect(auth.currentUser()?.savedAddresses.some((a) => a.id === createdAddr!.id)).toBe(false);
+
+    // 3. Profile update
+    const updated = auth.updateProfile({
+      name: 'Selamawit B. Tadesse',
+      email: auth.currentUser()!.email,
+      phone: '+251 911 999 000',
+    });
+    expect(updated.ok).toBe(true);
+    expect(auth.currentUser()?.name).toBe('Selamawit B. Tadesse');
+
+    // 4. Sign out & new signup + duplicate guard + password reset
+    auth.signOut();
+    expect(auth.isAuthenticated()).toBe(false);
+
+    const signup = auth.signUp({
+      name: 'Abebe Bikila',
+      email: 'abebe.new@gebeya.demo',
+      password: 'password123',
+      phone: '+251 911 222 333',
+      role: 'customer',
+    });
+    expect(signup.ok).toBe(true);
+
+    const dup = auth.signUp({
+      name: 'Duplicate',
+      email: 'abebe.new@gebeya.demo',
+      password: 'password123',
+      phone: '+251 911 000 000',
+      role: 'customer',
+    });
+    expect(dup.ok).toBe(false);
+
+    const reqReset = auth.requestPasswordReset('abebe.new@gebeya.demo');
+    expect(reqReset.ok).toBe(true);
+    const doneReset = auth.completePasswordReset('abebe.new@gebeya.demo', 'newpass2026');
+    expect(doneReset.ok).toBe(true);
+    auth.signOut();
+    expect(auth.signIn('abebe.new@gebeya.demo', 'newpass2026').ok).toBe(true);
+  });
+
+  it('should onboard a new vendor application and provision a live storefront on instant Demo Approve', () => {
+    const auth = TestBed.inject(AuthStore);
+    const catalog = TestBed.inject(CatalogRepository);
+
+    const initialCount = catalog.getVendorCount();
+    const res = auth.signInAsDemo('pending-vendor');
+    expect(res.ok).toBe(true);
+    expect(auth.hasPendingApplication()).toBe(true);
+    expect(auth.isApprovedVendor()).toBe(false);
+
+    const liveVendor = auth.approveCurrentApplicationDemo();
+    expect(liveVendor).not.toBeNull();
+    expect(auth.isApprovedVendor()).toBe(true);
+    expect(catalog.getVendorCount()).toBe(initialCount + 1);
+    expect(catalog.getVendorBySlug(liveVendor!.slug)?.name).toBe(liveVendor!.name);
+  });
+
+  it('should manage vendor product lifecycle, variant inventory ledger, and GLB 3D asset validation + attachment', () => {
+    const auth = TestBed.inject(AuthStore);
+    const catalog = TestBed.inject(CatalogRepository);
+    const studio = TestBed.inject(VendorStudioStore);
+
+    auth.signInAsDemo('vendor');
+    const vendor = auth.activeVendor()!;
+    expect(vendor.id).toBe('vendor-addis-atelier');
+
+    // 1. Create a new live product
+    const created = catalog.upsertProduct({
+      id: 'prod-unit-test-cape',
+      slug: 'highland-wool-cape-test',
+      name: 'Highland Wool Cape',
+      vendorId: vendor.id,
+      categorySlug: 'fashion',
+      price: 540,
+      currency: 'USD',
+      tagline: 'Sculpted highland wool outerwear',
+      description: 'Woven in Addis Ababa for crisp highland evenings.',
+      materials: '100% Ethiopian Highland Wool',
+      primaryMaterial: 'wool-silk',
+      colorFamily: 'obsidian-charcoal',
+      dimensions: '112 cm cape drape',
+      editionNote: 'Limited Run of 25',
+      imageUrl: '/assets/products/shemma-overcoat.jpg',
+      galleryImages: ['/assets/products/shemma-overcoat.jpg', '/assets/products/obsidian-blazer.jpg'],
+      fallbackTone: '#25211E',
+      modelUrl: '/assets/models/shemma-overcoat.glb',
+      displayModelUrl: '/assets/models/shemma-overcoat.glb',
+      proceduralType: 'overcoat-mannequin',
+      featuredIn3D: true,
+      isNewArrival: true,
+      isFeaturedInAtrium: false,
+      sizes: ['S', 'M', 'L'],
+      status: 'published',
+      variants: [
+        {
+          id: 'var-cape-obsidian',
+          name: 'Obsidian',
+          swatchHex: '#1D1B1A',
+          threeTintHex: '#252220',
+          priceDelta: 0,
+          inStock: true,
+          stockQuantity: 5,
+          sku: 'GBY-CAPE-OBSD',
+          lowStockThreshold: 3,
+        },
+      ],
+    });
+    expect(catalog.getProductBySlug('highland-wool-cape-test')?.id).toBe(created.id);
+
+    // 2. Duplicate as draft & delete duplicate
+    const copy = catalog.duplicateProduct(created.id);
+    expect(copy?.status).toBe('draft');
+    expect(catalog.getProducts().some((p) => p.id === copy?.id)).toBe(false);
+    expect(catalog.deleteProduct(copy!.id)).toBe(true);
+
+    // 3. Variant stock adjustment triggers audit log & low-stock notification
+    const log = studio.adjustVariantStock({
+      vendorId: vendor.id,
+      product: created,
+      variantId: 'var-cape-obsidian',
+      newQuantity: 2,
+      reason: 'manual_adjustment',
+      note: 'Studio showroom audit',
+    });
+    expect(log?.delta).toBe(-3);
+    expect(catalog.getVariantStock(created.id, 'var-cape-obsidian').availableQuantity).toBe(2);
+    expect(catalog.getVariantStock(created.id, 'var-cape-obsidian').lowStock).toBe(true);
+    expect(
+      studio
+        .getNotificationsForVendor(vendor.id)
+        .some((n) => n.type === 'low_stock' && n.title.includes('Highland Wool Cape')),
+    ).toBe(true);
+
+    // 4. Validate real GLB buffer & attach directly to product
+    const glbBuffer = buildTestGlbArrayBuffer();
+    const asset = studio.registerValidatedAssetFromBuffer(
+      vendor.id,
+      'highland-cape-custom.glb',
+      glbBuffer,
+      'display',
+      '/assets/models/obsidian-blazer.glb',
+    );
+    expect(asset.report.valid).toBe(true);
+    expect(asset.report.metrics.hasPrimaryTintMaterial).toBe(true);
+    expect(studio.attachAssetToProduct(vendor.id, asset.id, created.id)).toBe(true);
+    expect(catalog.getProductById(created.id)?.displayModelUrl).toBe('/assets/models/obsidian-blazer.glb');
+  });
+
+  it('should synchronize checkout orders into Vendor Orders, fulfillment updates, and Customer Order History', () => {
+    const auth = TestBed.inject(AuthStore);
+    const catalog = TestBed.inject(CatalogRepository);
+    const cart = TestBed.inject(CartStore);
+    const studio = TestBed.inject(VendorStudioStore);
+
+    auth.signInAsDemo('customer');
+    const customer = auth.currentUser()!;
+    const prod = catalog.getProductsByVendor('vendor-addis-atelier')[0];
+
+    cart.addItem(prod.id, prod.variants[0].id, prod.sizes[0], 1);
+    const order = cart.placeMockOrder({
+      fullName: customer.name,
+      email: customer.email,
+      city: 'Addis Ababa',
+      address: 'Bole Medhanialem 14B',
+    });
+    expect(order).not.toBeNull();
+
+    const vendorOrders = studio.getOrdersForVendor('vendor-addis-atelier');
+    const matchingSlice = vendorOrders.find((s) => s.orderNumber === order!.orderNumber);
+    expect(matchingSlice).toBeDefined();
+    expect(matchingSlice?.status).toBe('pending');
+
+    // Vendor ships the order with tracking number
+    const updated = studio.updateOrderSliceStatus(
+      matchingSlice!.sliceId,
+      'shipped',
+      'ET-TEST-9910',
+      'Handed to Bole courier',
+    );
+    expect(updated?.status).toBe('shipped');
+    expect(updated?.trackingNumber).toBe('ET-TEST-9910');
+
+    // Customer Order History reflects the live shipped status & tracking number
+    const history = studio.getOrdersForCustomer(customer.id, customer.email);
+    const custOrder = history.find((h) => h.order.orderNumber === order!.orderNumber);
+    expect(custOrder?.slices[0]?.status).toBe('shipped');
+    expect(custOrder?.slices[0]?.trackingNumber).toBe('ET-TEST-9910');
   });
 });

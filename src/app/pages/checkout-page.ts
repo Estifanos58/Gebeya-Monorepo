@@ -3,6 +3,8 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
 import { MockOrder } from '../models/marketplace';
+import { SavedAddress } from '../models/platform';
+import { AuthStore } from '../services/auth-store';
 import { CartStore } from '../services/cart-store';
 import { PreferencesService } from '../services/preferences';
 
@@ -83,6 +85,15 @@ import { PreferencesService } from '../services/preferences';
                 <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">storefront</mat-icon>
                 <span>{{ prefs.t('exploreVendors') }}</span>
               </a>
+              @if (auth.isAuthenticated()) {
+                <a
+                  routerLink="/account"
+                  class="inline-flex items-center gap-2 rounded-xl border border-[#B08948]/50 bg-[#FAF8F5] px-6 py-3 text-xs font-medium uppercase tracking-[0.14em] text-[#947034]"
+                >
+                  <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">receipt_long</mat-icon>
+                  <span>View Order History</span>
+                </a>
+              }
             </div>
           </div>
         } @else if (cart.totalCount() === 0) {
@@ -115,6 +126,28 @@ import { PreferencesService } from '../services/preferences';
                   {{ prefs.t('localSessionOnlyHint') }}
                 </p>
               </div>
+
+              @if (auth.currentUser(); as signedUser) {
+                @if (signedUser.savedAddresses.length > 0) {
+                  <div class="rounded-2xl border border-[#171513]/10 bg-[#F4F1EC] p-4">
+                    <p class="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#947034]">
+                      Saved Delivery Addresses
+                    </p>
+                    <div class="mt-2.5 flex flex-wrap gap-2">
+                      @for (addr of signedUser.savedAddresses; track addr.id) {
+                        <button
+                          type="button"
+                          (click)="applySavedAddress(addr)"
+                          class="rounded-xl border border-[#171513]/15 bg-[#FAF8F5] px-3 py-2 text-left text-xs hover:border-[#B08948] cursor-pointer"
+                        >
+                          <span class="font-semibold text-[#171513]">{{ addr.label }}</span>
+                          <span class="ml-1.5 text-[#686259]">{{ addr.city }}</span>
+                        </button>
+                      }
+                    </div>
+                  </div>
+                }
+              }
 
               <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
@@ -258,27 +291,47 @@ import { PreferencesService } from '../services/preferences';
 export class CheckoutPage {
   protected readonly cart = inject(CartStore);
   protected readonly prefs = inject(PreferencesService);
+  protected readonly auth = inject(AuthStore);
   protected readonly confirmedOrder = signal<MockOrder | null>(null);
 
+  private readonly initialUser = this.auth.currentUser();
+  private readonly initialAddress = this.auth.defaultAddress();
+
   protected readonly checkoutForm = new FormGroup({
-    fullName: new FormControl<string>(this.cart.user().name, {
-      nonNullable: true,
-      validators: [Validators.required],
-    }),
-    email: new FormControl<string>(this.cart.user().email, {
+    fullName: new FormControl<string>(
+      this.initialAddress?.recipient || this.initialUser?.name || this.cart.user().name,
+      {
+        nonNullable: true,
+        validators: [Validators.required],
+      },
+    ),
+    email: new FormControl<string>(this.initialUser?.email || this.cart.user().email, {
       nonNullable: true,
       validators: [Validators.required, Validators.email],
     }),
-    city: new FormControl<string>(this.cart.user().city, {
+    city: new FormControl<string>(this.initialAddress?.city || this.cart.user().city, {
       nonNullable: true,
       validators: [Validators.required],
     }),
-    address: new FormControl<string>(this.cart.user().address, {
-      nonNullable: true,
-      validators: [Validators.required],
-    }),
+    address: new FormControl<string>(
+      this.initialAddress
+        ? `${this.initialAddress.streetAddress}, ${this.initialAddress.subCity}`
+        : this.cart.user().address,
+      {
+        nonNullable: true,
+        validators: [Validators.required],
+      },
+    ),
     deliveryNotes: new FormControl<string>('', { nonNullable: true }),
   });
+
+  protected applySavedAddress(addr: SavedAddress): void {
+    this.checkoutForm.patchValue({
+      fullName: addr.recipient,
+      city: addr.city,
+      address: `${addr.streetAddress}, ${addr.subCity}`,
+    });
+  }
 
   protected submitOrder(): void {
     if (this.checkoutForm.invalid) return;

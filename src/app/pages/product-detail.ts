@@ -9,6 +9,7 @@ import { SizeGuideModal } from '../components/size-guide-modal';
 import { COLOR_FAMILY_LABELS, MATERIAL_LABELS } from '../models/marketplace';
 import { CartStore } from '../services/cart-store';
 import { CatalogRepository } from '../services/catalog';
+import { INVENTORY_API } from '../services/marketplace-api';
 import { PreferencesService } from '../services/preferences';
 import { ShowroomStore } from '../services/showroom-store';
 import { UserActivityStore } from '../services/user-activity';
@@ -46,6 +47,21 @@ import { UserActivityStore } from '../services/user-activity';
                 [product]="item"
                 [tintHex]="activeTintHex()"
               />
+
+              @if (item.galleryImages && item.galleryImages.length > 1) {
+                <div class="mt-3 grid grid-cols-4 gap-2.5 sm:grid-cols-6">
+                  @for (img of item.galleryImages; track img; let idx = $index) {
+                    <div class="overflow-hidden rounded-xl border border-[#171513]/12 bg-[#FAF8F5]">
+                      <img
+                        [src]="img"
+                        [alt]="item.name + ' studio view ' + (idx + 1)"
+                        referrerpolicy="no-referrer"
+                        class="aspect-square w-full object-cover"
+                      />
+                    </div>
+                  }
+                </div>
+              }
 
               <!-- Craftsmanship Details Card -->
               <div class="mt-6 rounded-2xl border border-[#171513]/10 bg-[#FAF8F5] p-6">
@@ -450,7 +466,10 @@ export class ProductDetailPage {
     return p.price + (v?.priceDelta ?? 0);
   });
 
+  private readonly inventoryApi = inject(INVENTORY_API);
+
   protected readonly variantStock = computed(() => {
+    this.inventoryApi.stockVersion?.();
     const p = this.product();
     const v = this.activeVariant();
     if (!p || !v) {

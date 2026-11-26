@@ -1,4 +1,9 @@
 import { Routes } from '@angular/router';
+import {
+  authGuard,
+  vendorApprovedGuard,
+  vendorOnboardingGuard,
+} from './guards/role-guards';
 
 export const routes: Routes = [
   {
@@ -55,6 +60,108 @@ export const routes: Routes = [
     path: 'asset-credits',
     loadComponent: () =>
       import('./pages/asset-credits').then((m) => m.AssetCreditsPage),
+  },
+  // ── Authentication Hub ──
+  {
+    path: 'auth/login',
+    data: { authMode: 'login' },
+    loadComponent: () =>
+      import('./pages/auth/auth-page').then((m) => m.AuthPage),
+  },
+  {
+    path: 'auth/signup',
+    data: { authMode: 'signup' },
+    loadComponent: () =>
+      import('./pages/auth/auth-page').then((m) => m.AuthPage),
+  },
+  {
+    path: 'auth/forgot-password',
+    data: { authMode: 'forgot' },
+    loadComponent: () =>
+      import('./pages/auth/auth-page').then((m) => m.AuthPage),
+  },
+  {
+    path: 'auth',
+    redirectTo: 'auth/login',
+    pathMatch: 'full',
+  },
+  // ── Customer Account Portal ──
+  {
+    path: 'account',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./pages/account/customer-account').then((m) => m.CustomerAccountPage),
+  },
+  // ── Vendor Onboarding & Application Status ──
+  {
+    path: 'vendor/onboarding',
+    canActivate: [vendorOnboardingGuard],
+    loadComponent: () =>
+      import('./pages/vendor/vendor-onboarding').then((m) => m.VendorOnboardingPage),
+  },
+  // ── Vendor Studio Dashboard (Obsidian Sidebar + Warm Alabaster Workspace) ──
+  {
+    path: 'vendor/dashboard',
+    canActivate: [vendorApprovedGuard],
+    loadComponent: () =>
+      import('./pages/vendor/vendor-dashboard-shell').then((m) => m.VendorDashboardShell),
+    children: [
+      {
+        path: '',
+        redirectTo: 'overview',
+        pathMatch: 'full',
+      },
+      {
+        path: 'overview',
+        loadComponent: () =>
+          import('./pages/vendor/vendor-overview').then((m) => m.VendorOverviewPage),
+      },
+      {
+        path: 'products',
+        loadComponent: () =>
+          import('./pages/vendor/vendor-products').then((m) => m.VendorProductsPage),
+      },
+      {
+        path: 'products/new',
+        loadComponent: () =>
+          import('./pages/vendor/vendor-product-editor').then((m) => m.VendorProductEditorPage),
+      },
+      {
+        path: 'products/:productId/edit',
+        loadComponent: () =>
+          import('./pages/vendor/vendor-product-editor').then((m) => m.VendorProductEditorPage),
+      },
+      {
+        path: 'assets-3d',
+        loadComponent: () =>
+          import('./pages/vendor/vendor-3d-assets').then((m) => m.Vendor3dAssetsPage),
+      },
+      {
+        path: 'inventory',
+        loadComponent: () =>
+          import('./pages/vendor/vendor-inventory').then((m) => m.VendorInventoryPage),
+      },
+      {
+        path: 'orders',
+        loadComponent: () =>
+          import('./pages/vendor/vendor-orders').then((m) => m.VendorOrdersPage),
+      },
+      {
+        path: 'store',
+        loadComponent: () =>
+          import('./pages/vendor/vendor-store-settings').then((m) => m.VendorStoreSettingsPage),
+      },
+      {
+        path: 'analytics',
+        loadComponent: () =>
+          import('./pages/vendor/vendor-analytics').then((m) => m.VendorAnalyticsPage),
+      },
+      {
+        path: 'notifications',
+        loadComponent: () =>
+          import('./pages/vendor/vendor-notifications').then((m) => m.VendorNotificationsPage),
+      },
+    ],
   },
   {
     path: '**',

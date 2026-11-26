@@ -5,7 +5,9 @@
     <router-outlet />
   </div>
 
-  <app-site-footer />
+  @if (!isVendorDashboardRoute()) {
+    <app-site-footer />
+  }
 
   <!-- Global Slide-Over Inspection, Wishlist, Search & Cart Overlays -->
   <app-product-drawer />

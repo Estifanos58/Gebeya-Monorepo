@@ -1,11 +1,13 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { Router, RouterLink, RouterLinkActive } from '@angular/router';
+import { AuthStore } from '../services/auth-store';
 import { CartStore } from '../services/cart-store';
 import { CatalogRepository } from '../services/catalog';
 import { PreferencesService } from '../services/preferences';
 import { ShowroomStore } from '../services/showroom-store';
 import { UserActivityStore } from '../services/user-activity';
+import { VendorStudioStore } from '../services/vendor-studio-store';
 
 @Component({
   selector: 'app-top-bar',
@@ -13,6 +15,7 @@ import { UserActivityStore } from '../services/user-activity';
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '(window:keydown)': 'onGlobalShortcut($event)',
+    '(document:click)': 'onDocumentClick($event)',
   },
   template: `
     <header
@@ -52,7 +55,7 @@ import { UserActivityStore } from '../services/user-activity';
             routerLinkActive="text-[#171513] border-[#B08948]"
             class="whitespace-nowrap shrink-0 border-b-2 border-transparent px-3 py-1.5 text-[12px] font-medium tracking-[0.12em] uppercase text-[#686259] hover:text-[#171513] transition-colors"
           >
-            {{ prefs.t('vendors') }} ({{ vendorCount }})
+            {{ prefs.t('vendors') }} ({{ vendorCount() }})
           </a>
           <a
             routerLink="/try-on"
@@ -74,18 +77,18 @@ import { UserActivityStore } from '../services/user-activity';
           <a
             routerLink="/categories/footwear"
             routerLinkActive="text-[#171513] border-[#B08948]"
-            class="whitespace-nowrap shrink-0 border-b-2 border-transparent px-3 py-1.5 text-[12px] font-medium tracking-[0.12em] uppercase text-[#686259] hover:text-[#171513] transition-colors"
+            class="hidden lg:inline-block whitespace-nowrap shrink-0 border-b-2 border-transparent px-3 py-1.5 text-[12px] font-medium tracking-[0.12em] uppercase text-[#686259] hover:text-[#171513] transition-colors"
           >
             {{ prefs.t('footwear') }}
           </a>
         </nav>
 
-        <!-- Zone 3: Preferences, Search, Wishlist, Bag & Mobile Menu -->
+        <!-- Zone 3: Preferences, Search, Role-Aware Account, Wishlist, Bag & Mobile Menu -->
         <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             (click)="prefs.toggleCurrency()"
-            class="hidden lg:inline-flex items-center whitespace-nowrap shrink-0 rounded-xl border border-[#171513]/14 bg-[#FAF8F5] px-2.5 py-2 text-[11px] font-semibold tracking-[0.08em] text-[#524C44] hover:border-[#B08948] hover:text-[#171513] transition-colors cursor-pointer"
+            class="hidden xl:inline-flex items-center whitespace-nowrap shrink-0 rounded-xl border border-[#171513]/14 bg-[#FAF8F5] px-2.5 py-2 text-[11px] font-semibold tracking-[0.08em] text-[#524C44] hover:border-[#B08948] hover:text-[#171513] transition-colors cursor-pointer"
             aria-label="Switch display currency between USD and ETB"
             title="Switch currency (USD / ETB)"
           >
@@ -95,7 +98,7 @@ import { UserActivityStore } from '../services/user-activity';
           <button
             type="button"
             (click)="prefs.toggleLocale()"
-            class="hidden lg:inline-flex items-center whitespace-nowrap shrink-0 rounded-xl border border-[#171513]/14 bg-[#FAF8F5] px-2.5 py-2 text-[11px] font-semibold tracking-[0.06em] text-[#524C44] hover:border-[#B08948] hover:text-[#171513] transition-colors cursor-pointer"
+            class="hidden xl:inline-flex items-center whitespace-nowrap shrink-0 rounded-xl border border-[#171513]/14 bg-[#FAF8F5] px-2.5 py-2 text-[11px] font-semibold tracking-[0.06em] text-[#524C44] hover:border-[#B08948] hover:text-[#171513] transition-colors cursor-pointer"
             aria-label="Switch language between English and Amharic"
             title="Switch language (EN / አማ)"
           >
@@ -110,8 +113,145 @@ import { UserActivityStore } from '../services/user-activity';
             title="Search marketplace (/)"
           >
             <mat-icon class="!text-[17px] !w-[17px] !h-[17px] !leading-[17px] text-[#B08948]">search</mat-icon>
-            <span class="hidden xl:inline">{{ prefs.t('search') }}</span>
+            <span class="hidden 2xl:inline">{{ prefs.t('search') }}</span>
           </button>
+
+          <!-- Role-Aware Account / Vendor Studio Menu -->
+          @if (auth.currentUser(); as user) {
+            <div class="relative hidden sm:block" data-account-menu>
+              <button
+                type="button"
+                data-testid="topbar-account-menu-btn"
+                (click)="toggleAccountMenu($event)"
+                [attr.aria-expanded]="accountMenuOpen()"
+                class="inline-flex items-center gap-2 whitespace-nowrap shrink-0 rounded-xl border border-[#171513]/14 bg-[#FAF8F5] px-2.5 py-1.5 text-[11px] font-semibold text-[#171513] hover:border-[#B08948] transition-colors cursor-pointer"
+              >
+                <span
+                  class="flex h-6 w-6 items-center justify-center rounded-lg bg-[#171513] text-[10px] font-semibold tracking-[0.08em] text-[#E4C992]"
+                >
+                  {{ user.avatarInitials }}
+                </span>
+                <span class="hidden lg:inline max-w-[110px] truncate">
+                  {{ auth.isApprovedVendor() ? prefs.t('vendorStudio') : auth.hasPendingApplication() ? prefs.t('applicationStatus') : prefs.t('myAccount') }}
+                </span>
+                @if (vendorUnreadCount() > 0) {
+                  <span class="tabular-nums text-[10px] font-bold text-[#B08948]">
+                    ({{ vendorUnreadCount() }})
+                  </span>
+                }
+                <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px] text-[#686259]">
+                  expand_more
+                </mat-icon>
+              </button>
+
+              @if (accountMenuOpen()) {
+                <div
+                  data-testid="topbar-account-dropdown"
+                  class="absolute right-0 mt-2 w-64 rounded-2xl border border-[#171513]/12 bg-[#FAF8F5] p-2 shadow-xl z-50"
+                >
+                  <div class="border-b border-[#171513]/10 px-3 py-2.5">
+                    <p class="truncate text-xs font-semibold text-[#171513]">{{ user.name }}</p>
+                    <p class="truncate text-[11px] text-[#686259]">{{ user.email }}</p>
+                    <p class="mt-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#947034]">
+                      @if (auth.isApprovedVendor()) {
+                        Approved Vendor · {{ auth.activeVendor()?.name }}
+                      } @else if (auth.hasPendingApplication()) {
+                        Vendor Application Pending
+                      } @else {
+                        Shopper Account
+                      }
+                    </p>
+                  </div>
+
+                  <div class="py-1 space-y-0.5">
+                    @if (auth.isApprovedVendor()) {
+                      <a
+                        routerLink="/vendor/dashboard"
+                        (click)="accountMenuOpen.set(false)"
+                        data-testid="dropdown-vendor-studio"
+                        class="flex items-center justify-between rounded-xl px-3 py-2 text-xs font-medium text-[#171513] hover:bg-[#F4F1EC]"
+                      >
+                        <span class="inline-flex items-center gap-2">
+                          <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px] text-[#B08948]">
+                            dashboard
+                          </mat-icon>
+                          <span>{{ prefs.t('vendorStudio') }}</span>
+                        </span>
+                        @if (vendorUnreadCount() > 0) {
+                          <span class="tabular-nums text-[11px] font-semibold text-[#947034]">
+                            {{ vendorUnreadCount() }} new
+                          </span>
+                        }
+                      </a>
+                      @if (auth.activeVendor(); as liveStore) {
+                        <a
+                          [routerLink]="['/stores', liveStore.slug]"
+                          (click)="accountMenuOpen.set(false)"
+                          class="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[#524C44] hover:bg-[#F4F1EC] hover:text-[#171513]"
+                        >
+                          <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">storefront</mat-icon>
+                          <span>View Live Storefront</span>
+                        </a>
+                      }
+                    } @else if (auth.hasPendingApplication()) {
+                      <a
+                        routerLink="/vendor/onboarding"
+                        (click)="accountMenuOpen.set(false)"
+                        data-testid="dropdown-vendor-status"
+                        class="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[#947034] hover:bg-[#F4F1EC]"
+                      >
+                        <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">pending_actions</mat-icon>
+                        <span>Vendor Application Status</span>
+                      </a>
+                    } @else {
+                      <a
+                        routerLink="/vendor/onboarding"
+                        (click)="accountMenuOpen.set(false)"
+                        data-testid="dropdown-sell-on-gebeya"
+                        class="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[#947034] hover:bg-[#F4F1EC]"
+                      >
+                        <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">store</mat-icon>
+                        <span>{{ prefs.t('sellOnGebeya') }}</span>
+                      </a>
+                    }
+
+                    <a
+                      routerLink="/account"
+                      (click)="accountMenuOpen.set(false)"
+                      data-testid="dropdown-customer-account"
+                      class="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[#524C44] hover:bg-[#F4F1EC] hover:text-[#171513]"
+                    >
+                      <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">person_outline</mat-icon>
+                      <span>{{ prefs.t('myAccount') }} &amp; Orders</span>
+                    </a>
+                  </div>
+
+                  <div class="border-t border-[#171513]/10 pt-1">
+                    <button
+                      type="button"
+                      data-testid="dropdown-sign-out"
+                      (click)="signOut()"
+                      class="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#8C2F2F] hover:bg-[#F4F1EC] cursor-pointer"
+                    >
+                      <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">logout</mat-icon>
+                      <span>{{ prefs.t('signOut') }}</span>
+                    </button>
+                  </div>
+                </div>
+              }
+            </div>
+          } @else {
+            <a
+              routerLink="/auth/login"
+              data-testid="topbar-sign-in-link"
+              class="hidden sm:inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-[#171513]/14 bg-[#FAF8F5] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-[#171513] hover:border-[#B08948] transition-colors"
+            >
+              <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px] text-[#B08948]">
+                person_outline
+              </mat-icon>
+              <span>{{ prefs.t('signIn') }}</span>
+            </a>
+          }
 
           <button
             type="button"
@@ -160,6 +300,60 @@ import { UserActivityStore } from '../services/user-activity';
           aria-label="Mobile marketplace navigation"
         >
           <div class="flex flex-col gap-1">
+            @if (auth.currentUser(); as user) {
+              <div class="mb-1 rounded-xl bg-[#F4F1EC] px-3 py-2.5">
+                <p class="text-xs font-semibold text-[#171513]">{{ user.name }}</p>
+                <p class="text-[11px] text-[#686259]">{{ user.email }}</p>
+              </div>
+              @if (auth.isApprovedVendor()) {
+                <a
+                  routerLink="/vendor/dashboard"
+                  (click)="mobileMenuOpen.set(false)"
+                  class="flex items-center gap-2 rounded-lg px-3 py-2.5 text-xs font-semibold uppercase tracking-[0.12em] text-[#947034] hover:bg-[#171513]/5"
+                >
+                  <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">dashboard</mat-icon>
+                  <span>{{ prefs.t('vendorStudio') }}</span>
+                </a>
+              } @else {
+                <a
+                  routerLink="/vendor/onboarding"
+                  (click)="mobileMenuOpen.set(false)"
+                  class="flex items-center gap-2 rounded-lg px-3 py-2.5 text-xs font-semibold uppercase tracking-[0.12em] text-[#947034] hover:bg-[#171513]/5"
+                >
+                  <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">store</mat-icon>
+                  <span>{{ auth.hasPendingApplication() ? 'Vendor Application Status' : prefs.t('sellOnGebeya') }}</span>
+                </a>
+              }
+              <a
+                routerLink="/account"
+                (click)="mobileMenuOpen.set(false)"
+                class="flex items-center gap-2 rounded-lg px-3 py-2.5 text-xs font-medium uppercase tracking-[0.12em] text-[#171513] hover:bg-[#171513]/5"
+              >
+                <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">person_outline</mat-icon>
+                <span>{{ prefs.t('myAccount') }}</span>
+              </a>
+            } @else {
+              <div class="grid grid-cols-2 gap-2 py-1">
+                <a
+                  routerLink="/auth/login"
+                  (click)="mobileMenuOpen.set(false)"
+                  class="rounded-xl bg-[#171513] px-3 py-2.5 text-center text-xs font-semibold uppercase tracking-[0.12em] text-[#FAF8F5]"
+                >
+                  {{ prefs.t('signIn') }}
+                </a>
+                <a
+                  routerLink="/auth/signup"
+                  [queryParams]="{ role: 'vendor' }"
+                  (click)="mobileMenuOpen.set(false)"
+                  class="rounded-xl border border-[#171513]/15 bg-white px-3 py-2.5 text-center text-xs font-semibold uppercase tracking-[0.12em] text-[#171513]"
+                >
+                  {{ prefs.t('sellOnGebeya') }}
+                </a>
+              </div>
+            }
+
+            <div class="my-1 border-t border-[#171513]/10"></div>
+
             <a
               routerLink="/"
               (click)="mobileMenuOpen.set(false)"
@@ -172,7 +366,7 @@ import { UserActivityStore } from '../services/user-activity';
               (click)="mobileMenuOpen.set(false)"
               class="rounded-lg px-3 py-2.5 text-xs font-medium uppercase tracking-[0.12em] text-[#171513] hover:bg-[#171513]/5"
             >
-              {{ prefs.t('vendorDirectory') }} ({{ vendorCount }})
+              {{ prefs.t('vendorDirectory') }} ({{ vendorCount() }})
             </a>
             <a
               routerLink="/try-on"
@@ -223,6 +417,15 @@ import { UserActivityStore } from '../services/user-activity';
             >
               {{ prefs.t('shoppingCart') }} ({{ cart.totalCount() }})
             </a>
+            @if (auth.isAuthenticated()) {
+              <button
+                type="button"
+                (click)="mobileMenuOpen.set(false); signOut()"
+                class="rounded-lg px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-[0.12em] text-[#8C2F2F] hover:bg-[#171513]/5 cursor-pointer"
+              >
+                {{ prefs.t('signOut') }}
+              </button>
+            }
           </div>
         </nav>
       }
@@ -235,10 +438,39 @@ export class TopBar {
   protected readonly showroom = inject(ShowroomStore);
   protected readonly activity = inject(UserActivityStore);
   protected readonly prefs = inject(PreferencesService);
+  protected readonly auth = inject(AuthStore);
+  private readonly studio = inject(VendorStudioStore);
+  private readonly router = inject(Router);
 
   protected readonly categories = this.catalog.getCategories();
-  protected readonly vendorCount = this.catalog.getVendorCount();
+  protected readonly vendorCount = computed(() => this.catalog.getVendorCount());
+  protected readonly vendorUnreadCount = computed(() => {
+    const vendor = this.auth.activeVendor();
+    return vendor ? this.studio.getUnreadNotificationCount(vendor.id) : 0;
+  });
+
   protected readonly mobileMenuOpen = signal(false);
+  protected readonly accountMenuOpen = signal(false);
+
+  protected toggleAccountMenu(event: Event): void {
+    event.stopPropagation();
+    this.accountMenuOpen.update((v) => !v);
+  }
+
+  protected onDocumentClick(event: Event): void {
+    if (!this.accountMenuOpen()) return;
+    const target = event.target as HTMLElement | null;
+    if (!target?.closest('[data-account-menu]')) {
+      this.accountMenuOpen.set(false);
+    }
+  }
+
+  protected signOut(): void {
+    this.accountMenuOpen.set(false);
+    this.auth.signOut();
+    this.showroom.notify('Signed out of Gebeya.');
+    void this.router.navigate(['/']);
+  }
 
   protected onGlobalShortcut(event: KeyboardEvent): void {
     const target = event.target as HTMLElement | null;
