@@ -1,88 +1,74 @@
-import { UserRole } from "@/entities";
-import { ApiProperty } from "@nestjs/swagger";
-import { IsEmail, IsNotEmpty, IsOptional, IsString, IsEnum, IsInt, Min } from "class-validator";
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  IsEmail,
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MinLength,
+} from 'class-validator';
+
+export enum SignupAccountRole {
+  CUSTOMER = 'customer',
+  VENDOR = 'vendor',
+}
 
 export class CreateUserDto {
-    @ApiProperty({
-        example: 'estif.kebe@gmail.com(should be a valid email)',
-        description: 'The email of the user',
-        required: true,
-    })
-    @IsEmail()
-    @IsNotEmpty()
-    email: string;
+  @ApiProperty({
+    example: 'selam.customer@gebeya.demo',
+    description: 'Valid user email address',
+  })
+  @IsEmail()
+  @IsNotEmpty()
+  email: string;
 
-    @ApiProperty({
-        example: 'password123',
-        description: 'The password of the user',
-        required: true,
-    })
-    @IsString()
-    @IsNotEmpty()
-    password: string;
+  @ApiProperty({
+    example: 'gebeya2026',
+    description: 'Account password (minimum 8 characters)',
+  })
+  @IsString()
+  @MinLength(8)
+  @IsNotEmpty()
+  password: string;
 
-    @ApiProperty({
-        example: 'Estif',
-        description: 'The first name of the user',
-        required: true,
-    })
-    @IsString()
-    @IsNotEmpty()
-    firstName: string;
+  @ApiProperty({ example: 'Selamawit' })
+  @IsString()
+  @IsNotEmpty()
+  firstName: string;
 
-    @ApiProperty({
-        example: 'Kebe',
-        description: 'The last name of the user',
-        required: true,
-    })
-    @IsString()
-    @IsNotEmpty()
-    lastName: string;
+  @ApiProperty({ example: 'Bekele' })
+  @IsString()
+  @IsNotEmpty()
+  lastName: string;
 
-    @ApiProperty({
-        example: 'admin',
-        description: 'The role of the user(admin | merchant | customer)',
-        required: true,
-        enum: UserRole,
-    })
-    @IsEnum(UserRole)
-    @IsNotEmpty()
-    role: UserRole;
+  @ApiPropertyOptional({
+    example: SignupAccountRole.CUSTOMER,
+    description: 'Self-registration role (customer or vendor only; admin/delivery cannot be self-assigned)',
+    enum: SignupAccountRole,
+    default: SignupAccountRole.CUSTOMER,
+  })
+  @IsOptional()
+  @IsEnum(SignupAccountRole)
+  role?: SignupAccountRole = SignupAccountRole.CUSTOMER;
 
-    @ApiProperty({
-        example: '1234567890',
-        description: 'The phone number of the user',
-        required: false,
-    })
-    @IsOptional()
-    @IsString()
-    phoneNumber?: string | null;
+  @ApiPropertyOptional({ example: '+251 911 482 190' })
+  @IsOptional()
+  @IsString()
+  phoneNumber?: string | null;
 
+  @ApiPropertyOptional({ example: 'Bole Medhanialem Road, Addis Ababa' })
+  @IsOptional()
+  @IsString()
+  address?: string | null;
 
-    @ApiProperty({
-        example: '123 Main St, City, Country',
-        description: 'The address of the user',
-        required: false,
-    })
-    @IsOptional()
-    @IsString()
-    address?: string | null;
+  @ApiPropertyOptional({ example: 'https://example.com/profile.jpg' })
+  @IsOptional()
+  @IsString()
+  profilePicture?: string | null;
 
-    @ApiProperty({
-        example: 'https://example.com/profile.jpg',
-        description: 'The profile picture URL of the user',
-        required: false,
-    })
-    @IsOptional()
-    @IsString()
-    profilePicture?: string | null;
-
-    @ApiProperty({
-        example: 25,
-        description: 'The age of the user',
-        required: false,
-    })
-    @IsOptional()
-    @IsInt()
-    age?: number | null;
+  @ApiPropertyOptional({ example: 25 })
+  @IsOptional()
+  @IsInt()
+  age?: number | null;
 }

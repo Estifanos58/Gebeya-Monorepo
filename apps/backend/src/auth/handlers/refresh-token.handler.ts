@@ -3,6 +3,7 @@ import { RefreshTokenCommand } from '../commands/refresh-token.command';
 import { HttpException, HttpStatus } from '@nestjs/common';
 import {
   generateJWTToken,
+  hashToken,
   storeTokenInCookie,
   verifyToken,
 } from '@/utils/generateToken';
@@ -25,23 +26,25 @@ export class RefreshTokenHandler
 
   async execute(command: RefreshTokenCommand): Promise<any> {
     const { req, res } = command;
-    const refresh_token = req.cookies.refreshToken;
-
+    const refresh_token = req.cookies?.refreshToken ?? req.body?.refreshToken;
     let currentUser: User | null = null;
 
     try {
       if (!refresh_token) {
         throw new HttpException(
-          { message: 'refresh_token Not Found' },
+          { message: 'Refresh token not found' },
           HttpStatus.UNAUTHORIZED,
         );
       }
 
       let userId: string;
-
       try {
-        userId = verifyToken(refresh_token);
-      } catch (err) {
+        const decoded = verifyToken(refresh_token, true);
+        if (decoded.tokenType !== 'refresh') {
+          throw new Error('Invalid token type');
+        }
+        userId = decoded.userId;
+      } catch {
         throw new HttpException(
           { message: 'Invalid or expired refresh token' },
           HttpStatus.FORBIDDEN,
@@ -53,21 +56,29 @@ export class RefreshTokenHandler
         relations: ['user'],
       });
 
-      // console.log("CREDENTIALS : ", credential)
-
+      const incomingHash = hashToken(refresh_token);
       if (
         !credential ||
         !credential.refreshToken ||
-        credential.refreshToken !== refresh_token
+        credential.refreshToken !== incomingHash ||
+        (credential.refreshTokenExpiresAt &&
+          credential.refreshTokenExpiresAt < new Date())
       ) {
         throw new HttpException(
-          { message: 'Invalid Refresh Token' },
+          { message: 'Invalid refresh token' },
           HttpStatus.FORBIDDEN,
         );
       }
 
-      currentUser = credential?.user;
-      // Generate new tokens
+      if (credential.user.banned || !credential.user.isActive) {
+        throw new HttpException(
+          { message: 'Account is suspended or inactive' },
+          HttpStatus.FORBIDDEN,
+        );
+      }
+
+      currentUser = credential.user;
+
       const accessToken = generateJWTToken(
         userId,
         credential.user.email,
@@ -81,23 +92,22 @@ export class RefreshTokenHandler
         true,
       );
 
-      // Store tokens in cookies
-      storeTokenInCookie(res, accessToken, false);
-      storeTokenInCookie(res, newRefreshToken, true);
+      if (res) {
+        storeTokenInCookie(res, accessToken, false);
+        storeTokenInCookie(res, newRefreshToken, true);
+      }
 
-      // Update credential record
-      credential.refreshToken = newRefreshToken;
+      credential.refreshToken = hashToken(newRefreshToken);
       credential.refreshTokenExpiresAt = new Date(
         Date.now() + 15 * 24 * 60 * 60 * 1000,
       );
-
       await this.credRepo.save(credential);
 
       return {
         message: 'Token refreshed successfully',
+        accessToken,
       };
     } catch (error) {
-      // Log the error and throw an internal server error
       logAndThrowInternalServerError(
         error,
         'RefreshTokenHandler',

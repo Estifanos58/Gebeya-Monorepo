@@ -1,27 +1,12 @@
-import { Module } from "@nestjs/common"
-import { StoreController } from "./store.controller";
-import { EntityModule } from "@/entities/entity.module";
-import { CqrsModule } from "@nestjs/cqrs";
-import { MailModule } from "@/mail/mail.module";
-import { CreateStoreHandler } from "./handlers/createStore.handler";
-import { GetAllStoreHandler } from "./handlers/get-all-stores.handler";
-import { GetStoreHandler } from "./handlers/get-store.handler";
-import { DeleteStoreHandler } from "./handlers/deleteStore.handler";
-import { ActivityLogModule } from "@/log/activityLog.module";
-
-const CommandHandler = [CreateStoreHandler, DeleteStoreHandler];
-const QueryHandler = [GetAllStoreHandler, GetStoreHandler];
+import { Module } from '@nestjs/common';
+import { CqrsModule } from '@nestjs/cqrs';
+import { EntityModule } from '@/entities/entity.module';
+import { MailModule } from '@/mail/mail.module';
+import { ActivityLogModule } from '@/log/activityLog.module';
+import { StoreController } from './store.controller';
 
 @Module({
-    imports:[
-    CqrsModule,
-    MailModule,
-    EntityModule,
-    ActivityLogModule
-    ],
-    controllers:[StoreController],
-    providers:[...CommandHandler, ...QueryHandler],
-
+  imports: [CqrsModule, MailModule, EntityModule, ActivityLogModule],
+  controllers: [StoreController],
 })
-
-export class StoreModule{}
+export class StoreModule {}

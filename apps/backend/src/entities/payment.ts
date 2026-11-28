@@ -1,55 +1,71 @@
-import { Column, CreateDateColumn, Entity, JoinColumn, ManyToOne, OneToOne, PrimaryGeneratedColumn } from "typeorm";
-import { User } from "./user";
-import { Order } from "./order";
-import { Store } from "./store";
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
+} from 'typeorm';
+import { User } from './user';
+import { CustomerOrder } from './customer_order';
 
 export enum PaymentStatus {
-    PENDING="pending",
-    SUCCESS="success",
-    FAILED="failed",
-    TIMEOUT="timeout"
+  PENDING = 'pending',
+  SUCCESS = 'success',
+  FAILED = 'failed',
+  TIMEOUT = 'timeout',
 }
 
 export enum PaymentGateway {
-  CHAPA="chapa",
-  STRIPE="stripe",
-  FLUTTERWAVE="fluterwave"
+  CHAPA = 'chapa',
+  STRIPE = 'stripe',
+  FLUTTERWAVE = 'flutterwave',
 }
 
-@Entity({ name: "payment" })
+@Entity({ name: 'payment' })
 export class Payment {
   @PrimaryGeneratedColumn('uuid', { name: 'id' })
   id: string;
 
-  @Column({ type: 'decimal', name: "amount" })
+  @Column({ type: 'decimal', precision: 10, scale: 2, name: 'amount' })
   amount: number;
 
-  @Column({type: 'enum', enum:PaymentStatus, default: PaymentStatus.PENDING})
+  @Column({ type: 'enum', enum: PaymentStatus, default: PaymentStatus.PENDING })
   status: PaymentStatus;
 
-  @Column({type: 'enum', enum:PaymentGateway, default: PaymentGateway.CHAPA})
+  @Column({ type: 'enum', enum: PaymentGateway, default: PaymentGateway.CHAPA })
   gateway: PaymentGateway;
 
-  @Column({name: "reference", unique: true})
-  reference: string; // Unique transaction reference from gateway
+  @Column({ name: 'reference', unique: true })
+  reference: string;
 
+  @Column({ name: 'idempotency_key', type: 'varchar', unique: true, nullable: true })
+  idempotencyKey: string | null;
 
-  @ManyToOne(() => User, user => user.payments)
+  @ManyToOne(() => User, (user) => user.payments, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'user_id' })
   user: User;
 
-  @Column({name:"paymet_url" , nullable: true})
-  paymentUrl: string;
+  @Column({ name: 'payment_url', type: 'varchar', nullable: true })
+  paymentUrl: string | null;
 
-  @Column({ name: "currency", default: 'ETB' })
-  currency: string; // Default to 'ETB' (Ethiopian Birr)
+  @Column({ name: 'currency', default: 'USD' })
+  currency: string;
 
-  @OneToOne(() => Order, order => order.payment)
-  @JoinColumn({ name: "order_id" }) // This side owns the FK
-  order: Order;
+  @ManyToOne(() => CustomerOrder, (order) => order.payments, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'customer_order_id' })
+  customerOrder: CustomerOrder;
 
-  @ManyToOne(()=> Store, store => store.payments)
-  store: Store;
+  @Column({ name: 'gateway_payload', type: 'jsonb', nullable: true })
+  gatewayPayload: Record<string, unknown> | null;
 
-  @CreateDateColumn()
+  @Column({ name: 'verified_at', type: 'timestamp', nullable: true })
+  verifiedAt: Date | null;
+
+  @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
+
+  @UpdateDateColumn({ name: 'updated_at' })
+  updatedAt: Date;
 }

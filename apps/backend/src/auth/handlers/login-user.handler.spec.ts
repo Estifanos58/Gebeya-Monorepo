@@ -14,9 +14,10 @@ import { HttpException } from '@nestjs/common';
 jest.mock('src/utils/hashedPassword', () => ({
   comparePassword: jest.fn().mockResolvedValue(true),
 }));
-jest.mock('src/utils/generateToken', () => ({
+jest.mock('@/utils/generateToken', () => ({
   generateJWTToken: jest.fn().mockReturnValue('mock_token'),
   storeTokenInCookie: jest.fn(),
+  hashToken: jest.fn().mockReturnValue('hashed_refresh_token'),
 }));
 jest.mock('@/utils/InternalServerError', () => ({
   logAndThrowInternalServerError: jest.fn(),
@@ -70,6 +71,8 @@ describe('LoginUserHandler', () => {
       email: dto.email,
       firstName: 'Estif',
       lastName: 'Kebe',
+      isActive: true,
+      banned: false,
     } as User);
 
     credentialRepo.findOne.mockResolvedValue({
@@ -78,10 +81,10 @@ describe('LoginUserHandler', () => {
     } as Credentials);
 
     const result = await handler.execute(dto);
-    // console.log(result)
 
     expect(userRepo.findOne).toHaveBeenCalledWith({
       where: { email: dto.email },
+      relations: ['store', 'savedAddresses'],
     });
     expect(credentialRepo.findOne).toHaveBeenCalledWith({
       where: { user: { id: '1' } },
@@ -93,6 +96,7 @@ describe('LoginUserHandler', () => {
     expect(result).toEqual({
       message: 'User logged in successfully',
       user: expect.any(Object),
+      accessToken: 'mock_token',
     });
   });
 

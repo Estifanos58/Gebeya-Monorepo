@@ -1,0 +1,292 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { HttpService } from '@nestjs/axios';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { DataSource, Repository } from 'typeorm';
+import { createHmac, randomUUID, timingSafeEqual } from 'crypto';
+import { firstValueFrom } from 'rxjs';
+import {
+  CustomerOrder,
+  CustomerOrderPaymentStatus,
+  Payment,
+  PaymentGateway,
+  PaymentStatus,
+  User,
+  UserRole,
+} from '@/entities';
+import { mapPayment } from '@/common/mappers/marketplace.mapper';
+import { isUuid } from '@/utils/deterministic-uuid';
+
+@Injectable()
+export class PaymentService {
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly httpService: HttpService,
+    private readonly eventEmitter: EventEmitter2,
+    @InjectRepository(Payment) private readonly paymentRepo: Repository<Payment>,
+    @InjectRepository(CustomerOrder)
+    private readonly customerOrderRepo: Repository<CustomerOrder>,
+  ) {}
+
+  async initializePayment(
+    user: User,
+    payload: { orderId: string; idempotencyKey?: string },
+  ) {
+    const order = await this.customerOrderRepo.findOne({
+      where: isUuid(payload.orderId)
+        ? [{ id: payload.orderId }, { orderNumber: payload.orderId }]
+        : [{ externalId: payload.orderId }, { orderNumber: payload.orderId }],
+      relations: ['user'],
+    });
+
+    if (!order) {
+      throw new NotFoundException('Customer order not found');
+    }
+
+    if (order.user?.id !== user.id) {
+      throw new ForbiddenException('You do not own this order');
+    }
+
+    if (order.isSimulated || order.paymentStatus === CustomerOrderPaymentStatus.SIMULATED_NO_CHARGE) {
+      throw new BadRequestException('Simulated demonstration orders cannot be charged');
+    }
+
+    if (order.paymentStatus === CustomerOrderPaymentStatus.PAID) {
+      throw new BadRequestException('Order is already paid');
+    }
+
+    if (payload.idempotencyKey) {
+      const existing = await this.paymentRepo.findOne({
+        where: { idempotencyKey: payload.idempotencyKey },
+        relations: ['customerOrder'],
+      });
+      if (existing) {
+        return {
+          message: 'Payment already initialized',
+          idempotent: true,
+          data: mapPayment(existing),
+        };
+      }
+    }
+
+    const txRef = `GBY-TX-${randomUUID().slice(0, 12).toUpperCase()}`;
+    const amount = Number(order.total);
+    const currency = order.currency || 'USD';
+
+    let paymentUrl: string | null = null;
+    const chapaSecret = process.env.CHAPA_SECRET_KEY;
+    const chapaInitUrl =
+      process.env.CHAPA_INITIALIZER ?? 'https://api.chapa.co/v1/transaction/initialize';
+
+    if (chapaSecret && process.env.NODE_ENV !== 'test') {
+      try {
+        const res = await firstValueFrom(
+          this.httpService.post(
+            chapaInitUrl,
+            {
+              amount: amount.toString(),
+              currency,
+              email: user.email,
+              first_name: user.firstName,
+              last_name: user.lastName,
+              tx_ref: txRef,
+              callback_url: `${process.env.PUBLIC_URL ?? 'http://localhost:3000'}/payment/chapa/webhook`,
+            },
+            {
+              headers: {
+                Authorization: `Bearer ${chapaSecret}`,
+              },
+            },
+          ),
+        );
+        paymentUrl = res.data?.data?.checkout_url ?? null;
+      } catch (err) {
+        throw new BadRequestException(
+          `Payment gateway initialization failed: ${String(err)}`,
+        );
+      }
+    } else {
+      paymentUrl = `${process.env.PUBLIC_URL ?? 'http://localhost:3000'}/payment/mock-checkout/${txRef}`;
+    }
+
+    const payment = await this.paymentRepo.save(
+      this.paymentRepo.create({
+        amount,
+        currency,
+        status: PaymentStatus.PENDING,
+        gateway: PaymentGateway.CHAPA,
+        reference: txRef,
+        idempotencyKey: payload.idempotencyKey ?? null,
+        user,
+        paymentUrl,
+        customerOrder: order,
+      }),
+    );
+
+    return {
+      message: 'Payment initialized',
+      data: mapPayment(payment),
+    };
+  }
+
+  verifyWebhookSignature(rawBody: string, signatureHeader?: string): void {
+    const secret = process.env.CHAPA_WEBHOOK_SECRET;
+    if (!secret) {
+      if (process.env.NODE_ENV === 'production') {
+        throw new UnauthorizedException('Webhook secret is not configured');
+      }
+      // Require signature in test/dev if header is provided, or reject if missing when secret is set
+      throw new UnauthorizedException('CHAPA_WEBHOOK_SECRET is required to verify webhooks');
+    }
+
+    if (!signatureHeader) {
+      throw new UnauthorizedException('Missing Chapa webhook signature');
+    }
+
+    const expected = createHmac('sha256', secret).update(rawBody).digest('hex');
+    const a = Buffer.from(expected, 'utf8');
+    const b = Buffer.from(signatureHeader.trim(), 'utf8');
+
+    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+      throw new UnauthorizedException('Invalid Chapa webhook signature');
+    }
+  }
+
+  async handleWebhook(payload: {
+    tx_ref: string;
+    status: string;
+    amount?: number | string;
+    currency?: string;
+  }) {
+    if (!payload?.tx_ref) {
+      throw new BadRequestException('tx_ref is required');
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const txPaymentRepo = manager.getRepository(Payment);
+      const txOrderRepo = manager.getRepository(CustomerOrder);
+
+      const payment = await txPaymentRepo
+        .createQueryBuilder('payment')
+        .setLock('pessimistic_write')
+        .leftJoinAndSelect('payment.customerOrder', 'customerOrder')
+        .leftJoinAndSelect('payment.user', 'user')
+        .where('payment.reference = :ref', { ref: payload.tx_ref })
+        .getOne();
+
+      if (!payment) {
+        throw new NotFoundException(`Payment "${payload.tx_ref}" not found`);
+      }
+
+      // Idempotency guard: already succeeded
+      if (payment.status === PaymentStatus.SUCCESS) {
+        return {
+          message: 'Webhook already processed',
+          idempotent: true,
+          data: mapPayment(payment),
+        };
+      }
+
+      // Validate amount and currency when supplied
+      if (payload.amount !== undefined) {
+        const incomingAmount = Number(payload.amount);
+        if (Math.abs(incomingAmount - Number(payment.amount)) > 0.01) {
+          throw new BadRequestException('Payment amount mismatch');
+        }
+      }
+      if (
+        payload.currency !== undefined &&
+        payload.currency.toUpperCase() !== payment.currency.toUpperCase()
+      ) {
+        throw new BadRequestException('Payment currency mismatch');
+      }
+
+      const normalized = (payload.status ?? '').toLowerCase();
+      if (normalized === 'success') {
+        payment.status = PaymentStatus.SUCCESS;
+        payment.verifiedAt = new Date();
+        payment.gatewayPayload = payload as Record<string, unknown>;
+        await txPaymentRepo.save(payment);
+
+        await txOrderRepo.update(
+          { id: payment.customerOrder.id },
+          { paymentStatus: CustomerOrderPaymentStatus.PAID },
+        );
+
+        this.eventEmitter.emit('payment.success', {
+          paymentId: payment.id,
+          orderId: payment.customerOrder.id,
+          amount: Number(payment.amount),
+          currency: payment.currency,
+          userId: payment.user.id,
+        });
+      } else if (normalized === 'timeout') {
+        payment.status = PaymentStatus.TIMEOUT;
+        payment.gatewayPayload = payload as Record<string, unknown>;
+        await txPaymentRepo.save(payment);
+      } else {
+        payment.status = PaymentStatus.FAILED;
+        payment.gatewayPayload = payload as Record<string, unknown>;
+        await txPaymentRepo.save(payment);
+        await txOrderRepo.update(
+          { id: payment.customerOrder.id },
+          { paymentStatus: CustomerOrderPaymentStatus.FAILED },
+        );
+      }
+
+      return {
+        message: 'Webhook processed successfully',
+        idempotent: false,
+        data: mapPayment(payment),
+      };
+    });
+  }
+
+  async verifyPayment(txRef: string, userId: string, role: UserRole) {
+    const payment = await this.paymentRepo.findOne({
+      where: { reference: txRef },
+      relations: ['user', 'customerOrder'],
+    });
+    if (!payment) throw new NotFoundException('Payment not found');
+    if (role !== UserRole.ADMIN && payment.user?.id !== userId) {
+      throw new ForbiddenException('You do not own this payment');
+    }
+
+    if (payment.status === PaymentStatus.SUCCESS) {
+      return {
+        message: 'Payment already verified',
+        idempotent: true,
+        data: mapPayment(payment),
+      };
+    }
+
+    const chapaSecret = process.env.CHAPA_SECRET_KEY;
+    if (chapaSecret && process.env.NODE_ENV !== 'test') {
+      const verifyBase =
+        process.env.CHAPA_VERIFY_URL ?? 'https://api.chapa.co/v1/transaction/verify';
+      const res = await firstValueFrom(
+        this.httpService.get(`${verifyBase}/${txRef}`, {
+          headers: { Authorization: `Bearer ${chapaSecret}` },
+        }),
+      );
+      const data = res.data?.data;
+      return this.handleWebhook({
+        tx_ref: txRef,
+        status: data?.status ?? 'failed',
+        amount: data?.amount,
+        currency: data?.currency,
+      });
+    }
+
+    return {
+      message: 'Payment status retrieved',
+      data: mapPayment(payment),
+    };
+  }
+}

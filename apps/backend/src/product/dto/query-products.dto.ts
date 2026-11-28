@@ -1,88 +1,104 @@
-import { ApiProperty } from "@nestjs/swagger";
-import { ProductSortBy } from "../query/get-products.query";
-import { Category, Store } from "@/entities";
-import { IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID } from "class-validator";
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  IsBooleanString,
+  IsEnum,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+} from 'class-validator';
+import { PaginationQueryDto } from '@/common/dto/pagination.dto';
+import { ProductStatus } from '@/entities';
 
-export class QueryProductsDto {
-    @ApiProperty({
-        example: '12345',
-        description: 'Unique identifier for the store',
-        required: false,
-    })
-    @IsNotEmpty()
-    @IsUUID()
-    storeId?: Store['id']
+export enum ProductSortBy {
+  PRICE = 'price',
+  NAME = 'name',
+  CREATED_AT = 'createdAt',
+}
 
-    @ApiProperty({
-      example: '12345',
-      description: 'Unique identifier for the category',
-      required: false,
-    })
-    @IsNotEmpty()
-    @IsUUID()
-    categoryId?: Category['id']
+export class QueryProductsDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ description: 'Filter by store UUID, externalId, or slug' })
+  @IsOptional()
+  @IsString()
+  storeId?: string;
 
-    @ApiProperty({
-        example: 'createdAt',
-        description: 'Field to sort products by',
-        required: false,
-        enum: ProductSortBy,
-    })
-    sortBy?: ProductSortBy
+  @ApiPropertyOptional({ description: 'Alias for storeId' })
+  @IsOptional()
+  @IsString()
+  vendorId?: string;
 
-    @ApiProperty({
-        example: 'ASC',
-        description: 'Sort order for the products',
-        required: false,
-        enum: ['ASC', 'DESC'],
-    })
-    @IsOptional()
-    @IsString()
-    @IsEnum(['ASC', 'DESC'])
-    sortOrder?: 'ASC' | 'DESC'
+  @ApiPropertyOptional({ description: 'Filter by category UUID, externalId, or slug' })
+  @IsOptional()
+  @IsString()
+  category?: string;
 
-    @ApiProperty({
-        example: 1,
-        description: 'Page number for pagination',
-        required: false,
-    })
-    @IsOptional()
-    @IsNumber()
-    page?: number; 
+  @ApiPropertyOptional({ description: 'Alias for category' })
+  @IsOptional()
+  @IsString()
+  categoryId?: string;
 
-    @ApiProperty({
-        example: 10,
-        description: 'Number of products per page for pagination',
-        required: false,
-    })
-    @IsOptional()
-    @IsNumber()
-    limit?: number
+  @ApiPropertyOptional({ description: 'Search by product name, tagline, or description' })
+  @IsOptional()
+  @IsString()
+  search?: string;
 
-    @ApiProperty({
-        example: 'Product Name',
-        description: 'Name of the product to search for',
-        required: false,
-    })
-    @IsOptional()
-    @IsString()
-    name?: string
+  @ApiPropertyOptional({ description: 'Legacy alias for search' })
+  @IsOptional()
+  @IsString()
+  name?: string;
 
-    @ApiProperty({
-      example: 10,
-      description: 'Minimum price range for filtering products',
-      required: false,
-    })
-    @IsOptional()
-    @IsNumber()
-    minRange?: number
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  primaryMaterial?: string;
 
-    @ApiProperty({
-      example: 40,
-      description: 'Maximum price range for filtering products',
-      required: false
-    })
-    @IsOptional()
-    @IsNumber()
-    maxRange?: number
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  colorFamily?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBooleanString()
+  featuredIn3D?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBooleanString()
+  isNewArrival?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBooleanString()
+  isFeaturedInAtrium?: string;
+
+  @ApiPropertyOptional({ enum: ProductSortBy, default: ProductSortBy.CREATED_AT })
+  @IsOptional()
+  @IsEnum(ProductSortBy)
+  sortBy?: ProductSortBy = ProductSortBy.CREATED_AT;
+
+  @ApiPropertyOptional({ enum: ['ASC', 'DESC'], default: 'DESC' })
+  @IsOptional()
+  @IsEnum(['ASC', 'DESC'])
+  sortOrder?: 'ASC' | 'DESC' = 'DESC';
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  minRange?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  maxRange?: number;
+
+  @ApiPropertyOptional({ enum: ProductStatus })
+  @IsOptional()
+  @IsEnum(ProductStatus)
+  status?: ProductStatus;
 }

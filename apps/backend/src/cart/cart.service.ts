@@ -1,26 +1,179 @@
-import { Cart } from '@/entities';
-import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, LessThan } from 'typeorm';
+import { Repository } from 'typeorm';
+import { Cart, CartItem, ProductSkus, User } from '@/entities';
 
 @Injectable()
 export class CartService {
-  private readonly logger = new Logger(CartService.name);
-
   constructor(
-    @InjectRepository(Cart)
-    private readonly cartRepository: Repository<Cart>,
-  ) {} 
+    @InjectRepository(Cart) private readonly cartRepo: Repository<Cart>,
+    @InjectRepository(CartItem) private readonly cartItemRepo: Repository<CartItem>,
+    @InjectRepository(ProductSkus) private readonly skuRepo: Repository<ProductSkus>,
+    @InjectRepository(User) private readonly userRepo: Repository<User>,
+  ) {}
 
-  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
-  async handleExpiredCart() {
-    const expirationDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  private formatCart(cart: Cart | null) {
+    if (!cart) {
+      return { id: null, items: [], subtotal: 0, itemCount: 0 };
+    }
 
-    const result = await this.cartRepository.delete({
-      createdAt: LessThan(expirationDate),
+    const items = (cart.cartItems ?? []).map((item) => {
+      const sku = item.productSku;
+      const product = sku?.product;
+      const store = product?.store;
+      const unitPrice = Number(sku?.price ?? 0);
+      const lineTotal = Number((unitPrice * item.quantity).toFixed(2));
+      return {
+        id: item.id,
+        productSkuId: sku?.id,
+        skuCode: sku?.skuCode,
+        productId: product?.externalId ?? product?.id,
+        productSlug: product?.slug,
+        productName: product?.name,
+        vendorId: store?.externalId ?? store?.id,
+        vendorName: store?.name,
+        variantId: sku?.variant?.externalId ?? sku?.variant?.id,
+        variantName: sku?.variant?.name ?? sku?.color,
+        size: item.size || sku?.size,
+        quantity: item.quantity,
+        unitPrice,
+        lineTotal,
+        imageUrl: product?.cover,
+        maxAvailable: Math.max(0, (sku?.quantity ?? 0) - (sku?.reservedQuantity ?? 0)),
+      };
     });
 
-    this.logger.log(`Deleted ${result.affected} expired carts.`);
+    const subtotal = Number(items.reduce((s, i) => s + i.lineTotal, 0).toFixed(2));
+    const itemCount = items.reduce((s, i) => s + i.quantity, 0);
+
+    return {
+      id: cart.id,
+      items,
+      subtotal,
+      itemCount,
+    };
+  }
+
+  async getCart(userId: string) {
+    const cart = await this.cartRepo.findOne({
+      where: { user: { id: userId } },
+      relations: [
+        'cartItems',
+        'cartItems.productSku',
+        'cartItems.productSku.product',
+        'cartItems.productSku.product.store',
+        'cartItems.productSku.variant',
+      ],
+      order: { createdAt: 'DESC' },
+    });
+    return { data: this.formatCart(cart) };
+  }
+
+  async addItem(userId: string, productSkuId: string, quantity: number) {
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      throw new BadRequestException('Quantity must be a positive integer');
+    }
+
+    const sku = await this.skuRepo.findOne({
+      where: { id: productSkuId },
+      relations: ['product', 'variant'],
+    });
+    if (!sku || !sku.isActive) {
+      throw new NotFoundException('Product SKU not found or inactive');
+    }
+
+    const available = sku.quantity - sku.reservedQuantity;
+    if (available < quantity) {
+      throw new BadRequestException(`Only ${available} units available`);
+    }
+
+    let cart = await this.cartRepo.findOne({
+      where: { user: { id: userId } },
+      relations: ['cartItems', 'cartItems.productSku'],
+    });
+
+    if (!cart) {
+      const user = await this.userRepo.findOneByOrFail({ id: userId });
+      cart = await this.cartRepo.save(this.cartRepo.create({ user, cartItems: [] }));
+    }
+
+    const existing = (cart.cartItems ?? []).find(
+      (i) => i.productSku.id === sku.id,
+    );
+    if (existing) {
+      const nextQty = existing.quantity + quantity;
+      if (available < nextQty) {
+        throw new BadRequestException(`Only ${available} units available`);
+      }
+      existing.quantity = nextQty;
+      await this.cartItemRepo.save(existing);
+    } else {
+      await this.cartItemRepo.save(
+        this.cartItemRepo.create({
+          cart,
+          productSku: sku,
+          product: sku.product,
+          variant: sku.variant ?? null,
+          size: sku.size,
+          quantity,
+        }),
+      );
+    }
+
+    return this.getCart(userId);
+  }
+
+  async updateItem(userId: string, productSkuId: string, quantity: number) {
+    if (!Number.isInteger(quantity) || quantity < 0) {
+      throw new BadRequestException('Quantity must be a non-negative integer');
+    }
+
+    const cart = await this.cartRepo.findOne({
+      where: { user: { id: userId } },
+      relations: ['cartItems', 'cartItems.productSku'],
+    });
+    if (!cart) throw new NotFoundException('Cart not found');
+
+    const item = (cart.cartItems ?? []).find(
+      (i) => i.productSku.id === productSkuId || i.id === productSkuId,
+    );
+    if (!item) throw new NotFoundException('Cart item not found');
+
+    if (quantity === 0) {
+      await this.cartItemRepo.remove(item);
+      return this.getCart(userId);
+    }
+
+    const available = item.productSku.quantity - item.productSku.reservedQuantity;
+    if (available < quantity) {
+      throw new BadRequestException(`Only ${available} units available`);
+    }
+
+    item.quantity = quantity;
+    await this.cartItemRepo.save(item);
+    return this.getCart(userId);
+  }
+
+  async removeItem(userId: string, itemId: string) {
+    const cart = await this.cartRepo.findOne({
+      where: { user: { id: userId } },
+      relations: ['cartItems'],
+    });
+    if (!cart) throw new NotFoundException('Cart not found');
+
+    const item = (cart.cartItems ?? []).find((i) => i.id === itemId);
+    if (!item) throw new NotFoundException('Cart item not found');
+
+    await this.cartItemRepo.remove(item);
+    return this.getCart(userId);
+  }
+
+  async clearCart(userId: string) {
+    await this.cartRepo.delete({ user: { id: userId } });
+    return { message: 'Cart cleared', data: this.formatCart(null) };
   }
 }

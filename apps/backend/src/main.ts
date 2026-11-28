@@ -1,24 +1,35 @@
 import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import * as cookieParser from 'cookie-parser';
+import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { rawBody: true });
+
   const options = new DocumentBuilder()
-    .setTitle('GEBEYA Multi Vender API')
-    .setDescription('Your API description')
-    .setVersion('1.0')
-    .addServer(`${process.env.PUBLIC_URL}`, 'Production environment')
-    .addTag('Your API Tag')
+    .setTitle('Gebeya Multi-Vendor Marketplace API')
+    .setDescription(
+      'Modernized NestJS backend supporting the Gebeya 3D marketplace, multi-vendor checkout, SKU inventory, 3D/model-view metadata, and vendor studio.',
+    )
+    .setVersion('2.0')
+    .addBearerAuth()
+    .addCookieAuth('accessToken')
     .build();
 
-const document = SwaggerModule.createDocument(app, options);
+  const document = SwaggerModule.createDocument(app, options);
   SwaggerModule.setup('api-docs', app, document);
-  app.useGlobalPipes(new ValidationPipe());
+
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      transform: true,
+      forbidNonWhitelisted: false,
+    }),
+  );
   app.useLogger(new Logger());
-  app.use(cookieParser()); // Use cookie parser middleware to parse cookies
+  app.use(cookieParser());
+
   await app.listen(process.env.PORT ?? 3000, '0.0.0.0');
 }
 bootstrap();

@@ -1,73 +1,51 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Req, Res } from "@nestjs/common";
-import { CommandBus, QueryBus } from "@nestjs/cqrs";
-import { CreateCartDto } from "./dto/create-cart.dto";
-import { Request, Response } from "express";
-import { CreateCartCommand } from "./command/create-cart.command";
-import { updateCartCommand } from "./command/update-cart.command";
-import { DeleteCartCommand } from "./command/delete-cart.command";
-import { DeleteCartItemCommand } from "./command/delete-cartItem.command";
-import { GetCartQuery } from "./query/get-cart.query";
-import { ApiResponse } from "@nestjs/swagger";
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Req,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Request } from 'express';
+import { CreateCartDto } from './dto/create-cart.dto';
+import { CartService } from './cart.service';
 
-@Controller("cart")
+@ApiTags('Cart')
+@ApiBearerAuth()
+@Controller('cart')
 export class CartController {
-    constructor(
-        private readonly commandBus: CommandBus,
-        private readonly queryBus: QueryBus
-    ){}
+  constructor(private readonly cartService: CartService) {}
 
-    @Get()
-    @ApiResponse({
-        status: 200,
-        description: 'Cart retrieved successfully',
-        type: Object
-    })
-    async getCart(@Req() req: Request, @Res() res: Response): Promise<any> {
-        const cart = await this.queryBus.execute(new GetCartQuery(req.userId!));
-        return res.status(200).json({...cart});
-    }
+  @Get()
+  @ApiOperation({ summary: 'Get authenticated user cart' })
+  async getCart(@Req() req: Request) {
+    return this.cartService.getCart(req.userId!);
+  }
 
-    @Post('add')
-    @ApiResponse({
-        status: 201,
-        description: 'Cart Created successfully',
-        type: Object
-    })
-    async createCart(@Body() createCartdto: CreateCartDto, @Req() req: Request,  @Res() res: Response): Promise<any> {
-        const cart = await this.commandBus.execute(new CreateCartCommand(req.userId!, createCartdto.productSkuId, createCartdto.quantity));
-        return res.status(201).json({...cart})
-    }
+  @Post('add')
+  @ApiOperation({ summary: 'Add SKU item to cart' })
+  async addItem(@Body() dto: CreateCartDto, @Req() req: Request) {
+    return this.cartService.addItem(req.userId!, dto.productSkuId, dto.quantity);
+  }
 
-    @Patch('update')
-    @ApiResponse({
-        status: 200,
-        description: 'Cart item updated successfully',
-        type: Object
-    })
-    async updateCart(@Body() UpdateCartDto: CreateCartDto,@Req() req: Request, @Res() res: Response): Promise<any> {
-        const cart = await this.commandBus.execute(new updateCartCommand(req.userId!, UpdateCartDto.productSkuId, UpdateCartDto.quantity));
-        return res.status(200).json({...cart});
-    }
+  @Patch('update')
+  @ApiOperation({ summary: 'Update SKU item quantity in cart' })
+  async updateItem(@Body() dto: CreateCartDto, @Req() req: Request) {
+    return this.cartService.updateItem(req.userId!, dto.productSkuId, dto.quantity);
+  }
 
-    @Delete('delete')
-    @ApiResponse({
-        status: 200,
-        description: 'Cart deleted successfully',
-        type: Object
-    })
-    async deleteCart(@Req() req: Request, @Res() res: Response): Promise<any> {
-        const cart = await this.commandBus.execute(new DeleteCartCommand(req.userId!));
-        return res.status(200).json({...cart});
-    }
+  @Delete('delete')
+  @ApiOperation({ summary: 'Clear authenticated user cart' })
+  async clearCart(@Req() req: Request) {
+    return this.cartService.clearCart(req.userId!);
+  }
 
-    @Delete(':id')
-    @ApiResponse({
-        status: 200,
-        description: 'Cart item deleted successfully',
-        type: Object
-    })
-    async deleteCartItem(@Param('id') id: string, @Req() req: Request, @Res() res: Response): Promise<any> {
-        const cart = await this.commandBus.execute(new DeleteCartItemCommand(req.userId!, id));
-        return res.status(200).json({...cart});
-    }
+  @Delete(':id')
+  @ApiOperation({ summary: 'Remove a specific cart item' })
+  async removeItem(@Param('id') id: string, @Req() req: Request) {
+    return this.cartService.removeItem(req.userId!, id);
+  }
 }

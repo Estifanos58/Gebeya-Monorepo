@@ -1,37 +1,29 @@
 import { MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ConfigModule } from '@nestjs/config';
+import { EventEmitterModule } from '@nestjs/event-emitter';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { AdminModule } from './admin/admin.module';
 import { AuthModule } from './auth/auth.module';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { ConfigModule, ConfigService } from '@nestjs/config';
-import { MailModule } from './mail/mail.module';
-import { StoreModule } from './store/store.module';
-import {
-  User,
-  Cart,
-  CartItem,
-  Product,
-  ProductSkus,
-  Category,
-  Payment,
-  Order,
-  OrderItem,
-  Credentials,
-  Store,
-  Comment,
-  ActivityLog
-} from './entities';
-import { EntityModule } from './entities/entity.module';
-import { ThrottlerModule,  ThrottlerGuard } from "@nestjs/throttler"
-import { APP_GUARD } from "@nestjs/core"
-import { ProductModule } from './product/product.module';
-import { OrderModule } from './order/order.module';
 import { CartModule } from './cart/cart.module';
-import { AuthenticateMiddleware } from './middleware/authenticate.middleware';
-import { PaymentModule } from './payment/payment.module';
-import { EventEmitterModule } from '@nestjs/event-emitter';
+import { CategoryModule } from './category/category.module';
 import { CommentModule } from './comment/comment.module';
+import { EngagementModule } from './engagement/engagement.module';
+import { EntityModule } from './entities/entity.module';
+import { JwtAuthGuard } from './guard/auth.guard';
+import { RoleGuard } from './guard/role.guard';
 import { ActivityLogModule } from './log/activityLog.module';
+import { MailModule } from './mail/mail.module';
+import { AuthenticateMiddleware } from './middleware/authenticate.middleware';
+import { OrderModule } from './order/order.module';
+import { PaymentModule } from './payment/payment.module';
+import { ProductModule } from './product/product.module';
+import { StoreModule } from './store/store.module';
+import { VendorStudioModule } from './vendor-studio/vendor-studio.module';
+import { buildDataSourceOptions } from './database/data-source';
 
 @Module({
   imports: [
@@ -40,84 +32,44 @@ import { ActivityLogModule } from './log/activityLog.module';
       envFilePath: '.env',
     }),
     TypeOrmModule.forRootAsync({
-          imports: [ConfigModule],
-          inject: [ConfigService],
-          useFactory: (configService: ConfigService) => ({
-            type: 'postgres',
-            url: configService.get<string>('DATABASE_URL'),
-            ssl: {
-              rejectUnauthorized: false, // Required for Neon's SSL
-            },
-            autoLoadEntities: true,
-            entities:[
-              User,
-              CartItem,
-              Cart,
-              Order,
-              OrderItem,
-              Payment,
-              Product,
-              ProductSkus,
-              Category,
-              Credentials,
-              Store,
-              Comment,
-              ActivityLog
-            ],
-            synchronize: true, // Set to false in production
-          }),
-        }),
+      useFactory: () => ({
+        ...buildDataSourceOptions(),
+        synchronize: false,
+        autoLoadEntities: true,
+      }),
+    }),
     EventEmitterModule.forRoot(),
-    AuthModule,
-    MailModule,
-    StoreModule,
+    ThrottlerModule.forRoot([
+      { name: 'short', ttl: 1000, limit: 20 },
+      { name: 'long', ttl: 60000, limit: 200 },
+    ]),
     EntityModule,
-    OrderModule,
-    CartModule,
+    ActivityLogModule,
+    MailModule,
+    AuthModule,
+    AdminModule,
+    CategoryModule,
+    StoreModule,
     ProductModule,
+    CartModule,
+    OrderModule,
     PaymentModule,
     CommentModule,
-    ActivityLogModule,
-    ThrottlerModule.forRoot([{
-      name: "short", 
-      ttl: 1000,
-      limit: 3
-    },{
-      name: "long",
-      ttl: 60000,
-      limit: 20
-    }]),
+    EngagementModule,
+    VendorStudioModule,
   ],
   controllers: [AppController],
-  providers: [AppService, 
-    {
-      provide: APP_GUARD,
-      useClass: ThrottlerGuard
-    }
+  providers: [
+    AppService,
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: RoleGuard },
   ],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
     consumer
       .apply(AuthenticateMiddleware)
-      .exclude(
-        { path: 'auth/login', method: RequestMethod.ALL },
-        { path: 'auth/signup', method: RequestMethod.ALL },
-        { path: 'auth/refresh-token', method: RequestMethod.ALL },
-      )
-      .forRoutes({ path: '*', method: RequestMethod.ALL }); // 👈 applies to all routes
+      .forRoutes({ path: '*', method: RequestMethod.ALL });
   }
 }
-
-
-
-
-
-
-/*
-
-
-
-
-
-*/

@@ -1,99 +1,79 @@
-# GEBEYA API
+# Gebeya Multi-Vendor Marketplace — Backend API
 
-A **comprehensive backend API** for a **multi-vendor e-commerce platform**, built with **NestJS**, **PostgreSQL**, and **TypeORM**.  
-It follows the **CQRS pattern** with **event-driven architecture** and provides robust features for **admins, vendors, and users**.  
+NestJS + PostgreSQL + TypeORM backend modernized to match the full Gebeya 3D marketplace domain (`apps/frontend`).
 
-<div>
-  <img width="701" height="327" alt="image" src="https://github.com/user-attachments/assets/8c00fdeb-0ef3-4eff-a59b-eb903ed3419b" />
+## Key Capabilities
 
-</div>
----
+- **Authentication & Accounts**: JWT access + rotated hashed refresh tokens (HTTP-only cookies and Bearer header), logout, password recovery, OTP verification, saved delivery addresses, and strict role enforcement (`customer`, `vendor`, `admin`, `delivery`). Public signup only permits `customer` or `vendor`.
+- **Vendor Onboarding**: Vendor application workflow (`pending_review` -> `approved` / `changes_requested` / `rejected`). Storefronts are only provisioned upon admin approval.
+- **Public Catalog & 3D Metadata**: Unauthenticated access to categories (with 3D atrium gateway/camera coordinates), vendor storefronts, published products, variants, SKUs, GLB/LOD asset references, model photography metadata, and curated wearable garments.
+- **SKU-Level Inventory & Concurrency**: Pessimistic row-level locking (`pessimistic_write`) during multi-vendor checkout and inventory adjustments, full `InventoryLog` audit trail, and automatic low-stock `VendorNotification` alerts.
+- **Multi-Vendor Checkout & Fulfillment**: Parent `CustomerOrder` split into per-vendor `VendorOrder` fulfillment slices with `OrderItem`s and status timelines.
+- **Payments & Webhooks**: Server-computed totals, `idempotencyKey` support, HMAC-SHA256 Chapa webhook signature verification (`CHAPA_WEBHOOK_SECRET`), and idempotent processing.
+- **Engagement & Try-On**: Server-verified-purchase reviews, product Q&A (with owning-vendor answer enforcement), wishlists, recently viewed items, and saved try-on outfits.
+- **Vendor Studio**: Inventory logs, notifications, customer activity events, 3D asset metadata registry (rejecting transient `blob:`/`indexeddb:` URLs), and analytics separating real order-derived metrics from simulated baselines.
 
-## ✨ Features
+## Documentation
 
-- **Authentication & Authorization** (Admin, Vendor, Customer roles)  
-- **Multi-vendor store support** with admin validation  
-- **Product management** (CRUD, approval workflow, categories)  
-- **Advanced filtering & pagination** for products and stores  
-- **Chapa payment integration** (initialize & verify transactions)  
-- **Persistent cart** (7-day expiration with cron job cleanup)  
-- **Order management** with payment validation  
-- **Comments & Reviews** (products and stores, editable)  
-- **Email service** for signup, store creation, order confirmation, and payment verification  
-- **CQRS + Event-driven architecture** for scalability
-- **Full Test Coverage** (Unit Test) 
+- [Frontend-to-Backend Data Mapping](docs/DATA_MAPPING.md)
+- Swagger/OpenAPI UI: `GET /api-docs` when running the server.
 
----
+## Environment Variables
 
-## 🛠 Tech Stack
+Copy `.env.example` to `.env` and configure:
 
-- **Framework**: NestJS  
-- **Database**: PostgreSQL + TypeORM  
-- **Payment Gateway**: Chapa  
-- **Email Service**: Gmail SMTP  
-- **Architecture**: CQRS + Event-driven  
-- **Other**: Cron jobs for cart cleanup
-- **Test**: Jest
+- `NODE_ENV` (`development` | `test` | `production`)
+- `PORT` (default `3000`)
+- `DATABASE_URL` or `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_USER`, `DATABASE_PASSWORD`, `DATABASE_NAME`, `DATABASE_SSL`
+- `JWT_SECRET`, `JWT_REFRESH_SECRET` (minimum 16 characters)
+- `CHAPA_SECRET_KEY`, `CHAPA_WEBHOOK_SECRET`
+- `DEMO_SEED_ENABLED` (`true` only in development/demo when running `seed:demo`)
 
----
+## Database Migrations
 
-## ⚙️ Environment Variables
+`synchronize` is **disabled (`false`)** in all environments.
 
-Create a `.env` file in the project root with the following values:
-
-```env
-# Application
-PORT=3000
-PUBLIC_URL=http://localhost:3000
-BASE_URL=http://localhost:3000
-FRONTEND_URL=""
-
-# Database
-DATABASE_URL="postgres://username:password@localhost:5432/gebeya"
-
-# JWT
-JWT_SECRET="your-secret-key"
-
-# Gmail SMTP (for email notifications)
-GMAIL_HOST=smtp.gmail.com
-GMAIL_PORT=587
-GMAIL_USER="your-email@gmail.com"
-GMAIL_PASSWORD="your-app-password"
-
-# Chapa Payment Integration
-CHAPA_INITIALIZER="https://api.chapa.co/v1/transaction/initialize"
-CHAPA_VERIFY_URL="https://api.chapa.co/v1/transaction/verify"
-CHAPA_PUBLIC_KEY="your-public-key"
-CHAPA_SECRET_KEY="your-secret-key"
-```
----
-
-## Installation
-
-Clone the repository:
 ```bash
-git clone https://github.com/Estifanos58/gebeya-api.git
-cd gebeya-api
+# Run all pending migrations against PostgreSQL
+npm run migration:run
+
+# Check migration status
+npm run migration:show
+
+# Revert the most recent migration
+npm run migration:revert
 ```
 
-Install dependencies:
+## Demo Data Seeding
+
+Export the latest frontend catalog snapshot (optional, snapshot is committed under `src/database/seeds/fixtures/`):
+
 ```bash
-npm install
+npm run seed:export-fixtures
 ```
 
-Run database migrations:
+Run the idempotent demo seeder (requires `NODE_ENV !== 'production'` and `DEMO_SEED_ENABLED=true`):
+
 ```bash
-npm run typeorm migration:run
+DEMO_SEED_ENABLED=true npm run seed:demo
 ```
 
-Start the development server:
+Safety guarantees:
+- Deterministic UUIDs + upserts make repeated runs idempotent without duplicates.
+- All seeded demo passwords are hashed with bcrypt (never stored in plaintext).
+- No default admin account is created.
+- Seeded accounts, orders, reviews, and notifications are explicitly flagged (`isSimulatedDemo` / `isSimulated`).
+- Production startup never runs demo seeding automatically.
+
+## Testing & Verification
+
 ```bash
-npm run start:dev
+# Unit tests
+npm test
+
+# E2E tests
+npm run test:e2e
+
+# Production build
+npm run build
 ```
-
-For Testing
-```bash
-npm run test
-```
-
-

@@ -1,62 +1,58 @@
-import { Injectable, NestMiddleware } from "@nestjs/common";
-import { InjectRepository } from "@nestjs/typeorm";
-import { NextFunction, Request, Response } from "express";
-import { User, UserRole } from "@/entities";
-import { verifyToken } from "src/utils/generateToken";
-import { Repository } from "typeorm";
+import { Injectable, NestMiddleware } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { NextFunction, Request, Response } from 'express';
+import { User } from '@/entities';
+import { verifyToken } from '@/utils/generateToken';
+import { Repository } from 'typeorm';
 
-// Extend Express Request interface to include 'user'
 declare module 'express-serve-static-core' {
   interface Request {
     user?: User;
-    userId: User['id'];
+    userId?: User['id'];
+    userRole?: User['role'];
   }
 }
 
-
+/**
+ * Attaches `req.user`, `req.userId`, and `req.userRole` when a valid access
+ * token (cookie or Bearer header) is present. Does not block public routes;
+ * route protection is enforced by `JwtAuthGuard` and `RoleGuard`.
+ */
 @Injectable()
-export class AuthenticateMiddleware implements NestMiddleware{
+export class AuthenticateMiddleware implements NestMiddleware {
+  constructor(
+    @InjectRepository(User) private readonly userRepo: Repository<User>,
+  ) {}
 
-    constructor(@InjectRepository(User) private readonly userRepo: Repository<User>){}
-    /**
-     * Middleware to authenticate user based on JWT token
-     * @param req - Express request object
-     * @param res - Express response object
-     * @param next - Next function to call the next middleware
-     */
-    async use(req: Request, res: Response, next: NextFunction) {
-        // Extract the token from the request cookies
-        const token = req.cookies.accessToken;  
-        // console.log("Token from cookies:", token);
-        // If no token is found, return unauthorized response
-        if (!token) {
-            return res.status(401).json({ message: 'Unauthorized' });
-        } 
+  async use(req: Request, _res: Response, next: NextFunction) {
+    const authHeader = req.headers.authorization;
+    const bearerToken =
+      typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+        ? authHeader.slice(7).trim()
+        : undefined;
+    const token = bearerToken || req.cookies?.accessToken;
 
-        try {
-            // Verify the token and extract userId
-            // If the token is invalid, it will throw an error
-            const userId = verifyToken(token);
-
-            if(!userId) {
-                return res.status(401).json({ message: 'Invalid token' });
-            }
-
-            // FInd the User from the db
-            const user = await this.userRepo.findOne({ where: { id: userId } });
-
-            if (!user) {
-                return res.status(404).json({ message: 'User not found' });
-            }
-
-            // console.log("Authenticated User: ", user);
-            req.user = user; // Attach user to request object
-            req.userId = user.id; // Attach userId to request object
-            req.userRole = user.role;
-         // Attach user info to request object
-            next();
-        } catch (error) {
-            return res.status(401).json({ message: 'Invalid token' });
-        }
+    if (!token) {
+      return next();
     }
+
+    try {
+      const payload = verifyToken(token, false);
+      if (payload?.userId) {
+        const user = await this.userRepo.findOne({
+          where: { id: payload.userId },
+          relations: ['store'],
+        });
+        if (user && !user.banned && user.isActive) {
+          req.user = user;
+          req.userId = user.id;
+          req.userRole = user.role;
+        }
+      }
+    } catch {
+      // Invalid/expired token leaves req.user undefined; JwtAuthGuard handles 401 on protected routes.
+    }
+
+    return next();
+  }
 }

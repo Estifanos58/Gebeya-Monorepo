@@ -1,63 +1,181 @@
-import { Size, Store } from "@/entities"
-import { IsArray, IsNotEmpty, IsString, IsUUID } from "class-validator";
-import { Skus } from "../command/createProduct.command";
-import { ApiProperty } from "@nestjs/swagger";
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  IsArray,
+  IsBoolean,
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+import { ProductStatus } from '@/entities';
 
-export class CreateProductDto{
+export class CreateProductVariantDto {
+  @ApiProperty({ example: 'Raw Ivory' })
+  @IsString()
+  @IsNotEmpty()
+  name: string;
 
+  @ApiProperty({ example: '#EAE3D2' })
+  @IsString()
+  @IsNotEmpty()
+  swatchHex: string;
 
-     @ApiProperty({
-           example: 'Product Name',
-           description: 'Name of the product',
-           required: true,
-     })
-     @IsNotEmpty()
-     @IsString()
-     name: string;
+  @ApiProperty({ example: '#EAE3D2' })
+  @IsString()
+  @IsNotEmpty()
+  threeTintHex: string;
 
-     @ApiProperty({
-               example: 'This is a detailed description of the product.',
-               description: 'Detailed description of the product',
-               required: true,
-     })
-     @IsNotEmpty()
-     @IsString()
-     description: string;
+  @ApiPropertyOptional({ default: 0 })
+  @IsOptional()
+  @IsNumber()
+  priceDelta?: number = 0;
 
-     @ApiProperty({
-          example: 'https://example.com/image.jpg',
-          description: 'URL of the product cover image',
-          required: true,
-     })
-     @IsNotEmpty()
-     @IsString()
-     cover: string;
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  inStock?: boolean = true;
 
+  @ApiPropertyOptional({ default: 8 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  stockQuantity?: number = 8;
 
-     @ApiProperty({
-          example: 'categoryId123',
-          description: 'Unique identifier for the product category',
-          required: true,
-     })
-     @IsNotEmpty()
-     @IsString()
-     categoryId: string;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  sku?: string;
 
-     @ApiProperty({
-          example: 'sizeId123',
-          description: 'Unique identifier for the product size',
-          required: true,
-     })
-     @IsNotEmpty()
-     @IsUUID()
-     storeId: Store["id"];
+  @ApiPropertyOptional({ default: 3 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  lowStockThreshold?: number = 3;
+}
 
-     @ApiProperty({
-          example: '{ "size": "lg", "price": 20, "color": "black" "quantity": 10 }',
-          description: 'Array of product SKUs with size and quantity',
-          required: true,
-     })
-     @IsArray()
-     @IsNotEmpty({ each: true})
-     skus: Array<Skus>
+export class CreateProductDto {
+  @ApiProperty({ example: 'Shemma Tailored Overcoat' })
+  @IsString()
+  @IsNotEmpty()
+  name: string;
+
+  @ApiPropertyOptional({ example: 'shemma-tailored-overcoat' })
+  @IsOptional()
+  @IsString()
+  slug?: string;
+
+  @ApiPropertyOptional({ description: 'Store UUID or externalId (optional if vendor owns a single store)' })
+  @IsOptional()
+  @IsString()
+  storeId?: string;
+
+  @ApiProperty({ description: 'Category UUID, externalId, or slug', example: 'fashion' })
+  @IsString()
+  @IsNotEmpty()
+  categoryId: string;
+
+  @ApiProperty({ example: 480 })
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  price: number;
+
+  @ApiPropertyOptional({ default: 'USD' })
+  @IsOptional()
+  @IsString()
+  currency?: string = 'USD';
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  tagline?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  materials?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  primaryMaterial?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  colorFamily?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  dimensions?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  editionNote?: string;
+
+  @ApiProperty({ example: '/assets/products/shemma-overcoat.jpg' })
+  @IsString()
+  @IsNotEmpty()
+  cover: string;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  galleryImages?: string[];
+
+  @ApiPropertyOptional({ type: [String], example: ['XS', 'S', 'M', 'L', 'XL'] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  sizes?: string[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  displayModelUrl?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  lodDisplayModelUrl?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  wearableModelUrl?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  lodWearableModelUrl?: string;
+
+  @ApiPropertyOptional({ default: 'illustrative' })
+  @IsOptional()
+  @IsString()
+  modelRepresentation?: string;
+
+  @ApiPropertyOptional({ enum: ProductStatus, default: ProductStatus.PUBLISHED })
+  @IsOptional()
+  @IsEnum(ProductStatus)
+  status?: ProductStatus = ProductStatus.PUBLISHED;
+
+  @ApiPropertyOptional({ type: [CreateProductVariantDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CreateProductVariantDto)
+  variants?: CreateProductVariantDto[];
 }

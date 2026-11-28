@@ -1,0 +1,501 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Repository } from 'typeorm';
+import {
+  Category,
+  InventoryAdjustmentReason,
+  InventoryLog,
+  Product,
+  ProductSkus,
+  ProductStatus,
+  ProductVariant,
+  Store,
+  UserRole,
+  VendorNotification,
+  VendorNotificationType,
+} from '@/entities';
+import { QueryProductsDto, ProductSortBy } from './dto/query-products.dto';
+import { CreateProductDto } from './dto/create-product.dto';
+import { UpdateProductDto } from './dto/update-product.dto';
+import { buildPaginatedResponse } from '@/common/dto/pagination.dto';
+import { mapInventoryLog, mapProduct } from '@/common/mappers/marketplace.mapper';
+import { isUuid } from '@/utils/deterministic-uuid';
+
+function slugify(input: string): string {
+  return (
+    input
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || `item-${Date.now().toString(36)}`
+  );
+}
+
+@Injectable()
+export class ProductService {
+  constructor(
+    private readonly dataSource: DataSource,
+    @InjectRepository(Product) private readonly productRepo: Repository<Product>,
+    @InjectRepository(ProductVariant)
+    private readonly variantRepo: Repository<ProductVariant>,
+    @InjectRepository(ProductSkus) private readonly skuRepo: Repository<ProductSkus>,
+    @InjectRepository(Store) private readonly storeRepo: Repository<Store>,
+    @InjectRepository(Category) private readonly categoryRepo: Repository<Category>,
+  ) {}
+
+  async findAll(query: QueryProductsDto) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+
+    const qb = this.productRepo
+      .createQueryBuilder('product')
+      .leftJoinAndSelect('product.store', 'store')
+      .leftJoinAndSelect('product.category', 'category')
+      .leftJoinAndSelect('product.variants', 'variants')
+      .where('store.banned = false');
+
+    // Public catalog defaults to published products unless explicitly requested
+    const statusFilter = query.status ?? ProductStatus.PUBLISHED;
+    qb.andWhere('product.status = :status', { status: statusFilter });
+
+    const storeFilter = query.storeId ?? query.vendorId;
+    if (storeFilter?.trim()) {
+      const val = storeFilter.trim();
+      if (isUuid(val)) {
+        qb.andWhere('store.id = :storeId', { storeId: val });
+      } else {
+        qb.andWhere('(store.externalId = :storeVal OR store.slug = :storeVal)', {
+          storeVal: val,
+        });
+      }
+    }
+
+    const catFilter = query.category ?? query.categoryId;
+    if (catFilter?.trim()) {
+      const val = catFilter.trim();
+      if (isUuid(val)) {
+        qb.andWhere('category.id = :catId', { catId: val });
+      } else {
+        qb.andWhere('(category.externalId = :catVal OR category.slug = :catVal)', {
+          catVal: val,
+        });
+      }
+    }
+
+    const searchTerm = query.search ?? query.name;
+    if (searchTerm?.trim()) {
+      const term = `%${searchTerm.trim().toLowerCase()}%`;
+      qb.andWhere(
+        '(LOWER(product.name) LIKE :term OR LOWER(product.tagline) LIKE :term OR LOWER(product.description) LIKE :term)',
+        { term },
+      );
+    }
+
+    if (query.primaryMaterial?.trim()) {
+      qb.andWhere('product.primaryMaterial = :mat', {
+        mat: query.primaryMaterial.trim(),
+      });
+    }
+
+    if (query.colorFamily?.trim()) {
+      qb.andWhere('product.colorFamily = :cf', { cf: query.colorFamily.trim() });
+    }
+
+    if (query.featuredIn3D === 'true' || query.featuredIn3D === 'false') {
+      qb.andWhere('product.featuredIn3D = :f3d', {
+        f3d: query.featuredIn3D === 'true',
+      });
+    }
+
+    if (query.isNewArrival === 'true' || query.isNewArrival === 'false') {
+      qb.andWhere('product.isNewArrival = :newArr', {
+        newArr: query.isNewArrival === 'true',
+      });
+    }
+
+    if (
+      query.isFeaturedInAtrium === 'true' ||
+      query.isFeaturedInAtrium === 'false'
+    ) {
+      qb.andWhere('product.isFeaturedInAtrium = :atrium', {
+        atrium: query.isFeaturedInAtrium === 'true',
+      });
+    }
+
+    if (query.minRange !== undefined) {
+      qb.andWhere('product.price >= :minRange', { minRange: query.minRange });
+    }
+    if (query.maxRange !== undefined) {
+      qb.andWhere('product.price <= :maxRange', { maxRange: query.maxRange });
+    }
+
+    const sortColumn =
+      query.sortBy === ProductSortBy.PRICE
+        ? 'product.price'
+        : query.sortBy === ProductSortBy.NAME
+          ? 'product.name'
+          : 'product.createdAt';
+    qb.orderBy(sortColumn, query.sortOrder ?? 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit);
+
+    const [items, total] = await qb.getManyAndCount();
+    return buildPaginatedResponse(items.map(mapProduct), total, page, limit);
+  }
+
+  async findOne(idOrSlug: string) {
+    const product = await this.productRepo.findOne({
+      where: isUuid(idOrSlug)
+        ? [{ id: idOrSlug }, { slug: idOrSlug }]
+        : [{ externalId: idOrSlug }, { slug: idOrSlug }],
+      relations: ['store', 'category', 'variants', 'skus', 'skus.variant'],
+    });
+    if (!product) {
+      throw new NotFoundException(`Product "${idOrSlug}" not found`);
+    }
+    return { data: mapProduct(product) };
+  }
+
+  async create(userId: string, dto: CreateProductDto) {
+    const store = dto.storeId
+      ? await this.storeRepo.findOne({
+          where: isUuid(dto.storeId)
+            ? { id: dto.storeId }
+            : { externalId: dto.storeId },
+          relations: ['user'],
+        })
+      : await this.storeRepo.findOne({
+          where: { user: { id: userId } },
+          relations: ['user'],
+        });
+
+    if (!store) {
+      throw new NotFoundException('Approved vendor store not found');
+    }
+    if (store.user?.id !== userId) {
+      throw new ForbiddenException('You do not own this store');
+    }
+    if (!store.isVerified) {
+      throw new ForbiddenException('Store must be verified before publishing products');
+    }
+    if (store.banned) {
+      throw new ForbiddenException('Store is suspended');
+    }
+
+    const category = await this.categoryRepo.findOne({
+      where: isUuid(dto.categoryId)
+        ? [{ id: dto.categoryId }]
+        : [{ externalId: dto.categoryId }, { slug: dto.categoryId }],
+    });
+    if (!category) {
+      throw new NotFoundException(`Category "${dto.categoryId}" not found`);
+    }
+
+    const baseSlug = dto.slug?.trim() ? slugify(dto.slug) : slugify(dto.name);
+    const existingSlug = await this.productRepo.findOne({ where: { slug: baseSlug } });
+    const slug = existingSlug ? `${baseSlug}-${Date.now().toString(36)}` : baseSlug;
+
+    const saved = await this.dataSource.transaction(async (manager) => {
+      const txProductRepo = manager.getRepository(Product);
+      const txVariantRepo = manager.getRepository(ProductVariant);
+      const txSkuRepo = manager.getRepository(ProductSkus);
+
+      const sizes = dto.sizes && dto.sizes.length > 0 ? dto.sizes : ['Standard'];
+      const product = await txProductRepo.save(
+        txProductRepo.create({
+          name: dto.name.trim(),
+          slug,
+          price: dto.price,
+          currency: dto.currency ?? 'USD',
+          tagline: dto.tagline ?? null,
+          description: dto.description ?? null,
+          materials: dto.materials ?? null,
+          primaryMaterial: dto.primaryMaterial ?? null,
+          colorFamily: dto.colorFamily ?? null,
+          dimensions: dto.dimensions ?? null,
+          editionNote: dto.editionNote ?? null,
+          cover: dto.cover,
+          galleryImages: dto.galleryImages ?? [],
+          sizes,
+          displayModelUrl: dto.displayModelUrl ?? null,
+          lodDisplayModelUrl: dto.lodDisplayModelUrl ?? null,
+          wearableModelUrl: dto.wearableModelUrl ?? null,
+          lodWearableModelUrl: dto.lodWearableModelUrl ?? null,
+          modelRepresentation: dto.modelRepresentation ?? 'illustrative',
+          status: dto.status ?? ProductStatus.PUBLISHED,
+          store,
+          category,
+        }),
+      );
+
+      const variantsInput =
+        dto.variants && dto.variants.length > 0
+          ? dto.variants
+          : [
+              {
+                name: 'Standard',
+                swatchHex: '#1E1B18',
+                threeTintHex: '#1E1B18',
+                priceDelta: 0,
+                inStock: true,
+                stockQuantity: 10,
+                lowStockThreshold: 3,
+              },
+            ];
+
+      for (let idx = 0; idx < variantsInput.length; idx++) {
+        const v = variantsInput[idx];
+        const skuPrefix =
+          v.sku ??
+          `GBY-${slug.replace(/[^a-z0-9]/gi, '').slice(0, 6).toUpperCase()}-${v.name
+            .replace(/[^a-z0-9]/gi, '')
+            .slice(0, 4)
+            .toUpperCase()}`;
+
+        const variant = await txVariantRepo.save(
+          txVariantRepo.create({
+            product,
+            name: v.name,
+            swatchHex: v.swatchHex,
+            threeTintHex: v.threeTintHex,
+            priceDelta: v.priceDelta ?? 0,
+            inStock: v.inStock ?? true,
+            stockQuantity: v.stockQuantity ?? 8,
+            skuCode: skuPrefix,
+            lowStockThreshold: v.lowStockThreshold ?? 3,
+            sortOrder: idx,
+          }),
+        );
+
+        const unitPrice = Number(dto.price) + Number(v.priceDelta ?? 0);
+        for (const size of sizes) {
+          const sizeCode = size.replace(/[^a-z0-9]/gi, '').toUpperCase() || 'STD';
+          await txSkuRepo.save(
+            txSkuRepo.create({
+              product,
+              variant,
+              size,
+              color: v.name,
+              price: unitPrice,
+              quantity: v.stockQuantity ?? 8,
+              reservedQuantity: 0,
+              skuCode: `${skuPrefix}-${sizeCode}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`,
+              lowStockThreshold: v.lowStockThreshold ?? 3,
+              isActive: v.inStock ?? true,
+            }),
+          );
+        }
+      }
+
+      return txProductRepo.findOneOrFail({
+        where: { id: product.id },
+        relations: ['store', 'category', 'variants', 'skus', 'skus.variant'],
+      });
+    });
+
+    return { message: 'Product created successfully', data: mapProduct(saved) };
+  }
+
+  async update(productIdOrSlug: string, userId: string, dto: UpdateProductDto) {
+    const product = await this.productRepo.findOne({
+      where: isUuid(productIdOrSlug)
+        ? [{ id: productIdOrSlug }]
+        : [{ externalId: productIdOrSlug }, { slug: productIdOrSlug }],
+      relations: ['store', 'store.user', 'category'],
+    });
+    if (!product) {
+      throw new NotFoundException('Product not found');
+    }
+    if (product.store?.user?.id !== userId) {
+      throw new ForbiddenException('You do not own this product');
+    }
+
+    const updated = await this.dataSource.transaction(async (manager) => {
+      const txProductRepo = manager.getRepository(Product);
+      const txSkuRepo = manager.getRepository(ProductSkus);
+      const txCategoryRepo = manager.getRepository(Category);
+
+      if (dto.name !== undefined) product.name = dto.name.trim();
+      if (dto.tagline !== undefined) product.tagline = dto.tagline;
+      if (dto.description !== undefined) product.description = dto.description;
+      if (dto.materials !== undefined) product.materials = dto.materials;
+      if (dto.dimensions !== undefined) product.dimensions = dto.dimensions;
+      if (dto.cover !== undefined) product.cover = dto.cover;
+      if (dto.price !== undefined) product.price = dto.price;
+      if (dto.galleryImages !== undefined) product.galleryImages = dto.galleryImages;
+      if (dto.sizes !== undefined) product.sizes = dto.sizes;
+      if (dto.status !== undefined) product.status = dto.status;
+      if (dto.displayModelUrl !== undefined) product.displayModelUrl = dto.displayModelUrl;
+      if (dto.lodDisplayModelUrl !== undefined) {
+        product.lodDisplayModelUrl = dto.lodDisplayModelUrl;
+      }
+
+      if (dto.categoryId) {
+        const category = await txCategoryRepo.findOne({
+          where: isUuid(dto.categoryId)
+            ? [{ id: dto.categoryId }]
+            : [{ externalId: dto.categoryId }, { slug: dto.categoryId }],
+        });
+        if (!category) throw new NotFoundException('Category not found');
+        product.category = category;
+      }
+
+      if (dto.skus && dto.skus.length > 0) {
+        for (const skuDto of dto.skus) {
+          // Strictly enforce SKU belongs to THIS product!
+          const sku = await txSkuRepo.findOne({
+            where: { id: skuDto.id, product: { id: product.id } },
+          });
+          if (!sku) {
+            throw new ForbiddenException(
+              `SKU "${skuDto.id}" does not belong to product "${product.id}"`,
+            );
+          }
+          if (skuDto.price !== undefined) {
+            sku.prevPrice = sku.price;
+            sku.price = skuDto.price;
+          }
+          if (skuDto.quantity !== undefined) sku.quantity = skuDto.quantity;
+          if (skuDto.size !== undefined) sku.size = skuDto.size;
+          if (skuDto.color !== undefined) sku.color = skuDto.color;
+          await txSkuRepo.save(sku);
+        }
+      }
+
+      await txProductRepo.save(product);
+      return txProductRepo.findOneOrFail({
+        where: { id: product.id },
+        relations: ['store', 'category', 'variants', 'skus', 'skus.variant'],
+      });
+    });
+
+    return { message: 'Product updated successfully', data: mapProduct(updated) };
+  }
+
+  async adjustInventory(
+    productIdOrSlug: string,
+    userId: string,
+    payload: {
+      skuId: string;
+      delta: number;
+      reason: InventoryAdjustmentReason;
+      note?: string;
+    },
+  ) {
+    if (!Number.isInteger(payload.delta) || payload.delta === 0) {
+      throw new BadRequestException('Inventory delta must be a non-zero integer');
+    }
+
+    const result = await this.dataSource.transaction(async (manager) => {
+      const txProductRepo = manager.getRepository(Product);
+      const txSkuRepo = manager.getRepository(ProductSkus);
+      const txVariantRepo = manager.getRepository(ProductVariant);
+      const txLogRepo = manager.getRepository(InventoryLog);
+      const txNotifRepo = manager.getRepository(VendorNotification);
+
+      const product = await txProductRepo.findOne({
+        where: isUuid(productIdOrSlug)
+          ? [{ id: productIdOrSlug }]
+          : [{ externalId: productIdOrSlug }, { slug: productIdOrSlug }],
+        relations: ['store', 'store.user'],
+      });
+      if (!product) throw new NotFoundException('Product not found');
+      if (product.store?.user?.id !== userId) {
+        throw new ForbiddenException('You do not own this product');
+      }
+
+      const sku = await txSkuRepo
+        .createQueryBuilder('sku')
+        .setLock('pessimistic_write')
+        .leftJoinAndSelect('sku.variant', 'variant')
+        .where('sku.id = :skuId', { skuId: payload.skuId })
+        .andWhere('sku.product_id = :productId', { productId: product.id })
+        .getOne();
+
+      if (!sku) {
+        throw new NotFoundException('SKU not found for this product');
+      }
+
+      const previousQty = sku.quantity;
+      const newQty = previousQty + payload.delta;
+      if (newQty < 0) {
+        throw new BadRequestException(
+          `Adjustment would result in negative stock (${newQty})`,
+        );
+      }
+
+      sku.quantity = newQty;
+      sku.isActive = newQty > 0;
+      await txSkuRepo.save(sku);
+
+      if (sku.variant) {
+        sku.variant.stockQuantity = newQty;
+        sku.variant.inStock = newQty > 0;
+        await txVariantRepo.save(sku.variant);
+      }
+
+      const log = await txLogRepo.save(
+        txLogRepo.create({
+          store: product.store,
+          product,
+          variant: sku.variant ?? null,
+          productSku: sku,
+          productName: product.name,
+          variantName: sku.variant?.name ?? sku.color,
+          skuCode: sku.skuCode ?? sku.id,
+          previousQty,
+          delta: payload.delta,
+          newQty,
+          reason: payload.reason,
+          note: payload.note ?? '',
+          actorUserId: userId,
+          isSimulatedDemo: false,
+        }),
+      );
+
+      if (newQty <= sku.lowStockThreshold) {
+        await txNotifRepo.save(
+          txNotifRepo.create({
+            store: product.store,
+            type: VendorNotificationType.LOW_STOCK,
+            title: `Low Stock Alert: ${product.name}`,
+            message: `${sku.color} (${sku.size}) has ${newQty} units remaining.`,
+            read: false,
+            routeTarget: '/vendor/dashboard/inventory',
+            isSimulatedDemo: false,
+          }),
+        );
+      }
+
+      return { sku, log };
+    });
+
+    return {
+      message: 'Inventory adjusted successfully',
+      data: {
+        skuId: result.sku.id,
+        quantity: result.sku.quantity,
+        log: mapInventoryLog(result.log),
+      },
+    };
+  }
+
+  async remove(productIdOrSlug: string, userId: string, role: UserRole) {
+    const product = await this.productRepo.findOne({
+      where: isUuid(productIdOrSlug)
+        ? [{ id: productIdOrSlug }]
+        : [{ externalId: productIdOrSlug }, { slug: productIdOrSlug }],
+      relations: ['store', 'store.user'],
+    });
+    if (!product) throw new NotFoundException('Product not found');
+    if (role !== UserRole.ADMIN && product.store?.user?.id !== userId) {
+      throw new ForbiddenException('You do not own this product');
+    }
+    await this.productRepo.remove(product);
+    return { message: 'Product deleted successfully' };
+  }
+}

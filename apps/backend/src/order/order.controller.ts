@@ -1,62 +1,106 @@
-import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/common';
-import { CommandBus } from '@nestjs/cqrs';
-import { Request} from 'express';
-import { CreateOrderCommand } from './command/create_order.command';
-import { CreateOrderDto } from './dto/create_order.dto';
-import { GetOrdersQuery } from './query/get_orders.query';
-import { OrderStatus, Store } from '@/entities';
-import { ApiResponse } from '@nestjs/swagger';
-import { GetStoreOrdersQuery } from './query/get_store_orders.query';
+import { Body, Controller, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Request } from 'express';
+import { IsEnum, IsOptional, IsString } from 'class-validator';
+import { OrderFulfillmentStatus, UserRole } from '@/entities';
+import { Roles } from '@/decorator/roles.decorator';
+import { OrderService } from './order.service';
 
-@Controller('order')
+class CheckoutDto {
+  @IsOptional()
+  @IsString()
+  cartId?: string;
+
+  @IsOptional()
+  @IsString()
+  recipient?: string;
+
+  @IsOptional()
+  @IsString()
+  email?: string;
+
+  @IsOptional()
+  @IsString()
+  city?: string;
+
+  @IsString()
+  deliveryAddress: string;
+
+  @IsString()
+  contactInfo: string;
+
+  @IsOptional()
+  @IsString()
+  deliveryNotes?: string;
+}
+
+class UpdateVendorOrderStatusDto {
+  @IsEnum(OrderFulfillmentStatus)
+  status: OrderFulfillmentStatus;
+
+  @IsOptional()
+  @IsString()
+  trackingNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  note?: string;
+}
+
+@ApiTags('Orders & Fulfillment')
+@ApiBearerAuth()
+@Controller(['order', 'orders'])
 export class OrderController {
-  constructor(private readonly commandBus: CommandBus) {}
+  constructor(private readonly orderService: OrderService) {}
 
   @Post()
-  @ApiResponse({
-    status: 200,
-    description: 'Order created successfully',
-  })
-  async createOrder(
-    @Body() body: CreateOrderDto,
+  @ApiOperation({ summary: 'Create a multi-vendor customer order from cart with atomic stock reservation' })
+  async createOrder(@Body() body: CheckoutDto, @Req() req: Request) {
+    return this.orderService.createMultiVendorOrder(req.user!, body);
+  }
+
+  @Get()
+  @ApiOperation({ summary: 'List customer orders for the authenticated user' })
+  async getOrders(@Req() req: Request) {
+    return this.orderService.getCustomerOrders(req.userId!);
+  }
+
+  @Get('vendor/my-orders')
+  @Roles([UserRole.VENDOR])
+  @ApiOperation({ summary: 'List vendor fulfillment slices for the authenticated vendor' })
+  async getMyVendorOrders(
+    @Req() req: Request,
+    @Query('status') status?: OrderFulfillmentStatus,
+  ) {
+    return this.orderService.getVendorOrders(req.userId!, status);
+  }
+
+  @Patch('vendor/:sliceId/status')
+  @Roles([UserRole.VENDOR, UserRole.DELIVERY, UserRole.ADMIN])
+  @ApiOperation({ summary: 'Update vendor order fulfillment status and timeline' })
+  async updateVendorOrderStatus(
+    @Param('sliceId') sliceId: string,
+    @Body() body: UpdateVendorOrderStatusDto,
     @Req() req: Request,
   ) {
-    return await this.commandBus.execute(
-      new CreateOrderCommand(
-        req.user!,
-        body.cartId,
-        body.deliveryAddress,
-        body.contactInfo,
-      ),
+    return this.orderService.updateVendorOrderStatus(
+      sliceId,
+      req.userId!,
+      req.userRole!,
+      body,
     );
   }
 
-
-  @Get()
-  @ApiResponse({
-    status: 200,
-    description: 'Orders retrieved successfully',
-  })
-  async getOrders(
-    @Query('status') status: OrderStatus | undefined,
+  @Get(':idOrNumber')
+  @ApiOperation({ summary: 'Get a single customer order with vendor fulfillment slices' })
+  async getOrderOne(
+    @Param('idOrNumber') idOrNumber: string,
     @Req() req: Request,
   ) {
-    const userId = req.userId!;
-    return await this.commandBus.execute(new GetOrdersQuery(userId, status));
-
-  }
-
-  @Get('/:storeId')
-  @ApiResponse({
-    status: 200,
-    description: 'Store orders retrieved successfully',
-  })
-  async getStoreOrder(
-    @Param('storeId') storeId: Store['id'],
-    @Query('status') status: OrderStatus | undefined,
-    @Req() req: Request
-  ){
-    const userId = req.userId!;
-    return await this.commandBus.execute(new GetStoreOrdersQuery(userId, storeId, status));
+    return this.orderService.getCustomerOrderOne(
+      idOrNumber,
+      req.userId!,
+      req.userRole!,
+    );
   }
 }

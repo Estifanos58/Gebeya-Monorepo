@@ -1,42 +1,49 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Logger } from '@nestjs/common';
 import * as nodemailer from 'nodemailer';
-import { ConfigService } from "@nestjs/config";
-import { substitutePlaceholders } from "src/utils/substituteHtlm";
+import { ConfigService } from '@nestjs/config';
+import { substitutePlaceholders } from '@/utils/substituteHtlm';
 
 @Injectable()
 export class MailService {
-    constructor( private readonly configService: ConfigService){}
-    emailTransport(){
-        const transporter = nodemailer.createTransport({
-            host: this.configService.get<string>('GMAIL_HOST'), 
-            port: this.configService.get<number>('GMAIL_PORT'),
-            secure: false,
-            auth: {
-                user: this.configService.get<string>('GMAIL_USER'),
-                pass: this.configService.get<string>('GMAIL_PASSWORD')
-            }
-        })
+  private readonly logger = new Logger(MailService.name);
 
-        return transporter;
+  constructor(private readonly configService: ConfigService) {}
+
+  emailTransport() {
+    return nodemailer.createTransport({
+      host: this.configService.get<string>('GMAIL_HOST'),
+      port: this.configService.get<number>('GMAIL_PORT'),
+      secure: false,
+      auth: {
+        user: this.configService.get<string>('GMAIL_USER'),
+        pass: this.configService.get<string>('GMAIL_PASSWORD'),
+      },
+    });
+  }
+
+  async sendMail(mail: SendMailType): Promise<void> {
+    const { to, html, placeholders, subject } = mail;
+    const user = this.configService.get<string>('GMAIL_USER');
+    const pass = this.configService.get<string>('GMAIL_PASSWORD');
+    const transformHtml = substitutePlaceholders(html!, placeholders!);
+
+    if (!user || !pass) {
+      this.logger.warn(
+        `SMTP credentials not configured; skipping email delivery to ${to} (subject: "${subject}")`,
+      );
+      return;
     }
 
-    async sendMail(mail: SendMailType): Promise<void> {
-        const { to, html, placeholders, subject } = mail;
-        const transformHtml = substitutePlaceholders(html!, placeholders!);
-        try {
-            const transporter = this.emailTransport();
-            const options: nodemailer.SendMailOptions = {
-                from: this.configService.get<string>('GMAIL_USER'),
-                to: to,
-                subject: subject,
-                html: transformHtml
-            }
-
-            await transporter.sendMail(options);
-            // console.log(`OTP sent to ${to}`);
-        } catch (error) {
-            console.error(`Failed to send OTP to :`, error);
-            throw new Error('Failed to send OTP');
-        }
+    try {
+      const transporter = this.emailTransport();
+      await transporter.sendMail({
+        from: user,
+        to,
+        subject,
+        html: transformHtml,
+      });
+    } catch (error) {
+      this.logger.error(`Failed to send email to ${to}: ${String(error)}`);
     }
+  }
 }

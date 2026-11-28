@@ -1,129 +1,113 @@
 import {
-  Controller,
-  Get,
-  Post,
   Body,
-  Patch,
-  Param,
+  Controller,
   Delete,
-  Req,
-  Res,
+  Get,
+  Param,
+  Patch,
+  Post,
   Query,
+  Req,
 } from '@nestjs/common';
-import { CreateProductDto } from './dto/create-product.dto';
-import { Request, Response } from 'express';
-import { CommandBus, QueryBus } from '@nestjs/cqrs';
-import { CreateProductCommand } from './command/createProduct.command';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Request } from 'express';
+import { InventoryAdjustmentReason, ProductStatus, UserRole } from '@/entities';
+import { Public } from '@/decorator/public.decorator';
 import { Roles } from '@/decorator/roles.decorator';
-import { UserRole } from '@/entities';
-import { UpdateProductDto } from './dto/update-product.dto';
-import { UpdateProductCommand } from './command/updateProduct.command';
-import { DeleteProductCommand } from './command/deleteProduct.command';
-import { FindProductQuery } from './query/find-product.query';
-import { GetProductsQuery } from './query/get-products.query';
+import { CreateProductDto } from './dto/create-product.dto';
 import { QueryProductsDto } from './dto/query-products.dto';
-import { ApiResponse } from '@nestjs/swagger';
+import { UpdateProductDto } from './dto/update-product.dto';
+import { ProductService } from './product.service';
+import { IsEnum, IsInt, IsOptional, IsString } from 'class-validator';
 
-@Controller('product')
+class AdjustInventoryDto {
+  @IsString()
+  skuId: string;
+
+  @IsInt()
+  delta: number;
+
+  @IsEnum(InventoryAdjustmentReason)
+  reason: InventoryAdjustmentReason;
+
+  @IsOptional()
+  @IsString()
+  note?: string;
+}
+
+class UpdateProductStatusDto {
+  @IsEnum(ProductStatus)
+  status: ProductStatus;
+}
+
+@ApiTags('Products & Catalog')
+@Controller(['product', 'products'])
 export class ProductController {
-  constructor(
-    private readonly commandBus: CommandBus,
-    private readonly queryBus: QueryBus,
-  ) {}
+  constructor(private readonly productService: ProductService) {}
 
+  @Public()
   @Get()
-  @ApiResponse({
-    status: 200,
-    description: 'Retrieve a list of products',
-    type: [CreateProductDto], // Adjust the type as necessary
-  })
+  @ApiOperation({ summary: 'Search and filter public product catalog with pagination' })
   async findAll(@Query() query: QueryProductsDto) {
-    return await this.queryBus.execute(
-      new GetProductsQuery(
-        query.storeId,
-        query.categoryId,
-        query.sortBy,
-        query.sortOrder,
-        query.page,
-        query.limit,
-        query.name,
-        query.minRange,
-        query.maxRange,
-      ),
-    );
+    return this.productService.findAll(query);
   }
 
-  @Roles([UserRole.MERCHANT]) // Example roles, adjust as necessary
+  @Public()
+  @Get(':idOrSlug')
+  @ApiOperation({ summary: 'Get full product details, variants, SKUs, and 3D metadata' })
+  async findOne(@Param('idOrSlug') idOrSlug: string) {
+    return this.productService.findOne(idOrSlug);
+  }
+
   @Post()
-  @ApiResponse({
-    status: 201,
-    description: 'Product created successfully',
-    type: CreateProductDto, // Adjust the type as necessary
-  })
-  async create(
-    @Body() createProductDto: CreateProductDto,
-    @Req() req: Request,
-  ) {
-    return await this.commandBus.execute(
-      new CreateProductCommand(
-        createProductDto.name,
-        createProductDto.description,
-        createProductDto.cover,
-        req.user.id,
-        createProductDto.storeId,
-        createProductDto.categoryId,
-        createProductDto.skus,
-      ),
-    );
+  @Roles([UserRole.VENDOR])
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Create a product with variants and SKUs (Vendor only)' })
+  async create(@Body() dto: CreateProductDto, @Req() req: Request) {
+    return this.productService.create(req.userId!, dto);
   }
 
   @Patch(':id')
-  @ApiResponse({
-    status: 200,
-    description: 'Product updated successfully',
-    type: UpdateProductDto, // Adjust the type as necessary
-  })
+  @Roles([UserRole.VENDOR])
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Update product and owned SKUs (Vendor only)' })
   async update(
     @Param('id') id: string,
-    @Body() updateProductDto: UpdateProductDto,
+    @Body() dto: UpdateProductDto,
     @Req() req: Request,
   ) {
-    return await this.commandBus.execute(
-      new UpdateProductCommand(
-        id,
-        updateProductDto.name!,
-        updateProductDto.description!,
-        updateProductDto.cover!,
-        req.userId!,
-        updateProductDto.categoryId!, 
-        updateProductDto.skus!, 
-      ),
-    );
+    return this.productService.update(id, req.userId!, dto);
   }
 
-  @Get(':id')
-  @ApiResponse({
-    status: 200,
-    description: 'Retrieve a product by ID',
-    type: CreateProductDto, // Adjust the type as necessary
-  })
-  async findOne(
-    @Param('id') id: string
-  ) { 
-    return await this.queryBus.execute(new FindProductQuery(id));
+  @Patch(':id/status')
+  @Roles([UserRole.VENDOR])
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Publish, draft, or archive a product (Vendor only)' })
+  async updateStatus(
+    @Param('id') id: string,
+    @Body() dto: UpdateProductStatusDto,
+    @Req() req: Request,
+  ) {
+    return this.productService.update(id, req.userId!, { status: dto.status });
+  }
+
+  @Post(':id/inventory/adjust')
+  @Roles([UserRole.VENDOR])
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Adjust SKU inventory quantity and record audit log' })
+  async adjustInventory(
+    @Param('id') id: string,
+    @Body() dto: AdjustInventoryDto,
+    @Req() req: Request,
+  ) {
+    return this.productService.adjustInventory(id, req.userId!, dto);
   }
 
   @Delete(':id')
-  @ApiResponse({
-    status: 200,
-    description: 'Product deleted successfully', // Adjust the type as necessary
-  })
-  async remove(
-    @Param('id') id: string,
-    @Req() req: Request,
-  ) {
-    return await this.commandBus.execute(
-      new DeleteProductCommand(req.userId!, id),
-    );
+  @Roles([UserRole.VENDOR, UserRole.ADMIN])
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Delete a product (Owner or Admin)' })
+  async remove(@Param('id') id: string, @Req() req: Request) {
+    return this.productService.remove(id, req.userId!, req.userRole!);
   }
 }

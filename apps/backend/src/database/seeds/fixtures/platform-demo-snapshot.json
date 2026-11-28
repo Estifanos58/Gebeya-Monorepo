@@ -1,0 +1,578 @@
+{
+  "users": [
+    {
+      "id": "user-demo-customer",
+      "name": "Selamawit Bekele",
+      "firstName": "Selamawit",
+      "lastName": "Bekele",
+      "email": "selam.customer@gebeya.demo",
+      "phone": "+251 911 482 190",
+      "role": "customer",
+      "avatarInitials": "SB",
+      "joinedAt": "2025-09-14T09:30:00Z",
+      "savedAddresses": [
+        {
+          "id": "addr-bole-home",
+          "label": "Home Residence",
+          "recipient": "Selamawit Bekele",
+          "phone": "+251 911 482 190",
+          "city": "Addis Ababa",
+          "subCity": "Bole",
+          "streetAddress": "Bole Medhanialem Road, Residence 14B",
+          "postalCode": "1000",
+          "isDefault": true
+        },
+        {
+          "id": "addr-kazanchis-studio",
+          "label": "Architecture Office",
+          "recipient": "Selamawit Bekele",
+          "phone": "+251 911 482 190",
+          "city": "Addis Ababa",
+          "subCity": "Kirkos / Kazanchis",
+          "streetAddress": "ECA Avenue, Atlas Tower Suite 602",
+          "postalCode": "1000",
+          "isDefault": false
+        }
+      ]
+    },
+    {
+      "id": "user-demo-vendor",
+      "name": "Dawit Haile (Addis Atelier)",
+      "firstName": "Dawit",
+      "lastName": "Haile",
+      "email": "atelier.vendor@gebeya.demo",
+      "phone": "+251 911 820 441",
+      "role": "vendor",
+      "vendorId": "vendor-addis-atelier",
+      "avatarInitials": "AA",
+      "joinedAt": "2025-01-12T08:00:00Z",
+      "savedAddresses": [
+        {
+          "id": "addr-addis-atelier-hq",
+          "label": "Atelier Dispatch",
+          "recipient": "Dawit Haile",
+          "phone": "+251 911 820 441",
+          "city": "Addis Ababa",
+          "subCity": "Bole",
+          "streetAddress": "Cameroon Street, House 28, Addis Atelier",
+          "postalCode": "1000",
+          "isDefault": true
+        }
+      ]
+    },
+    {
+      "id": "user-demo-pending",
+      "name": "Mekdes Tesfaye",
+      "firstName": "Mekdes",
+      "lastName": "Tesfaye",
+      "email": "pending.vendor@gebeya.demo",
+      "phone": "+251 912 339 704",
+      "role": "vendor",
+      "avatarInitials": "MT",
+      "joinedAt": "2026-04-02T11:15:00Z",
+      "savedAddresses": [
+        {
+          "id": "addr-mekdes-studio",
+          "label": "Weaving Workshop",
+          "recipient": "Mekdes Tesfaye",
+          "phone": "+251 912 339 704",
+          "city": "Addis Ababa",
+          "subCity": "Yeka",
+          "streetAddress": "Entoto Foothills Craft Compound, Studio 4",
+          "postalCode": "1000",
+          "isDefault": true
+        }
+      ]
+    }
+  ],
+  "vendorApplications": [
+    {
+      "id": "app-addis-atelier",
+      "userId": "user-demo-vendor",
+      "storeName": "Addis Atelier",
+      "storeSlug": "addis-atelier",
+      "origin": "Addis Ababa",
+      "founded": "2019",
+      "tagline": "Architectural Ethiopian tailoring & hand-loomed highland textiles",
+      "description": "Architectural tailoring and contemporary shemma-inspired silhouettes woven in Addis Ababa using highland cotton and silk.",
+      "categories": ["fashion"],
+      "email": "atelier.vendor@gebeya.demo",
+      "phone": "+251 911 820 441",
+      "businessRegNumber": "ET-AA-2019-48102",
+      "leadTimeDays": 3,
+      "returnPolicy": "Complimentary 14-day unworn exchange or atelier tailoring adjustment.",
+      "primaryColor": "#25211E",
+      "secondaryColor": "#C5A265",
+      "logoUrl": "/assets/products/shemma-overcoat.jpg",
+      "bannerUrl": "/assets/products/shemma-overcoat.jpg",
+      "showroomTemplate": "fashion",
+      "status": "approved",
+      "submittedAt": "2025-01-10T10:00:00Z",
+      "reviewedAt": "2025-01-12T08:00:00Z",
+      "vendorId": "vendor-addis-atelier"
+    },
+    {
+      "id": "app-entoto-silk-loom",
+      "userId": "user-demo-pending",
+      "storeName": "Entoto Loom & Clay",
+      "storeSlug": "entoto-loom-clay",
+      "origin": "Addis Ababa · Entoto",
+      "founded": "2024",
+      "tagline": "Hand-spun cotton resortwear and kiln-fired highland table vessels",
+      "description": "Small-batch textiles and stoneware crafted at the Entoto foothills, uniting natural mineral dyes with architectural homeware.",
+      "categories": ["fashion", "home-objects"],
+      "email": "pending.vendor@gebeya.demo",
+      "phone": "+251 912 339 704",
+      "businessRegNumber": "ET-AA-2024-91044",
+      "leadTimeDays": 4,
+      "returnPolicy": "14-day return window for unworn garments and intact ceramic editions.",
+      "primaryColor": "#2C241E",
+      "secondaryColor": "#B8874D",
+      "logoUrl": "/assets/products/ceramic-amphora.jpg",
+      "bannerUrl": "/assets/products/ceramic-amphora.jpg",
+      "showroomTemplate": "general-retail",
+      "status": "pending_review",
+      "submittedAt": "2026-04-02T11:25:00Z"
+    }
+  ],
+  "reviews": [
+    {
+      "id": "rev-seed-1",
+      "productId": "prod-shemma-coat",
+      "authorName": "Hanna Girma",
+      "rating": 5,
+      "title": "Architectural drape and crisp highland cotton hand-feel",
+      "comment": "The unlined shoulder falls smoothly over knitwear and the woven border detailing matches the close-up studio finish closely.",
+      "createdAtLabel": "Mar 18, 2026",
+      "verifiedPurchase": false,
+      "isSimulatedDemo": true
+    },
+    {
+      "id": "rev-seed-2",
+      "productId": "prod-shemma-coat",
+      "authorName": "Yonas Tadesse",
+      "rating": 5,
+      "title": "True to size chart measurements",
+      "comment": "Followed the chest and length measurements in the chart and selected L for layering. Arrived neatly pressed in a cloth garment bag.",
+      "createdAtLabel": "Apr 02, 2026",
+      "verifiedPurchase": false,
+      "isSimulatedDemo": true
+    },
+    {
+      "id": "rev-seed-3",
+      "productId": "prod-chelsea-boot",
+      "authorName": "Bereket Alemayehu",
+      "rating": 5,
+      "title": "Supple full-grain leather out of the box",
+      "comment": "Minimal break-in required. The stacked sole feels substantial on Addis cobblestones and the cognac patina warms nicely.",
+      "createdAtLabel": "Mar 29, 2026",
+      "verifiedPurchase": false,
+      "isSimulatedDemo": true
+    },
+    {
+      "id": "rev-seed-4",
+      "productId": "prod-rift-vessel",
+      "authorName": "Meron Kebede",
+      "rating": 5,
+      "title": "Sculptural centerpiece with raw mineral texture",
+      "comment": "Inspecting the 3D proportions beforehand helped us plan the plinth placement. Hand-thrown ridges catch morning light beautifully.",
+      "createdAtLabel": "Apr 06, 2026",
+      "verifiedPurchase": false,
+      "isSimulatedDemo": true
+    }
+  ],
+  "questions": [
+    {
+      "id": "qa-seed-1",
+      "productId": "prod-shemma-coat",
+      "authorName": "Rahel M.",
+      "question": "Is the hand-loomed cotton mid-weight enough for Addis Ababa evenings?",
+      "answer": "Yes — we weave this coat at 340 gsm highland cotton, structured enough for crisp evening temperatures while breathable indoors.",
+      "answeredBy": "Addis Atelier",
+      "createdAtLabel": "Mar 24, 2026",
+      "isSimulatedDemo": true
+    },
+    {
+      "id": "qa-seed-2",
+      "productId": "prod-chelsea-boot",
+      "authorName": "Daniel S.",
+      "question": "Should I choose Standard (D) or Wide (EE) if I wear thick wool socks?",
+      "answer": "Our Standard (D) last runs true to EU sizing; if you prefer heavier socks or have a wider forefoot, we recommend Wide (EE).",
+      "answeredBy": "Zema Footwear",
+      "createdAtLabel": "Apr 01, 2026",
+      "isSimulatedDemo": true
+    }
+  ],
+  "customerOrders": [
+    {
+      "orderNumber": "GBY-9104",
+      "customerId": "user-demo-customer",
+      "placedAt": "2 days ago",
+      "placedAtIso": "2026-04-06T09:20:00Z",
+      "recipient": "Selamawit Bekele",
+      "email": "selam.customer@gebeya.demo",
+      "city": "Addis Ababa",
+      "address": "Bole Medhanialem Road, Residence 14B",
+      "deliveryNotes": "Call concierge upon arrival.",
+      "subtotal": 480,
+      "shippingFee": 25,
+      "total": 505,
+      "itemCount": 1,
+      "vendorCount": 1,
+      "isSimulated": true,
+      "paymentStatus": "simulated_no_charge",
+      "sliceIds": ["slice-gby-9104-aa"]
+    },
+    {
+      "orderNumber": "GBY-8842",
+      "customerId": "user-demo-customer",
+      "placedAt": "9 days ago",
+      "placedAtIso": "2026-03-30T15:10:00Z",
+      "recipient": "Selamawit Bekele",
+      "email": "selam.customer@gebeya.demo",
+      "city": "Addis Ababa",
+      "address": "ECA Avenue, Atlas Tower Suite 602",
+      "subtotal": 370,
+      "shippingFee": 25,
+      "total": 395,
+      "itemCount": 2,
+      "vendorCount": 1,
+      "isSimulated": true,
+      "paymentStatus": "simulated_no_charge",
+      "sliceIds": ["slice-gby-8842-aa"]
+    },
+    {
+      "orderNumber": "GBY-9218",
+      "customerId": "guest-yohannes",
+      "placedAt": "Today, 09:42",
+      "placedAtIso": "2026-04-08T09:42:00Z",
+      "recipient": "Yohannes Girma",
+      "email": "yohannes.g@example.com",
+      "city": "Addis Ababa",
+      "address": "Old Airport District, Villa 9",
+      "subtotal": 665,
+      "shippingFee": 0,
+      "total": 665,
+      "itemCount": 2,
+      "vendorCount": 1,
+      "isSimulated": true,
+      "paymentStatus": "simulated_no_charge",
+      "sliceIds": ["slice-gby-9218-aa"]
+    },
+    {
+      "orderNumber": "GBY-9180",
+      "customerId": "guest-hanna",
+      "placedAt": "Yesterday, 16:15",
+      "placedAtIso": "2026-04-07T16:15:00Z",
+      "recipient": "Hanna Alemayehu",
+      "email": "hanna.a@example.com",
+      "city": "Hawassa",
+      "address": "Lakefront Avenue, Plot 22",
+      "subtotal": 385,
+      "shippingFee": 0,
+      "total": 385,
+      "itemCount": 1,
+      "vendorCount": 1,
+      "isSimulated": true,
+      "paymentStatus": "simulated_no_charge",
+      "sliceIds": ["slice-gby-9180-aa"]
+    }
+  ],
+  "vendorSlices": [
+    {
+      "sliceId": "slice-gby-9104-aa",
+      "orderNumber": "GBY-9104",
+      "vendorId": "vendor-addis-atelier",
+      "vendorName": "Addis Atelier",
+      "customerId": "user-demo-customer",
+      "customerName": "Selamawit Bekele",
+      "customerEmail": "selam.customer@gebeya.demo",
+      "city": "Addis Ababa",
+      "address": "Bole Medhanialem Road, Residence 14B",
+      "deliveryNotes": "Call concierge upon arrival.",
+      "placedAt": "2 days ago",
+      "placedAtIso": "2026-04-06T09:20:00Z",
+      "items": [
+        {
+          "productId": "prod-shemma-coat",
+          "productSlug": "shemma-tailored-overcoat",
+          "productName": "Shemma Tailored Overcoat",
+          "vendorId": "vendor-addis-atelier",
+          "vendorName": "Addis Atelier",
+          "variantId": "var-shemma-ivory",
+          "variantName": "Raw Ivory",
+          "sku": "GBY-SHEMMA-RAWI",
+          "size": "M",
+          "quantity": 1,
+          "unitPrice": 480,
+          "lineTotal": 480,
+          "imageUrl": "/assets/products/shemma-overcoat.jpg"
+        }
+      ],
+      "subtotal": 480,
+      "status": "shipped",
+      "trackingNumber": "ET-COUR-48219",
+      "updatedAt": "2026-04-07T14:10:00Z",
+      "timeline": [
+        { "status": "pending", "at": "2026-04-06T09:20:00Z", "note": "Simulated order received via Gebeya Checkout." },
+        { "status": "confirmed", "at": "2026-04-06T11:05:00Z", "note": "Confirmed by Addis Atelier order desk." },
+        { "status": "packed", "at": "2026-04-07T08:40:00Z", "note": "Garment steamed, wrapped in cotton dust cover." },
+        { "status": "shipped", "at": "2026-04-07T14:10:00Z", "note": "Dispatched with Bole Express Courier (ET-COUR-48219)." }
+      ]
+    },
+    {
+      "sliceId": "slice-gby-8842-aa",
+      "orderNumber": "GBY-8842",
+      "vendorId": "vendor-addis-atelier",
+      "vendorName": "Addis Atelier",
+      "customerId": "user-demo-customer",
+      "customerName": "Selamawit Bekele",
+      "customerEmail": "selam.customer@gebeya.demo",
+      "city": "Addis Ababa",
+      "address": "ECA Avenue, Atlas Tower Suite 602",
+      "placedAt": "9 days ago",
+      "placedAtIso": "2026-03-30T15:10:00Z",
+      "items": [
+        {
+          "productId": "prod-addis-linen-shirt",
+          "productSlug": "addis-mandarin-linen-shirt",
+          "productName": "Addis Tailored Linen Shirt",
+          "vendorId": "vendor-addis-atelier",
+          "vendorName": "Addis Atelier",
+          "variantId": "var-shirt-chalk",
+          "variantName": "Chalk Ivory",
+          "sku": "GBY-ADDISM-CHAL",
+          "size": "S",
+          "quantity": 2,
+          "unitPrice": 185,
+          "lineTotal": 370,
+          "imageUrl": "/assets/products/linen-tunic-shirt.jpg"
+        }
+      ],
+      "subtotal": 370,
+      "status": "delivered",
+      "trackingNumber": "ET-COUR-47011",
+      "updatedAt": "2026-04-02T16:30:00Z",
+      "timeline": [
+        { "status": "pending", "at": "2026-03-30T15:10:00Z", "note": "Simulated order received." },
+        { "status": "confirmed", "at": "2026-03-30T17:00:00Z", "note": "Order verified by atelier." },
+        { "status": "packed", "at": "2026-03-31T10:15:00Z", "note": "Packed in archive gift box." },
+        { "status": "shipped", "at": "2026-04-01T09:00:00Z", "note": "Courier pickup completed." },
+        { "status": "delivered", "at": "2026-04-02T16:30:00Z", "note": "Signed at Atlas Tower reception." }
+      ]
+    },
+    {
+      "sliceId": "slice-gby-9218-aa",
+      "orderNumber": "GBY-9218",
+      "vendorId": "vendor-addis-atelier",
+      "vendorName": "Addis Atelier",
+      "customerId": "guest-yohannes",
+      "customerName": "Yohannes Girma",
+      "customerEmail": "yohannes.g@example.com",
+      "city": "Addis Ababa",
+      "address": "Old Airport District, Villa 9",
+      "placedAt": "Today, 09:42",
+      "placedAtIso": "2026-04-08T09:42:00Z",
+      "items": [
+        {
+          "productId": "prod-obsidian-blazer",
+          "productSlug": "obsidian-double-breasted-blazer",
+          "productName": "Sculpted Leather Moto Jacket",
+          "vendorId": "vendor-addis-atelier",
+          "vendorName": "Addis Atelier",
+          "variantId": "var-blazer-obsidian",
+          "variantName": "Espresso Obsidian",
+          "sku": "GBY-OBSIDI-ESPR",
+          "size": "L",
+          "quantity": 1,
+          "unitPrice": 420,
+          "lineTotal": 420,
+          "imageUrl": "/assets/products/obsidian-blazer.jpg"
+        },
+        {
+          "productId": "prod-entoto-trousers",
+          "productSlug": "entoto-pleated-wool-trousers",
+          "productName": "Entoto Super 120s Wool Trousers",
+          "vendorId": "vendor-addis-atelier",
+          "vendorName": "Addis Atelier",
+          "variantId": "var-trouser-charcoal",
+          "variantName": "Basalt Charcoal",
+          "sku": "GBY-ENTOTO-BASA",
+          "size": "32",
+          "quantity": 1,
+          "unitPrice": 245,
+          "lineTotal": 245,
+          "imageUrl": "/assets/products/pleated-trousers.jpg"
+        }
+      ],
+      "subtotal": 665,
+      "status": "pending",
+      "updatedAt": "2026-04-08T09:42:00Z",
+      "timeline": [
+        { "status": "pending", "at": "2026-04-08T09:42:00Z", "note": "Awaiting atelier confirmation." }
+      ]
+    },
+    {
+      "sliceId": "slice-gby-9180-aa",
+      "orderNumber": "GBY-9180",
+      "vendorId": "vendor-addis-atelier",
+      "vendorName": "Addis Atelier",
+      "customerId": "guest-hanna",
+      "customerName": "Hanna Alemayehu",
+      "customerEmail": "hanna.a@example.com",
+      "city": "Hawassa",
+      "address": "Lakefront Avenue, Plot 22",
+      "placedAt": "Yesterday, 16:15",
+      "placedAtIso": "2026-04-07T16:15:00Z",
+      "items": [
+        {
+          "productId": "prod-axum-column-dress",
+          "productSlug": "axum-woven-column-dress",
+          "productName": "Axum Woven Midi Dress",
+          "vendorId": "vendor-addis-atelier",
+          "vendorName": "Addis Atelier",
+          "variantId": "var-dress-terracotta",
+          "variantName": "Ochre Terracotta",
+          "sku": "GBY-AXUMWO-OCHR",
+          "size": "M",
+          "quantity": 1,
+          "unitPrice": 385,
+          "lineTotal": 385,
+          "imageUrl": "/assets/products/habesha-midi-dress.jpg"
+        }
+      ],
+      "subtotal": 385,
+      "status": "confirmed",
+      "updatedAt": "2026-04-07T18:00:00Z",
+      "timeline": [
+        { "status": "pending", "at": "2026-04-07T16:15:00Z", "note": "Order placed online." },
+        { "status": "confirmed", "at": "2026-04-07T18:00:00Z", "note": "Reserved in Bole finishing room." }
+      ]
+    }
+  ],
+  "inventoryLogs": [
+    {
+      "id": "invlog-1",
+      "vendorId": "vendor-addis-atelier",
+      "productId": "prod-shemma-coat",
+      "productName": "Shemma Tailored Overcoat",
+      "variantId": "var-shemma-ivory",
+      "variantName": "Raw Ivory",
+      "sku": "GBY-SHEMMA-RAWI",
+      "previousQty": 8,
+      "delta": -1,
+      "newQty": 7,
+      "reason": "order_placed",
+      "note": "Order GBY-9104 fulfillment reservation",
+      "timestamp": "2026-04-06T09:20:00Z"
+    },
+    {
+      "id": "invlog-2",
+      "vendorId": "vendor-addis-atelier",
+      "productId": "prod-addis-linen-shirt",
+      "productName": "Addis Tailored Linen Shirt",
+      "variantId": "var-shirt-chalk",
+      "variantName": "Chalk Ivory",
+      "sku": "GBY-ADDISM-CHAL",
+      "previousQty": 4,
+      "delta": 6,
+      "newQty": 10,
+      "reason": "restock",
+      "note": "April weaving batch received from Shiro Meda loom",
+      "timestamp": "2026-04-05T13:45:00Z"
+    },
+    {
+      "id": "invlog-3",
+      "vendorId": "vendor-addis-atelier",
+      "productId": "prod-axum-column-dress",
+      "productName": "Axum Woven Midi Dress",
+      "variantId": "var-dress-terracotta",
+      "variantName": "Ochre Terracotta",
+      "sku": "GBY-AXUMWO-OCHR",
+      "previousQty": 3,
+      "delta": -1,
+      "newQty": 2,
+      "reason": "order_placed",
+      "note": "Order GBY-9180 — crossed low-stock alert threshold",
+      "timestamp": "2026-04-07T16:15:00Z"
+    }
+  ],
+  "notifications": [
+    {
+      "id": "notif-1",
+      "vendorId": "vendor-addis-atelier",
+      "type": "order",
+      "title": "New Order #GBY-9218",
+      "message": "Yohannes Girma ordered Sculpted Leather Moto Jacket and Entoto Wool Trousers ($665).",
+      "read": false,
+      "createdAt": "2026-04-08T09:42:00Z",
+      "routeTarget": "/vendor/dashboard/orders"
+    },
+    {
+      "id": "notif-2",
+      "vendorId": "vendor-addis-atelier",
+      "type": "low_stock",
+      "title": "Low Stock Alert: Axum Woven Midi Dress",
+      "message": "Ochre Terracotta colorway is running low. Review variant stock levels in Inventory.",
+      "read": false,
+      "createdAt": "2026-04-07T16:16:00Z",
+      "routeTarget": "/vendor/dashboard/inventory"
+    },
+    {
+      "id": "notif-3",
+      "vendorId": "vendor-addis-atelier",
+      "type": "asset",
+      "title": "3D Model Validated for Model View Studio",
+      "message": "shemma-overcoat.glb passed glTF 2.0, primary_tint, and triangle budget checks.",
+      "read": true,
+      "createdAt": "2026-04-04T11:30:00Z",
+      "routeTarget": "/vendor/dashboard/assets-3d"
+    },
+    {
+      "id": "notif-4",
+      "vendorId": "vendor-addis-atelier",
+      "type": "store",
+      "title": "Atrium Spotlight Active",
+      "message": "Addis Atelier is featured inside the Grand Atrium 3D showcase this week.",
+      "read": true,
+      "createdAt": "2026-04-01T08:00:00Z",
+      "routeTarget": "/vendor/dashboard/store"
+    }
+  ],
+  "activityEvents": [
+    {
+      "id": "act-1",
+      "vendorId": "vendor-addis-atelier",
+      "customerName": "Yohannes Girma",
+      "action": "purchased",
+      "productName": "Sculpted Leather Moto Jacket",
+      "timestamp": "Today, 09:42",
+      "amount": 665
+    },
+    {
+      "id": "act-2",
+      "vendorId": "vendor-addis-atelier",
+      "customerName": "Selamawit Bekele",
+      "action": "viewed_3d",
+      "productName": "Shemma Tailored Overcoat",
+      "timestamp": "Today, 08:19"
+    },
+    {
+      "id": "act-3",
+      "vendorId": "vendor-addis-atelier",
+      "customerName": "Rahel Tadesse",
+      "action": "wishlisted",
+      "productName": "Axum Woven Midi Dress",
+      "timestamp": "Yesterday, 20:05"
+    },
+    {
+      "id": "act-4",
+      "vendorId": "vendor-addis-atelier",
+      "customerName": "Biniyam Kebede",
+      "action": "added_to_bag",
+      "productName": "Entoto Super 120s Wool Trousers",
+      "timestamp": "Yesterday, 17:44",
+      "amount": 245
+    }
+  ]
+}

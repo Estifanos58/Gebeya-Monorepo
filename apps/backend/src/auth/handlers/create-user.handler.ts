@@ -1,16 +1,23 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { CreateUserCommand } from '../commands/create-user.command';
 import { InjectRepository } from '@nestjs/typeorm';
-import {  Credentials, User, UserRole } from '@/entities';
-import { Repository } from 'typeorm';
-import { HttpException, HttpStatus } from '@nestjs/common';
-import { hashedPassword } from 'src/utils/hashedPassword';
-import { generateOtp } from 'src/utils/generateOtp';
-import { generateJWTToken, storeTokenInCookie } from 'src/utils/generateToken';
+import { Credentials, User, UserRole } from '@/entities';
+import { DataSource, Repository } from 'typeorm';
+import { ForbiddenException, HttpException, HttpStatus } from '@nestjs/common';
+import { hashedPassword } from '@/utils/hashedPassword';
+import { generateOtp } from '@/utils/generateOtp';
+import { generateJWTToken, hashToken, storeTokenInCookie } from '@/utils/generateToken';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { UserRegisterEvent } from '../event/user_register.event';
 import { ActivityLogService } from '@/log/activityLog.service';
 import { logAndThrowInternalServerError } from '@/utils/InternalServerError';
+import { mapAuthUser } from '@/common/mappers/marketplace.mapper';
+
+function buildInitials(firstName: string, lastName: string): string {
+  const f = (firstName ?? '').trim()[0] ?? 'G';
+  const l = (lastName ?? '').trim()[0] ?? 'B';
+  return `${f}${l}`.toUpperCase();
+}
 
 @CommandHandler(CreateUserCommand)
 export class CreateUserHandler implements ICommandHandler<CreateUserCommand> {
@@ -18,106 +25,135 @@ export class CreateUserHandler implements ICommandHandler<CreateUserCommand> {
     @InjectRepository(User) private readonly userRepo: Repository<User>,
     @InjectRepository(Credentials)
     private readonly credential: Repository<Credentials>,
+    private readonly dataSource: DataSource,
     private readonly eventEmitter: EventEmitter2,
     private readonly activityLogService: ActivityLogService,
   ) {}
 
   async execute(command: CreateUserCommand): Promise<any> {
-    // Destructure the  Props
     const {
       email,
       password: userPassword,
       firstName,
       lastName,
       role,
+      phoneNumber,
+      address,
+      profilePicture,
+      age,
       req,
       res,
     } = command;
 
     try {
-      // Find if the user already exists
-      const existingUser = await this.userRepo.findOne({ where: { email } });
-      if (existingUser) {
-        throw new HttpException(
-          { message: 'User already exists' },
-          HttpStatus.ALREADY_REPORTED,
+      const normalizedEmail = email.trim().toLowerCase();
+
+      // Prevent self-assignment of privileged roles on public signup
+      if (
+        role &&
+        role !== UserRole.CUSTOMER &&
+        role !== UserRole.VENDOR &&
+        role !== UserRole.MERCHANT
+      ) {
+        throw new ForbiddenException(
+          'Privileged roles cannot be assigned during self-registration',
         );
       }
 
-      // Hash Password
+      const assignedRole =
+        role === UserRole.VENDOR || role === UserRole.MERCHANT
+          ? UserRole.VENDOR
+          : UserRole.CUSTOMER;
+
+      const existingUser = await this.userRepo.findOne({
+        where: { email: normalizedEmail },
+      });
+      if (existingUser) {
+        throw new HttpException(
+          { message: 'User with this email already exists' },
+          HttpStatus.CONFLICT,
+        );
+      }
+
       const hashed = await hashedPassword(userPassword);
+      const generatedOtp = generateOtp();
 
-      const userRole = Object.values(UserRole).includes(role)
-        ? role
-        : UserRole.CUSTOMER;
-      const generatedotp = generateOtp();
+      const { savedUser, savedCredentials, accessToken } =
+        await this.dataSource.transaction(async (manager) => {
+          const txUserRepo = manager.getRepository(User);
+          const txCredRepo = manager.getRepository(Credentials);
 
-      const user = await this.userRepo.save({
-        email,
-        firstName,
-        lastName,
-        role: userRole,
-        isEmailVerified: false, // Default to false, will be updated after email verification
-      });
+          const user = await txUserRepo.save(
+            txUserRepo.create({
+              email: normalizedEmail,
+              firstName: firstName.trim(),
+              lastName: lastName.trim(),
+              displayName: `${firstName.trim()} ${lastName.trim()}`.trim(),
+              avatarInitials: buildInitials(firstName, lastName),
+              role: assignedRole,
+              phoneNumber: phoneNumber ?? null,
+              address: address ?? null,
+              profilePicture: profilePicture ?? null,
+              age: age ?? null,
+              isActive: true,
+              isEmailVerified: false,
+              banned: false,
+              isSimulatedDemo: false,
+            }),
+          );
 
-      const accessToken = generateJWTToken(
-        user.id,
-        user.email,
-        user.role,
-        false,
-      );
-      const refreshToken = generateJWTToken(
-        user.id,
-        user.email,
-        user.role,
-        true,
-      );
+          const access = generateJWTToken(user.id, user.email, user.role, false);
+          const refresh = generateJWTToken(user.id, user.email, user.role, true);
 
-      // Set the access and refersh token in the response cookie
-      storeTokenInCookie(res!, accessToken, false);
-      storeTokenInCookie(res!, refreshToken, true);
+          const cred = await txCredRepo.save(
+            txCredRepo.create({
+              user,
+              password: hashed,
+              otp: generatedOtp,
+              otpExpires_at: new Date(Date.now() + 10 * 60 * 1000),
+              refreshToken: hashToken(refresh),
+              refreshTokenExpiresAt: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000),
+            }),
+          );
 
-      const credentials = await this.credential.save({
-        user: user,
-        password: hashed,
-        otp: generatedotp,
-        otpExpires_at: new Date(Date.now() + 10 * 60 * 1000), // OTP valid for 10 minutes
-        refreshToken: refreshToken,
-        refreshTokenExpiresAt: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000), // Refresh token valid for 15 days
-      });
+          if (res) {
+            storeTokenInCookie(res, access, false);
+            storeTokenInCookie(res, refresh, true);
+          }
+
+          return { savedUser: user, savedCredentials: cred, accessToken: access };
+        });
 
       this.eventEmitter.emit(
         'user.registered',
         new UserRegisterEvent(
-          user,
-          credentials?.otp.toString(),
-          credentials.otpExpires_at.toLocaleString(),
+          savedUser,
+          savedCredentials.otp?.toString() ?? '',
+          savedCredentials.otpExpires_at?.toLocaleString() ?? '',
         ),
       );
 
       this.activityLogService.info(
         'New User Registered',
         'User/Registration',
-        user.email,
-        user.role,
-        { userId: user.id },
+        savedUser.email,
+        savedUser.role,
+        { userId: savedUser.id },
       );
-      // Exclude password from the response
-      const { ...userWithoutPassword } = user;
 
       return {
         message: 'User created successfully',
-        data: userWithoutPassword,
+        data: mapAuthUser(savedUser),
+        accessToken,
       };
     } catch (error) {
-
       logAndThrowInternalServerError(
         error,
         'CreateUserHandler',
         'User/Registration',
         this.activityLogService,
-        {ip:req?.ip,email}, // Actor info can be adjusted as needed
-      )
+        { ip: req?.ip, email },
+      );
     }
   }
 }

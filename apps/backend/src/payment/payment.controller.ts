@@ -1,48 +1,62 @@
-import { Body, Controller, Post, Req } from '@nestjs/common';
-import { InitializePaymentDto } from './dto/initialize_payment.dto';
+import { Body, Controller, Headers, Post, Req } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
-import { CommandBus } from '@nestjs/cqrs';
-import { ChapaInitializePaymentCommand } from './command/chapa_initialize_commannd';
-import { ChapaWebhookCommand } from './command/chapa_webhook_command';
-import { ChapaVerifyCommand } from './command/chapa_verify_command';
-import { ApiResponse } from '@nestjs/swagger';
+import { IsOptional, IsString } from 'class-validator';
+import { Public } from '@/decorator/public.decorator';
+import { PaymentService } from './payment.service';
 
+class InitializePaymentBodyDto {
+  @IsString()
+  orderId: string;
+
+  @IsOptional()
+  @IsString()
+  idempotencyKey?: string;
+}
+
+class VerifyPaymentBodyDto {
+  @IsString()
+  tx_ref: string;
+}
+
+@ApiTags('Payments')
 @Controller('payment')
 export class PaymentController {
-  constructor(private readonly commandBus: CommandBus) {}
+  constructor(private readonly paymentService: PaymentService) {}
 
   @Post('chapa/initialize')
-  @ApiResponse({
-    status: 200,
-    description: 'Payment initialization successful',
-  })
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Initialize payment for a customer order (server-computed amount)' })
   async initializePayment(
-    @Body() body: InitializePaymentDto,
+    @Body() body: InitializePaymentBodyDto,
     @Req() req: Request,
   ) {
-    return await this.commandBus.execute(
-      new ChapaInitializePaymentCommand(req.user!, body.storeId, body.orderId),
-    );
+    return this.paymentService.initializePayment(req.user!, body);
   }
 
+  @Public()
   @Post('chapa/webhook')
-  @ApiResponse({
-    status: 200,
-    description: 'Webhook processed successfully',
-  })
-  async handleWebhook(@Req() req: Request) {
-    const { tx_ref, status } = req.body;
-    return await this.commandBus.execute(
-      new ChapaWebhookCommand(tx_ref, status),
-    );
+  @ApiOperation({ summary: 'Chapa payment webhook with HMAC signature verification and idempotency' })
+  async handleWebhook(
+    @Req() req: Request & { rawBody?: Buffer },
+    @Headers('chapa-signature') chapaSig?: string,
+    @Headers('x-chapa-signature') xChapaSig?: string,
+  ) {
+    const rawBody = req.rawBody
+      ? req.rawBody.toString('utf8')
+      : JSON.stringify(req.body ?? {});
+    this.paymentService.verifyWebhookSignature(rawBody, chapaSig ?? xChapaSig);
+    return this.paymentService.handleWebhook(req.body);
   }
 
   @Post('chapa/verify')
-  @ApiResponse({
-    status: 200,
-    description: 'Payment verification successful',
-  })
-  async verifyPayment(@Body() body: { tx_ref: string }) {
-    return await this.commandBus.execute(new ChapaVerifyCommand(body.tx_ref));
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Verify a Chapa payment transaction (owner or admin)' })
+  async verifyPayment(@Body() body: VerifyPaymentBodyDto, @Req() req: Request) {
+    return this.paymentService.verifyPayment(
+      body.tx_ref,
+      req.userId!,
+      req.userRole!,
+    );
   }
 }
