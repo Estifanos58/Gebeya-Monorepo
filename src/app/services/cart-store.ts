@@ -1,5 +1,5 @@
 import { isPlatformBrowser } from '@angular/common';
-import { computed, inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
+import { computed, effect, inject, Injectable, PLATFORM_ID, signal, untracked } from '@angular/core';
 import {
   CartItem,
   CheckoutShippingDetails,
@@ -13,8 +13,8 @@ import { CatalogRepository } from './catalog';
 import { INVENTORY_API, ORDER_API } from './marketplace-api';
 import { VendorStudioStore } from './vendor-studio-store';
 
-const CART_STORAGE_KEY = 'gebeya3d_cart_v1';
-const USER_STORAGE_KEY = 'gebeya3d_user_v1';
+const CART_STORAGE_PREFIX = 'gebeya3d_cart_v1';
+const USER_STORAGE_PREFIX = 'gebeya3d_user_v1';
 
 export interface VendorCartGroup {
   vendor: Vendor;
@@ -31,6 +31,8 @@ export class CartStore {
   private readonly auth = inject(AuthStore);
   private readonly vendorStudio = inject(VendorStudioStore);
 
+  private activeScope = 'guest';
+
   private readonly rawItems = signal<CartItem[]>([]);
   readonly user = signal<MockUser>(this.catalog.getDefaultUser());
   readonly lastOrder = signal<MockOrder | null>(null);
@@ -39,10 +41,14 @@ export class CartStore {
   readonly isSimulatedCheckout = this.orderApi.isSimulated;
 
   readonly items = computed<HydratedCartItem[]>(() => {
+    // Subscribe reactively to live vendor catalog & inventory updates
+    this.catalog.version();
+    this.inventoryApi.stockVersion?.();
+
     const hydrated: HydratedCartItem[] = [];
     for (const item of this.rawItems()) {
       const product = this.catalog.getProductById(item.productId);
-      if (!product) continue;
+      if (!product || (product.status && product.status !== 'published')) continue;
       const vendor = this.catalog.getVendorById(product.vendorId);
       if (!vendor) continue;
       const variant =
@@ -62,6 +68,14 @@ export class CartStore {
     }
     return hydrated;
   });
+
+  readonly hasStockIssues = computed<boolean>(() =>
+    this.items().some(
+      (item) =>
+        item.maxAvailable !== undefined &&
+        (item.maxAvailable <= 0 || item.quantity > item.maxAvailable),
+    ),
+  );
 
   readonly groupedByVendor = computed<VendorCartGroup[]>(() => {
     const map = new Map<string, VendorCartGroup>();
@@ -102,12 +116,19 @@ export class CartStore {
   readonly grandTotal = computed<number>(() => this.subtotal() + this.shippingFee());
 
   constructor() {
-    this.hydrateFromStorage();
+    this.activeScope = this.auth.currentUser()?.id ?? 'guest';
+    this.hydrateFromStorage(this.activeScope);
+
+    effect(() => {
+      const nextScope = this.auth.currentUser()?.id ?? 'guest';
+      if (nextScope === this.activeScope) return;
+      untracked(() => this.handleScopeTransition(this.activeScope, nextScope));
+    });
   }
 
   addItem(productId: string, variantId: string, size: string, quantity = 1): boolean {
     const product = this.catalog.getProductById(productId);
-    if (!product) return false;
+    if (!product || (product.status && product.status !== 'published')) return false;
     const stock = this.inventoryApi.getVariantStock(product, variantId);
     if (!stock.inStock || stock.availableQuantity <= 0) {
       this.stockNotice.set(`${product.name} is currently out of stock.`);
@@ -160,18 +181,28 @@ export class CartStore {
         const product = this.catalog.getProductById(item.productId);
         const stock = product
           ? this.inventoryApi.getVariantStock(product, item.variantId)
-          : { availableQuantity: 10 };
-        const maxAllowed = Math.max(1, Math.min(10, stock.availableQuantity));
+          : { availableQuantity: 10, inStock: true };
         const updatedQty = item.quantity + delta;
-        if (updatedQty > 0) {
-          const finalQty = Math.min(maxAllowed, updatedQty);
-          if (finalQty < updatedQty && product) {
+        if (updatedQty <= 0) {
+          continue;
+        }
+        if (stock.availableQuantity <= 0) {
+          if (product) {
             this.stockNotice.set(
-              `Maximum ${maxAllowed} units currently available for ${product.name}.`,
+              `${product.name} is currently out of stock. Remove it or save it to your wishlist.`,
             );
           }
-          next.push({ ...item, quantity: finalQty });
+          next.push(item);
+          continue;
         }
+        const maxAllowed = Math.min(10, stock.availableQuantity);
+        const finalQty = Math.min(maxAllowed, updatedQty);
+        if (finalQty < updatedQty && product) {
+          this.stockNotice.set(
+            `Maximum ${maxAllowed} units currently available for ${product.name}.`,
+          );
+        }
+        next.push({ ...item, quantity: finalQty });
       }
       return next;
     });
@@ -198,6 +229,19 @@ export class CartStore {
     const shippingFee = this.shippingFee();
     const total = this.grandTotal();
     if (count === 0) return null;
+
+    // Live stock re-validation immediately prior to confirming order
+    for (const entry of items) {
+      const stock = this.inventoryApi.getVariantStock(entry.product, entry.variant.id);
+      if (!stock.inStock || stock.availableQuantity < entry.quantity) {
+        this.stockNotice.set(
+          stock.availableQuantity <= 0
+            ? `${entry.product.name} (${entry.variant.name}) went out of stock. Remove it from your bag to proceed.`
+            : `Only ${stock.availableQuantity} units remain for ${entry.product.name}. Please adjust quantity before checkout.`,
+        );
+        return null;
+      }
+    }
 
     const currentUser = this.user();
     const recipient = details?.fullName.trim() || currentUser.name;
@@ -242,10 +286,56 @@ export class CartStore {
     this.stockNotice.set(null);
   }
 
-  private hydrateFromStorage(): void {
+  private handleScopeTransition(prevScope: string, nextScope: string): void {
+    const guestCarryOver = prevScope === 'guest' && nextScope !== 'guest' ? [...this.rawItems()] : [];
+    this.activeScope = nextScope;
+    this.stockNotice.set(null);
+    this.hydrateFromStorage(nextScope);
+
+    // Merge guest bag items cleanly when signing into an account
+    if (guestCarryOver.length > 0) {
+      const merged = new Map<string, CartItem>();
+      for (const existing of this.rawItems()) {
+        merged.set(existing.key, { ...existing });
+      }
+      for (const guestItem of guestCarryOver) {
+        const existing = merged.get(guestItem.key);
+        if (existing) {
+          merged.set(guestItem.key, {
+            ...existing,
+            quantity: Math.min(10, existing.quantity + guestItem.quantity),
+          });
+        } else {
+          merged.set(guestItem.key, { ...guestItem });
+        }
+      }
+      this.rawItems.set(Array.from(merged.values()));
+      this.persistCart();
+      this.clearScopedStorage('guest');
+    }
+  }
+
+  private cartKey(scope: string): string {
+    return scope === 'guest' ? CART_STORAGE_PREFIX : `${CART_STORAGE_PREFIX}::${scope}`;
+  }
+
+  private userKey(scope: string): string {
+    return scope === 'guest' ? USER_STORAGE_PREFIX : `${USER_STORAGE_PREFIX}::${scope}`;
+  }
+
+  private clearScopedStorage(scope: string): void {
     if (!isPlatformBrowser(this.platformId)) return;
     try {
-      const rawCart = window.localStorage.getItem(CART_STORAGE_KEY);
+      window.localStorage.removeItem(this.cartKey(scope));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  private hydrateFromStorage(scope: string): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    try {
+      const rawCart = window.localStorage.getItem(this.cartKey(scope));
       if (rawCart) {
         const parsed = JSON.parse(rawCart) as unknown;
         if (Array.isArray(parsed)) {
@@ -261,10 +351,14 @@ export class CartStore {
               (x as CartItem).quantity > 0,
           );
           this.rawItems.set(valid);
+        } else {
+          this.rawItems.set([]);
         }
+      } else {
+        this.rawItems.set([]);
       }
 
-      const rawUser = window.localStorage.getItem(USER_STORAGE_KEY);
+      const rawUser = window.localStorage.getItem(this.userKey(scope));
       if (rawUser) {
         const parsedUser = JSON.parse(rawUser) as Partial<MockUser>;
         if (parsedUser.name && parsedUser.email) {
@@ -275,17 +369,32 @@ export class CartStore {
             city: parsedUser.city ?? fallback.city,
             address: parsedUser.address ?? fallback.address,
           });
+          return;
         }
       }
+
+      const signed = this.auth.currentUser();
+      const addr = this.auth.defaultAddress();
+      const fallback = this.catalog.getDefaultUser();
+      this.user.set(
+        signed
+          ? {
+              name: addr?.recipient || signed.name,
+              email: signed.email,
+              city: addr?.city || fallback.city,
+              address: addr ? `${addr.streetAddress}, ${addr.subCity}` : fallback.address,
+            }
+          : fallback,
+      );
     } catch {
-      // Ignore malformed or blocked localStorage
+      this.rawItems.set([]);
     }
   }
 
   private persistCart(): void {
     if (!isPlatformBrowser(this.platformId)) return;
     try {
-      window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(this.rawItems()));
+      window.localStorage.setItem(this.cartKey(this.activeScope), JSON.stringify(this.rawItems()));
     } catch {
       // Ignore storage write errors
     }
@@ -294,7 +403,7 @@ export class CartStore {
   private persistUser(): void {
     if (!isPlatformBrowser(this.platformId)) return;
     try {
-      window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(this.user()));
+      window.localStorage.setItem(this.userKey(this.activeScope), JSON.stringify(this.user()));
     } catch {
       // Ignore storage write errors
     }

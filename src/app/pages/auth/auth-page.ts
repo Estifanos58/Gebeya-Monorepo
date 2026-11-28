@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
@@ -205,13 +205,25 @@ type AuthMode = 'login' | 'signup' | 'forgot';
                       Forgot password?
                     </a>
                   </div>
-                  <input
-                    id="login-password"
-                    type="password"
-                    formControlName="password"
-                    placeholder="Enter password"
-                    class="mt-1.5 h-11 w-full rounded-xl border border-[#171513]/15 bg-[#F4F1EC] px-3.5 text-sm text-[#171513] focus:border-[#B08948] focus:bg-[#FAF8F5]"
-                  />
+                  <div class="relative mt-1.5">
+                    <input
+                      id="login-password"
+                      [type]="showPassword() ? 'text' : 'password'"
+                      formControlName="password"
+                      placeholder="Enter password"
+                      class="h-11 w-full rounded-xl border border-[#171513]/15 bg-[#F4F1EC] pl-3.5 pr-11 text-sm text-[#171513] focus:border-[#B08948] focus:bg-[#FAF8F5]"
+                    />
+                    <button
+                      type="button"
+                      (click)="showPassword.set(!showPassword())"
+                      [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'"
+                      class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-[#686259] hover:text-[#171513] cursor-pointer"
+                    >
+                      <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px]">
+                        {{ showPassword() ? 'visibility_off' : 'visibility' }}
+                      </mat-icon>
+                    </button>
+                  </div>
                 </div>
 
                 <button
@@ -328,13 +340,25 @@ type AuthMode = 'login' | 'signup' | 'forgot';
                     <label for="signup-password" class="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#686259]">
                       Password (min 6 chars)
                     </label>
-                    <input
-                      id="signup-password"
-                      type="password"
-                      formControlName="password"
-                      placeholder="Create a password"
-                      class="mt-1.5 h-11 w-full rounded-xl border border-[#171513]/15 bg-[#F4F1EC] px-3.5 text-sm text-[#171513] focus:border-[#B08948] focus:bg-[#FAF8F5]"
-                    />
+                    <div class="relative mt-1.5">
+                      <input
+                        id="signup-password"
+                        [type]="showPassword() ? 'text' : 'password'"
+                        formControlName="password"
+                        placeholder="Create a password"
+                        class="h-11 w-full rounded-xl border border-[#171513]/15 bg-[#F4F1EC] pl-3.5 pr-11 text-sm text-[#171513] focus:border-[#B08948] focus:bg-[#FAF8F5]"
+                      />
+                      <button
+                        type="button"
+                        (click)="showPassword.set(!showPassword())"
+                        [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'"
+                        class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-[#686259] hover:text-[#171513] cursor-pointer"
+                      >
+                        <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px]">
+                          {{ showPassword() ? 'visibility_off' : 'visibility' }}
+                        </mat-icon>
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -459,7 +483,16 @@ export class AuthPage {
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly successMessage = signal<string | null>(null);
   protected readonly resetCodeSent = signal<boolean>(false);
-  protected readonly demoResetCode = signal<string>('GBY-8492');
+  protected readonly demoResetCode = signal<string>('');
+  protected readonly showPassword = signal<boolean>(false);
+
+  constructor() {
+    effect(() => {
+      this.mode();
+      this.errorMessage.set(null);
+      this.showPassword.set(false);
+    });
+  }
 
   protected readonly loginForm = new FormGroup({
     email: new FormControl<string>('', {
@@ -576,12 +609,8 @@ export class AuthPage {
     if (this.resetPasswordForm.invalid) return;
     this.errorMessage.set(null);
     const { code, newPassword } = this.resetPasswordForm.getRawValue();
-    if (code.trim().toUpperCase() !== this.demoResetCode()) {
-      this.errorMessage.set('Verification code does not match.');
-      return;
-    }
     const email = this.forgotEmailForm.controls.email.value;
-    const res = this.auth.completePasswordReset(email, newPassword);
+    const res = this.auth.completePasswordReset(email, newPassword, code);
     if (!res.ok) {
       this.errorMessage.set(res.error ?? 'Could not update password.');
       return;

@@ -37,6 +37,20 @@ import { VendorStudioStore } from './services/vendor-studio-store';
 import { buildProductDisplayRig } from './showroom/three/product-displays';
 import { recommendQualityProfile, resolveQualitySettings } from './showroom/three/render-quality';
 import { sharedRenderResourceCache } from './showroom/three/resource-cache';
+import { GrowthKpiCard } from './components/charts/growth-kpi-card';
+import { MonthlyOrdersTrafficRechart } from './components/charts/monthly-orders-traffic-rechart';
+import { MonthlyRevenueAreaRechart } from './components/charts/monthly-revenue-area-rechart';
+import { MonthlyTrafficBarRechart } from './components/charts/monthly-traffic-bar-rechart';
+import { MarketplaceEngagementStore } from './services/marketplace-engagement';
+import { VendorAnalyticsGenerator } from './services/vendor-analytics-generator';
+import {
+  buildAxisTicks,
+  buildSmoothAreaPath,
+  buildSmoothSplinePath,
+  buildSparklinePath,
+  computeNiceCeiling,
+  formatCompactMetric,
+} from './utils/chart-geometry';
 import {
   buildStudioProceduralObject,
   tintStudioProceduralObject,
@@ -1914,10 +1928,27 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
 
     const reqReset = auth.requestPasswordReset('abebe.new@gebeya.demo');
     expect(reqReset.ok).toBe(true);
-    const doneReset = auth.completePasswordReset('abebe.new@gebeya.demo', 'newpass2026');
+    expect(reqReset.resetCode).toMatch(/^GBY-[A-Z0-9]{4}$/);
+
+    // Wrong verification code is rejected
+    const badReset = auth.completePasswordReset('abebe.new@gebeya.demo', 'newpass2026', 'GBY-0000');
+    expect(badReset.ok).toBe(false);
+
+    // Issued verification code succeeds
+    const doneReset = auth.completePasswordReset(
+      'abebe.new@gebeya.demo',
+      'newpass2026',
+      reqReset.resetCode!,
+    );
     expect(doneReset.ok).toBe(true);
     auth.signOut();
     expect(auth.signIn('abebe.new@gebeya.demo', 'newpass2026').ok).toBe(true);
+
+    // Authenticated password change rejects wrong current password & accepts valid one
+    expect(auth.changePassword('wrong-pass', 'updated2026').ok).toBe(false);
+    expect(auth.changePassword('newpass2026', 'updated2026').ok).toBe(true);
+    auth.signOut();
+    expect(auth.signIn('abebe.new@gebeya.demo', 'updated2026').ok).toBe(true);
   });
 
   it('should onboard a new vendor application and provision a live storefront on instant Demo Approve', () => {
@@ -2067,5 +2098,276 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     const custOrder = history.find((h) => h.order.orderNumber === order!.orderNumber);
     expect(custOrder?.slices[0]?.status).toBe('shipped');
     expect(custOrder?.slices[0]?.trackingNumber).toBe('ET-TEST-9910');
+  });
+
+  it('should compute smooth spline paths, nice ceilings, axis ticks, and sparklines cleanly', () => {
+    const pts = [
+      { x: 0, y: 120 },
+      { x: 50, y: 40 },
+      { x: 100, y: 95 },
+      { x: 150, y: 20 },
+    ];
+    const spline = buildSmoothSplinePath(pts, 10, 140);
+    expect(spline.startsWith('M 0 120')).toBe(true);
+    expect(spline).toContain(' C ');
+    expect(spline.endsWith('150 20')).toBe(true);
+
+    const area = buildSmoothAreaPath(pts, 140, 10);
+    expect(area.endsWith('L 150 140 L 0 140 Z')).toBe(true);
+
+    expect(computeNiceCeiling(0)).toBe(10);
+    expect(computeNiceCeiling(4200)).toBeGreaterThanOrEqual(4200);
+    expect(formatCompactMetric(12500, true)).toBe('$13k');
+    expect(formatCompactMetric(2400, true)).toBe('$2.4k');
+    expect(formatCompactMetric(85, false)).toBe('85');
+
+    const ticks = buildAxisTicks(4000, 20, 180, 4, true);
+    expect(ticks.length).toBe(5);
+    expect(ticks[0]).toEqual({ value: 0, y: 180, label: '$0' });
+    expect(ticks[4]).toEqual({ value: 4000, y: 20, label: '$4k' });
+
+    const spark = buildSparklinePath([10, 18, 14, 24, 30], 72, 24);
+    expect(spark.line.startsWith('M ')).toBe(true);
+    expect(spark.area.endsWith('Z')).toBe(true);
+  });
+
+  it('should isolate cart and wishlist per account, merge guest items on login, and clamp cart quantities to live stock', () => {
+    const auth = TestBed.inject(AuthStore);
+    const catalog = TestBed.inject(CatalogRepository);
+    const cart = TestBed.inject(CartStore);
+    const activity = TestBed.inject(UserActivityStore);
+
+    const productA = catalog.getProductById('prod-shemma-coat')!;
+    const productB = catalog.getProductById('prod-chelsea-boot')!;
+
+    // Guest adds an item to cart and wishlist before signing in
+    cart.addItem(productA.id, productA.variants[0].id, productA.sizes[0], 1);
+    activity.addToWishlist(productA.id);
+    expect(cart.totalCount()).toBe(1);
+    expect(activity.isWishlisted(productA.id)).toBe(true);
+
+    // Signing in as demo customer merges guest cart & wishlist into customer scope
+    auth.signInAsDemo('customer');
+    TestBed.flushEffects();
+    expect(cart.totalCount()).toBe(1);
+    expect(activity.isWishlisted(productA.id)).toBe(true);
+
+    // Customer adds a second product and signs out -> guest scope is clean
+    cart.addItem(productB.id, productB.variants[0].id, productB.sizes[0], 1);
+    activity.addToWishlist(productB.id);
+    expect(cart.totalCount()).toBe(2);
+
+    auth.signOut();
+    TestBed.flushEffects();
+    expect(cart.totalCount()).toBe(0);
+    expect(activity.wishlistCount()).toBe(0);
+
+    // Signing back in restores customer's 2-item bag & wishlist
+    auth.signInAsDemo('customer');
+    TestBed.flushEffects();
+    expect(cart.totalCount()).toBe(2);
+    expect(activity.isWishlisted(productB.id)).toBe(true);
+
+    // Stock clamping prevents requesting more than live available stock
+    const liveStock = catalog.getVariantStock(productA.id, productA.variants[0].id).availableQuantity;
+    const key = cart.items().find((i) => i.productId === productA.id)!.key;
+    cart.updateQuantity(key, liveStock + 50);
+    const clampedItem = cart.items().find((i) => i.key === key)!;
+    expect(clampedItem.quantity).toBe(liveStock);
+  });
+
+  it('should live-sync newly published vendor products into Model View Studio and encode/restore shareable collection links', () => {
+    const catalog = TestBed.inject(CatalogRepository);
+    const tryOn = TestBed.inject(TryOnStore);
+
+    const initialCount = tryOn.allHydratedPieces().length;
+    const created = catalog.upsertProduct({
+      id: 'prod-live-studio-sync-jacket',
+      slug: 'simien-evening-cape-live',
+      name: 'Simien Evening Cape',
+      vendorId: 'vendor-addis-atelier',
+      categorySlug: 'fashion',
+      price: 620,
+      currency: 'USD',
+      tagline: 'Hand-finished wool evening cape',
+      description: 'Live-synced vendor piece for Model View Studio testing.',
+      materials: 'Ethiopian highland wool',
+      primaryMaterial: 'wool-silk',
+      colorFamily: 'obsidian-charcoal',
+      dimensions: '110 cm drape',
+      editionNote: 'Run of 15',
+      imageUrl: '/assets/products/shemma-overcoat.jpg',
+      fallbackTone: '#1F1D1B',
+      modelUrl: '/assets/models/shemma-overcoat.glb',
+      displayModelUrl: '/assets/models/shemma-overcoat.glb',
+      proceduralType: 'overcoat-mannequin',
+      featuredIn3D: true,
+      isNewArrival: true,
+      isFeaturedInAtrium: false,
+      sizes: ['S', 'M', 'L'],
+      status: 'published',
+      variants: [
+        {
+          id: 'var-simien-ink',
+          name: 'Obsidian Ink',
+          swatchHex: '#1F1D1B',
+          threeTintHex: '#252220',
+          priceDelta: 0,
+          inStock: true,
+          stockQuantity: 6,
+          sku: 'GBY-SIMIEN-01',
+        },
+      ],
+    });
+
+    // Newly published product immediately appears in Model View Studio catalog and search
+    expect(tryOn.allHydratedPieces().length).toBeGreaterThan(initialCount);
+    expect(tryOn.isProductWearable(created.id)).toBe(true);
+    tryOn.setSearchQuery('Simien Evening');
+    expect(tryOn.filteredWearables().some((g) => g.product.id === created.id)).toBe(true);
+    tryOn.setSearchQuery('');
+
+    // Shareable collection link encodes & restores exact worn outfit
+    tryOn.clearOutfit();
+    tryOn.wearGarment('garment-shemma-overcoat', { size: 'L' });
+    tryOn.wearGarment('garment-chelsea-boots', { size: 'EU 42' });
+    const param = tryOn.encodeCurrentLookParam();
+    expect(param.length).toBeGreaterThan(4);
+
+    tryOn.clearOutfit();
+    expect(tryOn.wornCount()).toBe(0);
+    expect(tryOn.applySharedLookParam(param)).toBe(2);
+    expect(tryOn.wornCount()).toBe(2);
+    expect(tryOn.wornGarments().outerwear?.size).toBe('L');
+    expect(tryOn.wornGarments().footwear?.size).toBe('EU 42');
+  });
+
+  it('should enforce product comparison limits, reviews, Q&A, and enriched vendor analytics metrics', () => {
+    const catalog = TestBed.inject(CatalogRepository);
+    const engagement = TestBed.inject(MarketplaceEngagementStore);
+    const studio = TestBed.inject(VendorStudioStore);
+
+    // 1. Comparison list enforces max 4 items
+    const sampleProducts = catalog.getProducts().slice(0, 5);
+    for (let i = 0; i < 4; i++) {
+      expect(engagement.toggleCompare(sampleProducts[i].id).added).toBe(true);
+    }
+    expect(engagement.compareCount()).toBe(4);
+    const fifth = engagement.toggleCompare(sampleProducts[4].id);
+    expect(fifth.added).toBe(false);
+    expect(fifth.limitReached).toBe(true);
+
+    // 2. Seeded demo reviews & live review / Q&A submissions
+    const initialCoatReviews = engagement.getReviewsForProduct('prod-shemma-coat').length;
+    expect(initialCoatReviews).toBeGreaterThanOrEqual(2);
+    engagement.addReview({
+      productId: 'prod-shemma-coat',
+      authorName: 'Tewodros M.',
+      rating: 4,
+      title: 'Refined drape for cool evenings',
+      comment: 'Excellent cotton weight and tailored lapel proportions.',
+    });
+    expect(engagement.getReviewsForProduct('prod-shemma-coat').length).toBe(initialCoatReviews + 1);
+    expect(engagement.getAverageRating('prod-shemma-coat').count).toBe(initialCoatReviews + 1);
+
+    const q = engagement.addQuestion({
+      productId: 'prod-shemma-coat',
+      authorName: 'Lulit A.',
+      question: 'Does the coat include an interior pocket?',
+    });
+    engagement.answerQuestion(q.id, 'Yes, two welt interior pockets.', 'Addis Atelier');
+    const storedQ = engagement.getQuestionsForProduct('prod-shemma-coat').find((x) => x.id === q.id);
+    expect(storedQ?.answer).toContain('interior pockets');
+
+    // 3. Enriched Vendor Analytics (deltas, category mix, conversion funnel, live order summary)
+    const deltas = studio.getPeriodDeltaSummary('vendor-addis-atelier', '30d');
+    expect(typeof deltas.revenueDeltaPct).toBe('number');
+    expect(typeof deltas.aovDeltaPct).toBe('number');
+
+    const mix = studio.getCategoryRevenueBreakdown('vendor-addis-atelier');
+    expect(mix.length).toBeGreaterThan(0);
+    expect(mix.reduce((s, x) => s + x.sharePct, 0)).toBeGreaterThanOrEqual(98);
+
+    const funnel = studio.getConversionFunnel('vendor-addis-atelier', '30d');
+    expect(funnel.length).toBe(4);
+    expect(funnel[0].ratePct).toBe(100);
+    expect(funnel[3].count).toBeLessThanOrEqual(funnel[0].count);
+
+    const liveSummary = studio.getLiveOrderSummary('vendor-addis-atelier');
+    expect(liveSummary.liveOrderCount).toBeGreaterThanOrEqual(0);
+  });
+
+  it('should generate deterministic monthly revenue, orders, and traffic trends, blend live checkout orders, and render monthly chart components', () => {
+    const generator = TestBed.inject(VendorAnalyticsGenerator);
+    const catalog = TestBed.inject(CatalogRepository);
+    const cart = TestBed.inject(CartStore);
+    const auth = TestBed.inject(AuthStore);
+
+    const trends12 = generator.getMonthlyTrends('vendor-addis-atelier', 12);
+    const trends6 = generator.getMonthlyTrends('vendor-addis-atelier', 6);
+    expect(trends12.length).toBe(12);
+    expect(trends6.length).toBe(6);
+
+    for (const pt of trends12) {
+      expect(pt.revenue).toBeGreaterThan(0);
+      expect(pt.orders).toBeGreaterThan(0);
+      expect(pt.traffic).toBeGreaterThan(pt.orders);
+      expect(pt.studio3dTraffic + pt.organicTraffic + pt.returningTraffic).toBe(pt.traffic);
+    }
+
+    const summary = generator.getMonthlyTrendSummary('vendor-addis-atelier', 12);
+    expect(summary.totalRevenue).toBeGreaterThan(0);
+    expect(summary.totalOrders).toBeGreaterThan(0);
+    expect(summary.totalTraffic).toBeGreaterThan(0);
+    expect(summary.peakMonthRevenue).toBeGreaterThanOrEqual(summary.avgMonthlyRevenue);
+
+    // Live checkout order blends directly into the latest month
+    const baselineLatestRev = trends12[trends12.length - 1].revenue;
+    auth.signInAsDemo('customer');
+    const prod = catalog.getProductsByVendor('vendor-addis-atelier')[0];
+    cart.addItem(prod.id, prod.variants[0].id, prod.sizes[0], 1);
+    const order = cart.placeMockOrder({
+      fullName: 'Selamawit Bekele',
+      email: 'selam.customer@gebeya.demo',
+      city: 'Addis Ababa',
+      address: 'Bole Road 12',
+    });
+    expect(order).not.toBeNull();
+
+    const afterCheckout = generator.getMonthlyTrends('vendor-addis-atelier', 12);
+    const latestAfter = afterCheckout[afterCheckout.length - 1];
+    expect(latestAfter.includesLiveSessionOrders).toBe(true);
+    expect(latestAfter.revenue).toBeGreaterThan(baselineLatestRev);
+
+    // Render all three Recharts-style Angular components cleanly
+    const revFixture = TestBed.createComponent(MonthlyRevenueAreaRechart);
+    revFixture.componentRef.setInput('data', afterCheckout);
+    revFixture.detectChanges();
+    expect((revFixture.nativeElement as HTMLElement).querySelector('svg path')).not.toBeNull();
+    revFixture.destroy();
+
+    const comboFixture = TestBed.createComponent(MonthlyOrdersTrafficRechart);
+    comboFixture.componentRef.setInput('data', afterCheckout);
+    comboFixture.detectChanges();
+    expect((comboFixture.nativeElement as HTMLElement).querySelectorAll('svg rect').length).toBeGreaterThan(0);
+    comboFixture.destroy();
+
+    const trafficFixture = TestBed.createComponent(MonthlyTrafficBarRechart);
+    trafficFixture.componentRef.setInput('data', afterCheckout);
+    trafficFixture.detectChanges();
+    expect((trafficFixture.nativeElement as HTMLElement).querySelectorAll('svg g').length).toBe(12);
+    trafficFixture.destroy();
+
+    const growthFixture = TestBed.createComponent(GrowthKpiCard);
+    growthFixture.componentRef.setInput('data', afterCheckout);
+    growthFixture.componentRef.setInput('windowLabel', '12M');
+    growthFixture.detectChanges();
+    const growthEl = growthFixture.nativeElement as HTMLElement;
+    expect(growthEl.querySelector('[data-testid="growth-kpi-headline-pct"]')?.textContent).toMatch(
+      /[+-]\d+\.\d%/,
+    );
+    expect(growthEl.querySelector('[data-testid="growth-kpi-line-chart"] path')).not.toBeNull();
+    expect(growthEl.textContent).toContain('0%');
+    growthFixture.destroy();
   });
 });

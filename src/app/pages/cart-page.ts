@@ -3,6 +3,8 @@ import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
 import { CartStore } from '../services/cart-store';
 import { PreferencesService } from '../services/preferences';
+import { ShowroomStore } from '../services/showroom-store';
+import { UserActivityStore } from '../services/user-activity';
 
 @Component({
   selector: 'app-cart-page',
@@ -174,14 +176,27 @@ import { PreferencesService } from '../services/preferences';
                             {{ prefs.formatPrice(entry.lineTotal) }}
                           </div>
 
-                          <button
-                            type="button"
-                            (click)="cart.removeItem(entry.key)"
-                            class="text-[#686259] hover:text-[#171513] cursor-pointer"
-                            aria-label="Remove item"
-                          >
-                            <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px]">delete_outline</mat-icon>
-                          </button>
+                          <div class="flex items-center gap-1">
+                            <button
+                              type="button"
+                              (click)="saveForLater(entry.key, entry.productId, entry.product.name)"
+                              data-testid="cart-save-wishlist-btn"
+                              class="rounded-lg p-1.5 text-[#686259] hover:bg-[#171513]/5 hover:text-[#B08948] cursor-pointer"
+                              [title]="prefs.t('saveForLater')"
+                              [attr.aria-label]="'Save ' + entry.product.name + ' to wishlist'"
+                            >
+                              <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px]">favorite_border</mat-icon>
+                            </button>
+
+                            <button
+                              type="button"
+                              (click)="cart.removeItem(entry.key)"
+                              class="rounded-lg p-1.5 text-[#686259] hover:bg-[#171513]/5 hover:text-[#171513] cursor-pointer"
+                              aria-label="Remove item"
+                            >
+                              <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px]">delete_outline</mat-icon>
+                            </button>
+                          </div>
                         </div>
                       </div>
                     }
@@ -202,7 +217,7 @@ import { PreferencesService } from '../services/preferences';
               <!-- Complimentary Shipping Progress -->
               <div class="mt-4 rounded-xl bg-[#F4F1EC] p-3.5 text-xs">
                 @if (remainingForFreeShipping() === 0) {
-                  <p class="font-medium text-[#171513]">
+                  <p class="font-medium text-[#1F5E3B]">
                     Your order qualifies for complimentary insured courier shipping.
                   </p>
                 } @else {
@@ -210,7 +225,22 @@ import { PreferencesService } from '../services/preferences';
                     Add <span class="font-semibold text-[#171513]">{{ prefs.formatPrice(remainingForFreeShipping()) }}</span> more for complimentary courier shipping.
                   </p>
                 }
+                <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#E3DCD0]">
+                  <div
+                    class="h-full rounded-full bg-[#B08948] transition-[width] duration-300"
+                    [style.width.%]="freeShippingProgressPct()"
+                  ></div>
+                </div>
               </div>
+
+              @if (cart.hasStockIssues()) {
+                <div
+                  role="alert"
+                  class="mt-4 rounded-xl border border-[#9A3412]/30 bg-[#9A3412]/8 p-3 text-xs text-[#9A3412]"
+                >
+                  One or more items exceed currently available stock. Adjust quantities or remove unavailable items to proceed.
+                </div>
+              }
 
               <div class="mt-5 space-y-2.5 border-t border-[#171513]/10 pt-4 text-sm">
                 <div class="flex justify-between text-[#686259]">
@@ -231,13 +261,24 @@ import { PreferencesService } from '../services/preferences';
                 </div>
               </div>
 
-              <a
-                routerLink="/checkout"
-                class="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#171513] px-5 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#FAF8F5] hover:bg-[#2F2B27] transition-colors"
-              >
-                <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px] text-[#E4C992]">lock</mat-icon>
-                <span>{{ prefs.t('proceedToCheckout') }}</span>
-              </a>
+              @if (cart.hasStockIssues()) {
+                <button
+                  type="button"
+                  disabled
+                  class="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#171513] px-5 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#FAF8F5] opacity-45 cursor-not-allowed"
+                >
+                  <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px] text-[#E4C992]">lock</mat-icon>
+                  <span>{{ prefs.t('proceedToCheckout') }}</span>
+                </button>
+              } @else {
+                <a
+                  routerLink="/checkout"
+                  class="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#171513] px-5 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#FAF8F5] hover:bg-[#2F2B27] transition-colors"
+                >
+                  <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px] text-[#E4C992]">lock</mat-icon>
+                  <span>{{ prefs.t('proceedToCheckout') }}</span>
+                </a>
+              }
 
               <button
                 type="button"
@@ -256,8 +297,23 @@ import { PreferencesService } from '../services/preferences';
 export class CartPage {
   protected readonly cart = inject(CartStore);
   protected readonly prefs = inject(PreferencesService);
+  private readonly activity = inject(UserActivityStore);
+  private readonly showroom = inject(ShowroomStore);
 
   protected readonly remainingForFreeShipping = computed(() =>
     Math.max(0, this.cart.complimentaryShippingThreshold - this.cart.subtotal()),
   );
+
+  protected readonly freeShippingProgressPct = computed(() =>
+    Math.min(
+      100,
+      Math.round((this.cart.subtotal() / Math.max(1, this.cart.complimentaryShippingThreshold)) * 100),
+    ),
+  );
+
+  protected saveForLater(key: string, productId: string, productName: string): void {
+    this.activity.addToWishlist(productId);
+    this.cart.removeItem(key);
+    this.showroom.showToast(`Moved ${productName} to wishlist`);
+  }
 }

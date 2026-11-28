@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, inject, output } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
+import { ChangeDetectionStrategy, Component, inject, output, PLATFORM_ID } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 import { formatShoeSizeLabel, GARMENT_SLOT_LABELS, GarmentSlot } from '../models/try-on';
@@ -34,6 +35,15 @@ import { HydratedWornSlot, TryOnStore } from '../services/tryon-store';
           </button>
 
           @if (tryOn.wornCount() > 0) {
+            <button
+              type="button"
+              (click)="shareCurrentCollection()"
+              data-testid="share-collection-btn"
+              class="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg border border-[#B08948]/50 bg-[#FBF4E4] px-2.5 py-1.5 text-[11px] font-medium text-[#5C4319] hover:border-[#B08948] transition-colors cursor-pointer"
+            >
+              <mat-icon class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px]">share</mat-icon>
+              <span>{{ prefs.t('shareCollection') }}</span>
+            </button>
             <button
               type="button"
               (click)="tryOn.clearOutfit()"
@@ -127,16 +137,42 @@ import { HydratedWornSlot, TryOnStore } from '../services/tryon-store';
                       {{ item.product.name }}
                     </button>
 
-                    <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#686259]">
-                      <span class="inline-flex items-center gap-1">
-                        <span
-                          class="h-2.5 w-2.5 rounded-full border border-[#171513]/25"
-                          [style.backgroundColor]="item.variant.swatchHex"
-                        ></span>
-                        <span>{{ item.variant.name }}</span>
-                      </span>
+                    <div class="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-[#686259]">
+                      <!-- Inline Colorway Swatches -->
+                      <div class="inline-flex items-center gap-1">
+                        @for (v of item.product.variants; track v.id) {
+                          <button
+                            type="button"
+                            (click)="tryOn.selectVariantForGarment(item.garment.id, v.id)"
+                            [title]="v.name"
+                            [attr.aria-label]="item.product.name + ' finish ' + v.name"
+                            class="h-3.5 w-3.5 rounded-full border border-[#171513]/25 cursor-pointer transition-transform hover:scale-110"
+                            [style.backgroundColor]="v.swatchHex"
+                            [class.ring-2]="item.entry.variantId === v.id"
+                            [class.ring-[#B08948]]="item.entry.variantId === v.id"
+                          ></button>
+                        }
+                        <span class="ml-0.5">{{ item.variant.name }}</span>
+                      </div>
                       <span aria-hidden="true">·</span>
-                      <span class="tabular-nums">{{ formatItemSize(item) }}</span>
+                      <!-- Inline Size Pills -->
+                      <div class="inline-flex flex-wrap items-center gap-1">
+                        @for (sz of item.garment.availableSizes.slice(0, 5); track sz) {
+                          <button
+                            type="button"
+                            (click)="tryOn.selectSizeForGarment(item.garment.id, sz)"
+                            class="rounded px-1.5 py-0.5 text-[10px] font-medium tabular-nums transition-colors cursor-pointer"
+                            [class.bg-[#171513]]="item.entry.size === sz"
+                            [class.text-[#FAF8F5]]="item.entry.size === sz"
+                            [class.bg-white]="item.entry.size !== sz"
+                            [class.text-[#524C44]]="item.entry.size !== sz"
+                            [class.border]="item.entry.size !== sz"
+                            [class.border-[#171513]/15]="item.entry.size !== sz"
+                          >
+                            {{ sz }}
+                          </button>
+                        }
+                      </div>
                     </div>
                   </div>
 
@@ -277,6 +313,7 @@ export class OutfitLookPanel {
   protected readonly tryOn = inject(TryOnStore);
   protected readonly prefs = inject(PreferencesService);
   private readonly showroom = inject(ShowroomStore);
+  private readonly platformId = inject(PLATFORM_ID);
 
   readonly focusPiece = output<string>();
 
@@ -347,5 +384,17 @@ export class OutfitLookPanel {
         this.focusPiece.emit(activeId);
       }
     }
+  }
+
+  protected shareCurrentCollection(): void {
+    const param = this.tryOn.encodeCurrentLookParam();
+    if (!param) return;
+    if (isPlatformBrowser(this.platformId)) {
+      const shareUrl = `${window.location.origin}/try-on?look=${encodeURIComponent(param)}`;
+      if (navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(shareUrl);
+      }
+    }
+    this.showroom.showToast(this.prefs.t('collectionLinkCopied'));
   }
 }

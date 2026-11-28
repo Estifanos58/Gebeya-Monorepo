@@ -279,8 +279,19 @@ export class AuthStore {
     this.hydrate();
   }
 
+  private readonly pendingResetCodes = new Map<
+    string,
+    { code: string; expiresAt: number }
+  >();
+
   signIn(email: string, password: string): AuthResult {
     const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !password) {
+      return {
+        ok: false,
+        error: 'Please enter both your email address and password.',
+      };
+    }
     const found = this.users().find(
       (u) => u.email.toLowerCase() === normalizedEmail && u.password === password,
     );
@@ -313,6 +324,25 @@ export class AuthStore {
 
   signUp(payload: SignupPayload): AuthResult {
     const normalizedEmail = payload.email.trim().toLowerCase();
+    const trimmedName = payload.name.trim();
+    if (trimmedName.length < 2) {
+      return {
+        ok: false,
+        error: 'Please provide your full name (at least 2 characters).',
+      };
+    }
+    if (!normalizedEmail || !normalizedEmail.includes('@')) {
+      return {
+        ok: false,
+        error: 'Please provide a valid email address.',
+      };
+    }
+    if (payload.password.length < 6) {
+      return {
+        ok: false,
+        error: 'Password must be at least 6 characters long.',
+      };
+    }
     if (this.users().some((u) => u.email.toLowerCase() === normalizedEmail)) {
       return {
         ok: false,
@@ -321,12 +351,12 @@ export class AuthStore {
     }
     const newUser: StoredCredentialUser = {
       id: `user-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-      name: payload.name.trim(),
+      name: trimmedName,
       email: normalizedEmail,
       password: payload.password,
       phone: payload.phone.trim() || '+251 911 000 000',
       role: payload.role,
-      avatarInitials: makeInitials(payload.name),
+      avatarInitials: makeInitials(trimmedName),
       joinedAt: new Date().toISOString(),
       savedAddresses: [],
     };
@@ -345,11 +375,35 @@ export class AuthStore {
         error: 'No Gebeya account was found for this email address.',
       };
     }
-    return { ok: true, resetCode: 'GBY-8492' };
+    const suffix = String(Math.floor(1000 + Math.random() * 9000));
+    const resetCode = `GBY-${suffix}`;
+    this.pendingResetCodes.set(normalized, {
+      code: resetCode,
+      expiresAt: Date.now() + 15 * 60 * 1000,
+    });
+    return { ok: true, resetCode };
   }
 
-  completePasswordReset(email: string, newPassword: string): AuthResult {
+  completePasswordReset(email: string, newPassword: string, verificationCode?: string): AuthResult {
     const normalized = email.trim().toLowerCase();
+    if (newPassword.length < 6) {
+      return { ok: false, error: 'New password must be at least 6 characters long.' };
+    }
+
+    const pending = this.pendingResetCodes.get(normalized);
+    if (verificationCode !== undefined) {
+      if (!pending) {
+        return { ok: false, error: 'Please request a verification code first.' };
+      }
+      if (Date.now() > pending.expiresAt) {
+        this.pendingResetCodes.delete(normalized);
+        return { ok: false, error: 'Verification code expired. Please request a new code.' };
+      }
+      if (verificationCode.trim().toUpperCase() !== pending.code) {
+        return { ok: false, error: 'Verification code does not match.' };
+      }
+    }
+
     let updatedUser: StoredCredentialUser | null = null;
     this.users.update((list) =>
       list.map((u) => {
@@ -361,8 +415,31 @@ export class AuthStore {
     if (!updatedUser) {
       return { ok: false, error: 'Account could not be located.' };
     }
+    this.pendingResetCodes.delete(normalized);
     this.persist();
     return { ok: true, user: stripPassword(updatedUser) };
+  }
+
+  changePassword(currentPassword: string, newPassword: string): AuthResult {
+    const current = this.currentUser();
+    if (!current) return { ok: false, error: 'Not signed in.' };
+    if (newPassword.length < 6) {
+      return { ok: false, error: 'New password must be at least 6 characters long.' };
+    }
+    const fullRecord = this.users().find((u) => u.id === current.id);
+    if (!fullRecord || fullRecord.password !== currentPassword) {
+      return { ok: false, error: 'Current password is incorrect.' };
+    }
+    let updated: StoredCredentialUser | null = null;
+    this.users.update((list) =>
+      list.map((u) => {
+        if (u.id !== current.id) return u;
+        updated = { ...u, password: newPassword };
+        return updated;
+      }),
+    );
+    this.persist();
+    return updated ? { ok: true, user: stripPassword(updated) } : { ok: false };
   }
 
   signOut(): void {

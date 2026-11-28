@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
@@ -13,9 +13,12 @@ import {
   ProductMaterialCategory,
 } from '../models/marketplace';
 import { CatalogRepository } from '../services/catalog';
+import { INVENTORY_API } from '../services/marketplace-api';
+import { PreferencesService } from '../services/preferences';
 import { ShowroomStore } from '../services/showroom-store';
 
 type ProductSortMode = 'featured' | 'price-asc' | 'price-desc' | 'name-asc';
+type PriceBandFilter = 'all' | 'under-250' | '250-600' | '600-plus';
 
 @Component({
   selector: 'app-category-discovery',
@@ -28,9 +31,9 @@ type ProductSortMode = 'featured' | 'price-asc' | 'price-desc' | 'name-asc';
         <section class="border-b border-[#171513]/10 bg-[#FAF8F5]">
           <div class="mx-auto max-w-[1440px] px-4 py-10 sm:px-6 lg:px-8">
             <nav aria-label="Breadcrumb" class="flex items-center gap-2 text-xs text-[#686259]">
-              <a routerLink="/" class="hover:text-[#171513]">Grand Atrium</a>
+              <a routerLink="/" class="hover:text-[#171513]">{{ prefs.t('grandAtrium') }}</a>
               <span>/</span>
-              <span>Categories</span>
+              <span>{{ prefs.t('catalog') }}</span>
               <span>/</span>
               <span class="text-[#171513]">{{ cat.name }}</span>
             </nav>
@@ -54,7 +57,7 @@ type ProductSortMode = 'featured' | 'price-asc' | 'price-desc' | 'name-asc';
                     class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#171513] px-4 py-2.5 text-xs font-medium uppercase tracking-[0.12em] text-[#FAF8F5] transition-colors hover:bg-[#2E2A26]"
                   >
                     <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">checkroom</mat-icon>
-                    <span>Model View Studio</span>
+                    <span>{{ prefs.locale() === 'am' ? prefs.t('tryOnStudio') : 'Model View Studio' }}</span>
                   </a>
                 }
                 <a
@@ -62,14 +65,14 @@ type ProductSortMode = 'featured' | 'price-asc' | 'price-desc' | 'name-asc';
                   class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#171513]/15 bg-[#F4F1EC] px-4 py-2.5 text-xs font-medium uppercase tracking-[0.12em] text-[#171513] hover:border-[#171513]"
                 >
                   <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">storefront</mat-icon>
-                  <span>All Vendors</span>
+                  <span>{{ prefs.t('vendorDirectory') }}</span>
                 </a>
               </div>
             </div>
 
-            <!-- Category Switcher Tabs -->
+            <!-- Reactive Category Switcher Tabs -->
             <div class="mt-6 flex flex-wrap gap-2">
-              @for (summary of allCategorySummaries; track summary.category.slug) {
+              @for (summary of allCategorySummaries(); track summary.category.slug) {
                 <a
                   [routerLink]="['/categories', summary.category.slug]"
                   (click)="resetProductFilters()"
@@ -82,7 +85,7 @@ type ProductSortMode = 'featured' | 'price-asc' | 'price-desc' | 'name-asc';
                   [class.border-[#171513]/12]="summary.category.slug !== cat.slug"
                 >
                   {{ summary.category.name }}
-                  <span class="ml-1 tabular-nums opacity-75">({{ summary.vendorCount }})</span>
+                  <span class="ml-1 tabular-nums opacity-75">({{ summary.productCount }})</span>
                 </a>
               }
             </div>
@@ -109,20 +112,39 @@ type ProductSortMode = 'featured' | 'price-asc' | 'price-desc' | 'name-asc';
           </div>
         </section>
 
-        <!-- Products in this Category with Material & Color Filters -->
+        <!-- Products in this Category with Search, Price, Material, Color & Stock Filters -->
         <section class="border-t border-[#171513]/10 bg-[#FAF8F5]/65">
           <div class="mx-auto max-w-[1440px] px-4 py-12 sm:px-6 lg:px-8">
-            <div class="flex flex-wrap items-end justify-between gap-4 border-b border-[#171513]/10 pb-5">
-              <div>
-                <p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#B08948]">
-                  Category Collection
-                </p>
-                <h2 class="mt-1 font-display text-3xl font-medium text-[#171513]">
-                  {{ cat.name }} Pieces ({{ filteredSortedProducts().length }})
-                </h2>
+            <div class="space-y-4 border-b border-[#171513]/10 pb-5">
+              <div class="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#B08948]">
+                    Category Collection
+                  </p>
+                  <h2 class="mt-1 font-display text-3xl font-medium text-[#171513]">
+                    {{ cat.name }} Pieces ({{ filteredSortedProducts().length }})
+                  </h2>
+                </div>
+
+                <!-- Keyword Search -->
+                <div class="relative w-full sm:w-72">
+                  <mat-icon
+                    class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 !text-[17px] !w-[17px] !h-[17px] !leading-[17px] text-[#686259]"
+                  >
+                    search
+                  </mat-icon>
+                  <input
+                    type="search"
+                    [formControl]="searchControl"
+                    data-testid="category-search-input"
+                    [placeholder]="prefs.t('searchCollectionPlaceholder')"
+                    aria-label="Search pieces in category"
+                    class="h-10 w-full rounded-xl border border-[#171513]/15 bg-[#FAF8F5] pl-9 pr-3 text-xs text-[#171513] placeholder:text-[#7A7268] focus:border-[#B08948] focus:outline-none"
+                  />
+                </div>
               </div>
 
-              <!-- Material, Color Family & Sort Filters -->
+              <!-- Filter Bar: Material, Color, Price Band, In-Stock Only, Sort -->
               <div class="flex flex-wrap items-center gap-2">
                 <select
                   [formControl]="materialControl"
@@ -147,9 +169,40 @@ type ProductSortMode = 'featured' | 'price-asc' | 'price-desc' | 'name-asc';
                 </select>
 
                 <select
+                  [formControl]="priceControl"
+                  data-testid="category-price-filter"
+                  aria-label="Filter by price range"
+                  class="h-10 rounded-xl border border-[#171513]/15 bg-[#FAF8F5] px-3 text-xs font-medium text-[#171513]"
+                >
+                  <option value="all">{{ prefs.t('priceRangeAll') }}</option>
+                  <option value="under-250">{{ prefs.t('priceRangeUnder250') }}</option>
+                  <option value="250-600">{{ prefs.t('priceRange250To600') }}</option>
+                  <option value="600-plus">{{ prefs.t('priceRangeOver600') }}</option>
+                </select>
+
+                <button
+                  type="button"
+                  (click)="inStockOnly.set(!inStockOnly())"
+                  data-testid="category-instock-toggle"
+                  [attr.aria-pressed]="inStockOnly()"
+                  class="inline-flex h-10 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-medium transition-colors cursor-pointer"
+                  [class.bg-[#171513]]="inStockOnly()"
+                  [class.text-[#FAF8F5]]="inStockOnly()"
+                  [class.border-[#171513]]="inStockOnly()"
+                  [class.bg-[#FAF8F5]]="!inStockOnly()"
+                  [class.text-[#171513]]="!inStockOnly()"
+                  [class.border-[#171513]/15]="!inStockOnly()"
+                >
+                  <mat-icon class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px]">
+                    {{ inStockOnly() ? 'check_circle' : 'inventory_2' }}
+                  </mat-icon>
+                  <span>{{ prefs.t('inStockOnly') }}</span>
+                </button>
+
+                <select
                   [formControl]="sortControl"
                   aria-label="Sort category products"
-                  class="h-10 rounded-xl border border-[#171513]/15 bg-[#FAF8F5] px-3 text-xs font-medium text-[#171513]"
+                  class="h-10 rounded-xl border border-[#171513]/15 bg-[#FAF8F5] px-3 text-xs font-medium text-[#171513] sm:ml-auto"
                 >
                   <option value="featured">Sort: Curated Featured</option>
                   <option value="price-asc">Price: Low to High</option>
@@ -163,7 +216,7 @@ type ProductSortMode = 'featured' | 'price-asc' | 'price-desc' | 'name-asc';
                     (click)="resetProductFilters()"
                     class="h-10 rounded-xl border border-[#171513]/15 bg-[#F4F1EC] px-3 text-xs font-medium text-[#524C44] hover:border-[#B08948] hover:text-[#171513] cursor-pointer"
                   >
-                    Reset
+                    {{ prefs.t('resetView') }}
                   </button>
                 }
               </div>
@@ -173,7 +226,7 @@ type ProductSortMode = 'featured' | 'price-asc' | 'price-desc' | 'name-asc';
               <div class="mt-6 rounded-2xl border border-[#171513]/10 bg-[#FAF8F5] p-10 text-center">
                 <p class="font-display text-2xl text-[#171513]">No matching pieces</p>
                 <p class="mt-1 text-xs text-[#686259]">
-                  Try clearing the material or color palette filters to view all items in {{ cat.name }}.
+                  Try adjusting your search, price range, or material filters to view all items in {{ cat.name }}.
                 </p>
                 <button
                   type="button"
@@ -211,7 +264,7 @@ type ProductSortMode = 'featured' | 'price-asc' | 'price-desc' | 'name-asc';
             class="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#171513] px-6 py-3 text-xs font-medium uppercase tracking-[0.14em] text-[#FAF8F5]"
           >
             <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">account_balance</mat-icon>
-            <span>Return to Grand Atrium</span>
+            <span>{{ prefs.t('returnToGrandAtrium') }}</span>
           </a>
         </section>
       }
@@ -221,14 +274,18 @@ type ProductSortMode = 'featured' | 'price-asc' | 'price-desc' | 'name-asc';
 export class CategoryDiscoveryPage {
   private readonly route = inject(ActivatedRoute);
   private readonly catalog = inject(CatalogRepository);
+  private readonly inventoryApi = inject(INVENTORY_API);
   protected readonly showroom = inject(ShowroomStore);
+  protected readonly prefs = inject(PreferencesService);
 
-  protected readonly allCategorySummaries = this.catalog.getCategorySummaries();
   protected readonly sortControl = new FormControl<ProductSortMode>('featured', {
     nonNullable: true,
   });
   protected readonly materialControl = new FormControl<string>('all', { nonNullable: true });
   protected readonly colorControl = new FormControl<string>('all', { nonNullable: true });
+  protected readonly priceControl = new FormControl<PriceBandFilter>('all', { nonNullable: true });
+  protected readonly searchControl = new FormControl<string>('', { nonNullable: true });
+  protected readonly inStockOnly = signal<boolean>(false);
 
   private readonly categorySlug = toSignal(
     this.route.paramMap.pipe(map((params) => params.get('categorySlug') ?? '')),
@@ -247,6 +304,19 @@ export class CategoryDiscoveryPage {
     this.colorControl.valueChanges.pipe(startWith('all')),
     { initialValue: 'all' },
   );
+  private readonly selectedPrice = toSignal(
+    this.priceControl.valueChanges.pipe(startWith<PriceBandFilter>('all')),
+    { initialValue: 'all' as PriceBandFilter },
+  );
+  private readonly searchQuery = toSignal(
+    this.searchControl.valueChanges.pipe(startWith('')),
+    { initialValue: '' },
+  );
+
+  protected readonly allCategorySummaries = computed(() => {
+    this.catalog.version();
+    return this.catalog.getCategorySummaries();
+  });
 
   protected readonly category = computed(() =>
     this.catalog.getCategoryBySlug(this.categorySlug()) ?? null,
@@ -255,11 +325,13 @@ export class CategoryDiscoveryPage {
   protected readonly isInteractive3dCategory = computed(() => Boolean(this.category()));
 
   protected readonly categoryVendors = computed(() => {
+    this.catalog.version();
     const cat = this.category();
     return cat ? this.catalog.getVendorsByCategory(cat.slug) : [];
   });
 
   protected readonly categoryProducts = computed(() => {
+    this.catalog.version();
     const cat = this.category();
     return cat ? this.catalog.getProductsByCategory(cat.slug) : [];
   });
@@ -273,15 +345,39 @@ export class CategoryDiscoveryPage {
   );
 
   protected readonly hasActiveFilters = computed(
-    () => this.selectedMaterial() !== 'all' || this.selectedColor() !== 'all',
+    () =>
+      this.selectedMaterial() !== 'all' ||
+      this.selectedColor() !== 'all' ||
+      this.selectedPrice() !== 'all' ||
+      this.inStockOnly() ||
+      this.searchQuery().trim().length > 0,
   );
 
   protected readonly filteredSortedProducts = computed(() => {
+    this.inventoryApi.stockVersion?.();
     const mat = this.selectedMaterial();
     const col = this.selectedColor();
+    const priceBand = this.selectedPrice();
+    const q = this.searchQuery().trim().toLowerCase();
+    const stockOnly = this.inStockOnly();
+
     const list = this.categoryProducts().filter((p) => {
       if (mat !== 'all' && p.primaryMaterial !== mat) return false;
       if (col !== 'all' && p.colorFamily !== col) return false;
+      if (priceBand === 'under-250' && p.price >= 250) return false;
+      if (priceBand === '250-600' && (p.price < 250 || p.price > 600)) return false;
+      if (priceBand === '600-plus' && p.price <= 600) return false;
+      if (stockOnly) {
+        const hasAnyStock = p.variants.some(
+          (v) => this.inventoryApi.getVariantStock(p, v.id).inStock,
+        );
+        if (!hasAnyStock) return false;
+      }
+      if (q) {
+        const vendorName = this.catalog.getVendorById(p.vendorId)?.name.toLowerCase() ?? '';
+        const haystack = `${p.name} ${p.tagline} ${p.materials} ${vendorName}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
       return true;
     });
 
@@ -318,6 +414,9 @@ export class CategoryDiscoveryPage {
   protected resetProductFilters(): void {
     this.materialControl.setValue('all');
     this.colorControl.setValue('all');
+    this.priceControl.setValue('all');
+    this.searchControl.setValue('');
+    this.inStockOnly.set(false);
     this.sortControl.setValue('featured');
   }
 }

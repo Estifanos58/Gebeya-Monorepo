@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 import { Router, RouterLink } from '@angular/router';
@@ -220,6 +220,63 @@ type AccountTab = 'profile' | 'orders' | 'wishlist' | 'addresses';
                     </div>
                   </dl>
                 </div>
+
+                <!-- Security: Change Password -->
+                <form
+                  [formGroup]="passwordForm"
+                  (ngSubmit)="submitPasswordChange()"
+                  data-testid="account-password-form"
+                  class="rounded-3xl border border-[#171513]/10 bg-[#FAF8F5] p-6 space-y-4"
+                >
+                  <div>
+                    <h3 class="font-display text-2xl font-medium text-[#171513]">Account Security</h3>
+                    <p class="mt-1 text-xs text-[#686259]">
+                      Update your local session password.
+                    </p>
+                  </div>
+
+                  @if (passwordError(); as err) {
+                    <div role="alert" class="rounded-xl border border-[#8C2F2F]/30 bg-[#8C2F2F]/8 px-3.5 py-2 text-xs text-[#722323]">
+                      {{ err }}
+                    </div>
+                  }
+                  @if (passwordFeedback(); as okMsg) {
+                    <div role="status" class="rounded-xl border border-[#1F5E3B]/25 bg-[#1F5E3B]/8 px-3.5 py-2 text-xs text-[#194D30]">
+                      {{ okMsg }}
+                    </div>
+                  }
+
+                  <div>
+                    <label for="cur-pwd" class="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#686259]">
+                      Current Password
+                    </label>
+                    <input
+                      id="cur-pwd"
+                      type="password"
+                      formControlName="currentPassword"
+                      class="mt-1 h-10 w-full rounded-xl border border-[#171513]/15 bg-[#F4F1EC] px-3 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label for="new-pwd" class="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#686259]">
+                      New Password (min 6 chars)
+                    </label>
+                    <input
+                      id="new-pwd"
+                      type="password"
+                      formControlName="newPassword"
+                      class="mt-1 h-10 w-full rounded-xl border border-[#171513]/15 bg-[#F4F1EC] px-3 text-sm"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    [disabled]="passwordForm.invalid"
+                    class="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#171513] px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.12em] text-[#FAF8F5] hover:bg-[#2E2A26] disabled:opacity-45 cursor-pointer"
+                  >
+                    <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px] text-[#E4C992]">lock_reset</mat-icon>
+                    <span>Update Password</span>
+                  </button>
+                </form>
               </aside>
             </div>
           }
@@ -600,6 +657,8 @@ export class CustomerAccountPage {
 
   protected readonly activeTab = signal<AccountTab>('profile');
   protected readonly profileFeedback = signal<string | null>(null);
+  protected readonly passwordFeedback = signal<string | null>(null);
+  protected readonly passwordError = signal<string | null>(null);
   protected readonly editingAddressId = signal<string | null>(null);
 
   protected readonly customerOrders = computed(() => {
@@ -620,6 +679,17 @@ export class CustomerAccountPage {
     phone: new FormControl<string>(this.auth.currentUser()?.phone ?? '', {
       nonNullable: true,
       validators: [Validators.required],
+    }),
+  });
+
+  protected readonly passwordForm = new FormGroup({
+    currentPassword: new FormControl<string>('', {
+      nonNullable: true,
+      validators: [Validators.required],
+    }),
+    newPassword: new FormControl<string>('', {
+      nonNullable: true,
+      validators: [Validators.required, Validators.minLength(6)],
     }),
   });
 
@@ -651,6 +721,26 @@ export class CustomerAccountPage {
     isDefault: new FormControl<boolean>(false, { nonNullable: true }),
   });
 
+  constructor() {
+    effect(() => {
+      const user = this.auth.currentUser();
+      if (!user) return;
+      if (!this.profileForm.dirty) {
+        this.profileForm.patchValue({
+          name: user.name,
+          email: user.email,
+          phone: user.phone,
+        });
+      }
+      if (!this.editingAddressId() && !this.addressForm.dirty) {
+        this.addressForm.patchValue({
+          recipient: user.name,
+          phone: user.phone,
+        });
+      }
+    });
+  }
+
   protected statusLabel(status: OrderFulfillmentStatus): string {
     return ORDER_STATUS_LABELS[status];
   }
@@ -659,9 +749,25 @@ export class CustomerAccountPage {
     if (this.profileForm.invalid) return;
     const res = this.auth.updateProfile(this.profileForm.getRawValue());
     if (res.ok) {
+      this.profileForm.markAsPristine();
       this.profileFeedback.set('Profile updated successfully.');
       this.showroom.notify('Account profile saved.');
     }
+  }
+
+  protected submitPasswordChange(): void {
+    if (this.passwordForm.invalid) return;
+    this.passwordError.set(null);
+    this.passwordFeedback.set(null);
+    const { currentPassword, newPassword } = this.passwordForm.getRawValue();
+    const res = this.auth.changePassword(currentPassword, newPassword);
+    if (!res.ok) {
+      this.passwordError.set(res.error ?? 'Could not update password.');
+      return;
+    }
+    this.passwordForm.reset();
+    this.passwordFeedback.set('Password updated for your account.');
+    this.showroom.notify('Password updated.');
   }
 
   protected editAddress(addr: SavedAddress): void {

@@ -11,6 +11,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
 import { Product } from '../models/marketplace';
 import { CatalogRepository } from '../services/catalog';
+import { MarketplaceEngagementStore } from '../services/marketplace-engagement';
 import { PreferencesService } from '../services/preferences';
 import { ShowroomStore } from '../services/showroom-store';
 import { UserActivityStore } from '../services/user-activity';
@@ -64,22 +65,44 @@ import { ProductCard3dPreview } from './product-card-3d-preview';
           }
         </a>
 
-        <!-- Wishlist Heart Toggle -->
-        <button
-          type="button"
-          (click)="toggleSave($event)"
-          class="absolute top-2.5 right-2.5 z-20 inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#171513]/12 bg-[#FAF8F5]/95 text-[#171513] shadow-xs transition-colors hover:border-[#B08948] cursor-pointer"
-          [attr.aria-label]="isWishlisted() ? 'Remove from wishlist' : 'Save to wishlist'"
-          [attr.aria-pressed]="isWishlisted()"
-        >
-          <mat-icon
-            class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]"
-            [class.text-[#B08948]]="isWishlisted()"
-            [class.text-[#524C44]]="!isWishlisted()"
+        <!-- Wishlist & Compare Toggles -->
+        <div class="absolute top-2.5 right-2.5 z-20 flex flex-col gap-1.5">
+          <button
+            type="button"
+            (click)="toggleSave($event)"
+            class="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#171513]/12 bg-[#FAF8F5]/95 text-[#171513] shadow-xs transition-colors hover:border-[#B08948] cursor-pointer"
+            [attr.aria-label]="isWishlisted() ? 'Remove from wishlist' : 'Save to wishlist'"
+            [attr.aria-pressed]="isWishlisted()"
           >
-            {{ isWishlisted() ? 'favorite' : 'favorite_border' }}
-          </mat-icon>
-        </button>
+            <mat-icon
+              class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]"
+              [class.text-[#B08948]]="isWishlisted()"
+              [class.text-[#524C44]]="!isWishlisted()"
+            >
+              {{ isWishlisted() ? 'favorite' : 'favorite_border' }}
+            </mat-icon>
+          </button>
+
+          <button
+            type="button"
+            (click)="toggleCompare($event)"
+            data-testid="card-compare-btn"
+            class="inline-flex h-8 w-8 items-center justify-center rounded-xl border shadow-xs transition-colors cursor-pointer"
+            [class.border-[#B08948]]="isCompared()"
+            [class.bg-[#171513]]="isCompared()"
+            [class.text-[#E4C992]]="isCompared()"
+            [class.border-[#171513]/12]="!isCompared()"
+            [class.bg-[#FAF8F5]/95]="!isCompared()"
+            [class.text-[#524C44]]="!isCompared()"
+            [attr.aria-label]="isCompared() ? 'Remove from comparison' : 'Add to comparison'"
+            [attr.aria-pressed]="isCompared()"
+            [title]="prefs.t('compareAction')"
+          >
+            <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">
+              compare_arrows
+            </mat-icon>
+          </button>
+        </div>
       </div>
 
       <div class="flex flex-1 flex-col justify-between p-4 sm:p-5">
@@ -170,6 +193,7 @@ import { ProductCard3dPreview } from './product-card-3d-preview';
 export class ProductCard {
   private readonly catalog = inject(CatalogRepository);
   private readonly activity = inject(UserActivityStore);
+  private readonly engagement = inject(MarketplaceEngagementStore);
   private readonly showroom = inject(ShowroomStore);
   protected readonly prefs = inject(PreferencesService);
 
@@ -191,6 +215,9 @@ export class ProductCard {
   protected readonly vendorSlug = computed(() => this.vendor()?.slug ?? '');
   protected readonly isWishlisted = computed(() =>
     this.activity.wishlistIds().includes(this.product().id),
+  );
+  protected readonly isCompared = computed(() =>
+    this.engagement.isComparing(this.product().id),
   );
   protected readonly isWearable = computed(() => {
     const p = this.product();
@@ -225,6 +252,21 @@ export class ProductCard {
     const added = this.activity.toggleWishlist(this.product().id);
     this.showroom.showToast(
       added ? `Saved ${this.product().name} to wishlist` : `Removed from wishlist`,
+    );
+  }
+
+  protected toggleCompare(event: Event): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const res = this.engagement.toggleCompare(this.product().id);
+    if (res.limitReached) {
+      this.showroom.showToast('You can compare up to 4 pieces at once.');
+      return;
+    }
+    this.showroom.showToast(
+      res.added
+        ? `Added ${this.product().name} to comparison`
+        : `Removed ${this.product().name} from comparison`,
     );
   }
 }

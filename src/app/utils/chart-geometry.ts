@@ -85,10 +85,15 @@ export function computeNiceCeiling(rawMax: number): number {
 }
 
 /**
- * Formats compact chart axis values (e.g. $4.2k, $850, 1.4k, 18).
+ * Formats compact chart axis values (e.g. $4.2k, ETB 54k, $850, 1.4k, 18).
  */
-export function formatCompactMetric(value: number, isCurrency: boolean): string {
-  const prefix = isCurrency ? '$' : '';
+export function formatCompactMetric(value: number, currencyOrPrefix: boolean | string): string {
+  const prefix =
+    typeof currencyOrPrefix === 'string'
+      ? currencyOrPrefix
+      : currencyOrPrefix
+        ? '$'
+        : '';
   if (value >= 10000) {
     return `${prefix}${(value / 1000).toFixed(0)}k`;
   }
@@ -107,7 +112,7 @@ export function buildAxisTicks(
   topY: number,
   bottomY: number,
   steps: number,
-  isCurrency: boolean,
+  currencyOrPrefix: boolean | string,
 ): AxisTick[] {
   const ticks: AxisTick[] = [];
   for (let i = 0; i <= steps; i++) {
@@ -117,7 +122,7 @@ export function buildAxisTicks(
     ticks.push({
       value,
       y,
-      label: formatCompactMetric(value, isCurrency),
+      label: formatCompactMetric(value, currencyOrPrefix),
     });
   }
   return ticks;

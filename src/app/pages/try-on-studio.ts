@@ -8,6 +8,7 @@ import {
   untracked,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
@@ -58,6 +59,7 @@ const SHOE_WIDTH_OPTIONS: readonly { id: ShoeWidth; label: string }[] = [
 @Component({
   selector: 'app-try-on-studio',
   imports: [
+    ReactiveFormsModule,
     MatIconModule,
     RouterLink,
     Product3dViewer,
@@ -169,7 +171,7 @@ const SHOE_WIDTH_OPTIONS: readonly { id: ShoeWidth; label: string }[] = [
             [class.text-[#FAF8F5]]="mobileTab() === 'catalog'"
             [class.text-[#524C44]]="mobileTab() !== 'catalog'"
           >
-            {{ prefs.t('catalog') }} ({{ tryOn.hydratedWearables.length }})
+            {{ prefs.t('catalog') }} ({{ tryOn.allHydratedPieces().length }})
           </button>
           <button
             type="button"
@@ -570,7 +572,7 @@ const SHOE_WIDTH_OPTIONS: readonly { id: ShoeWidth; label: string }[] = [
                   [class.text-[#FAF8F5]]="desktopTab() === 'catalog'"
                   [class.text-[#524C44]]="desktopTab() !== 'catalog'"
                 >
-                  {{ prefs.t('catalog') }} ({{ tryOn.hydratedWearables.length }})
+                  {{ prefs.t('catalog') }} ({{ tryOn.allHydratedPieces().length }})
                 </button>
                 <button
                   type="button"
@@ -594,6 +596,23 @@ const SHOE_WIDTH_OPTIONS: readonly { id: ShoeWidth; label: string }[] = [
                 [class.lg:block]="desktopTab() === 'catalog'"
                 data-testid="studio-catalog-panel"
               >
+                <!-- Studio Catalog Search -->
+                <div class="relative mb-3">
+                  <mat-icon
+                    class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 !text-[16px] !w-[16px] !h-[16px] !leading-[16px] text-[#686259]"
+                  >
+                    search
+                  </mat-icon>
+                  <input
+                    type="search"
+                    [formControl]="catalogSearchControl"
+                    data-testid="studio-catalog-search"
+                    [placeholder]="prefs.t('searchCollectionPlaceholder')"
+                    aria-label="Search 3D studio catalog"
+                    class="h-9 w-full rounded-xl border border-[#171513]/14 bg-[#F4F1EC] pl-9 pr-3 text-xs text-[#171513] placeholder:text-[#7A7268] focus:border-[#B08948] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
                 <!-- Category Slot Filters -->
                 <div class="flex flex-wrap gap-1.5 pb-4 border-b border-[#171513]/10">
                   @for (cat of categoryFilters; track cat.id) {
@@ -616,7 +635,19 @@ const SHOE_WIDTH_OPTIONS: readonly { id: ShoeWidth; label: string }[] = [
                 </div>
 
                 <!-- Product List -->
-                <div class="mt-4 max-h-[68vh] space-y-2.5 overflow-y-auto pr-1">
+                <div class="mt-4 max-h-[64vh] space-y-2.5 overflow-y-auto gebeya-scroll pr-1">
+                  @if (tryOn.filteredWearables().length === 0) {
+                    <div class="rounded-2xl border border-dashed border-[#171513]/15 bg-[#F4F1EC]/60 p-6 text-center text-xs text-[#686259]">
+                      <p class="font-medium text-[#171513]">No matching 3D studio items</p>
+                      <button
+                        type="button"
+                        (click)="clearCatalogSearch()"
+                        class="mt-3 rounded-lg bg-[#171513] px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-[#FAF8F5] cursor-pointer"
+                      >
+                        Reset Filter
+                      </button>
+                    </div>
+                  }
                   @for (item of tryOn.filteredWearables(); track item.garment.id) {
                     @let isFocused = tryOn.activeGarmentId() === item.garment.id;
                     @let inOutfit = tryOn.isGarmentWorn(item.garment.id);
@@ -756,11 +787,21 @@ export class TryOnStudioPage {
   protected readonly sizeGuideOpen = signal<boolean>(false);
   protected readonly sizeGuideTab = signal<'apparel' | 'footwear'>('apparel');
   protected readonly deepLinkNotice = signal<DeepLinkResult | null>(null);
+  protected readonly catalogSearchControl = new FormControl<string>('', { nonNullable: true });
 
   private readonly routeProductSlug = toSignal(
     this.route.paramMap.pipe(map((params) => params.get('productSlug') ?? '')),
     { initialValue: '' },
   );
+
+  private readonly sharedLookParam = toSignal(
+    this.route.queryParamMap.pipe(map((params) => params.get('look') ?? '')),
+    { initialValue: '' },
+  );
+
+  private readonly searchValue = toSignal(this.catalogSearchControl.valueChanges, {
+    initialValue: '',
+  });
 
   protected readonly showCatalogPanel = computed(() => this.mobileTab() === 'catalog');
   protected readonly showOutfitPanel = computed(() => this.mobileTab() === 'outfit');
@@ -786,6 +827,23 @@ export class TryOnStudioPage {
 
   constructor() {
     effect(() => {
+      const q = this.searchValue();
+      untracked(() => this.tryOn.setSearchQuery(q));
+    });
+
+    effect(() => {
+      const lookParam = this.sharedLookParam();
+      if (!lookParam) return;
+      untracked(() => {
+        const applied = this.tryOn.applySharedLookParam(lookParam);
+        if (applied > 0) {
+          this.desktopTab.set('outfit');
+          this.showroom.showToast(`Loaded shared collection (${applied} pieces)`);
+        }
+      });
+    });
+
+    effect(() => {
       const slug = this.routeProductSlug();
       if (!slug) {
         this.deepLinkNotice.set(null);
@@ -801,6 +859,12 @@ export class TryOnStudioPage {
         }
       });
     });
+  }
+
+  protected clearCatalogSearch(): void {
+    this.catalogSearchControl.setValue('');
+    this.tryOn.setSearchQuery('');
+    this.tryOn.setCategoryFilter('all');
   }
 
   protected slotLabel(slot: GarmentSlot): string {

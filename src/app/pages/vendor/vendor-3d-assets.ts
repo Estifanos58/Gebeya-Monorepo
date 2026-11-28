@@ -48,13 +48,21 @@ const PREVIEW_TINTS: readonly { name: string; hex: string }[] = [
         </a>
       </header>
 
-      <!-- UPLOAD DROPZONE BAR -->
-      <section class="rounded-2xl border border-[#171513]/12 bg-[#FAF8F5] p-6">
+      <!-- UPLOAD DROPZONE BAR (Click or Drag-and-Drop) -->
+      <section
+        (dragover)="onDragOver($event)"
+        (dragleave)="onDragLeave($event)"
+        (drop)="onDropFile($event)"
+        class="rounded-2xl border-2 border-dashed bg-[#FAF8F5] p-6 transition-colors"
+        [class.border-[#B08948]]="isDragOver()"
+        [class.bg-[#EFEAE2]/70]="isDragOver()"
+        [class.border-[#171513]/15]="!isDragOver()"
+      >
         <div class="flex flex-wrap items-center justify-between gap-4">
           <div class="space-y-1">
             <h2 class="font-display text-2xl font-medium text-[#171513]">Upload &amp; Validate .GLB Model</h2>
             <p class="text-xs text-[#686259]">
-              Checks binary header, glTF 2.0 schema, file size &amp; triangle budget, <code>primary_tint</code> material slot, and wearable skeleton bones.
+              Drag &amp; drop a binary <code>.glb</code> file here or browse. Validated uploads persist locally in browser IndexedDB across reloads.
             </p>
           </div>
 
@@ -149,8 +157,8 @@ const PREVIEW_TINTS: readonly { name: string; hex: string }[] = [
                       {{ asset.report.metrics.estimatedTriangles.toLocaleString() }} tris ·
                       {{ asset.report.metrics.meshCount }} meshes · {{ asset.kind }}
                     </span>
-                    <span>
-                      {{ asset.linkedProductIds.length }} linked
+                    <span class="text-[10px] uppercase tracking-[0.1em]">
+                      {{ storageLabel(asset) }} · {{ asset.linkedProductIds.length }} linked
                     </span>
                   </div>
                 </button>
@@ -326,6 +334,7 @@ export class Vendor3dAssetsPage {
   protected readonly previewTints = PREVIEW_TINTS;
   protected readonly uploadKind = signal<AssetKind>('display');
   protected readonly uploading = signal<boolean>(false);
+  protected readonly isDragOver = signal<boolean>(false);
   protected readonly selectedAssetId = signal<string | null>(null);
   protected readonly previewTintHex = signal<string>('#E8DFD1');
   protected readonly attachProductControl = new FormControl<string>('', { nonNullable: true });
@@ -400,24 +409,59 @@ export class Vendor3dAssetsPage {
     return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   }
 
+  protected storageLabel(asset: Vendor3dAsset): string {
+    if (asset.isBuiltInPreset) return 'Catalog Preset';
+    if (asset.persistedInIndexedDb) return 'Saved Locally (IndexedDB)';
+    return asset.isLocalSessionBlob ? 'Session Blob' : 'Fallback Preview';
+  }
+
+  protected onDragOver(event: DragEvent): void {
+    event.preventDefault();
+    this.isDragOver.set(true);
+  }
+
+  protected onDragLeave(event: DragEvent): void {
+    event.preventDefault();
+    this.isDragOver.set(false);
+  }
+
+  protected async onDropFile(event: DragEvent): Promise<void> {
+    event.preventDefault();
+    this.isDragOver.set(false);
+    const file = event.dataTransfer?.files?.[0];
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.glb')) {
+      this.showroom.notify('Please drop a binary .glb file.');
+      return;
+    }
+    await this.processUploadFile(file);
+  }
+
   protected async onFileSelected(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement | null;
     const file = input?.files?.[0];
-    const vendor = this.auth.activeVendor();
-    if (!file || !vendor) return;
+    if (!file) return;
+    try {
+      await this.processUploadFile(file);
+    } finally {
+      if (input) input.value = '';
+    }
+  }
 
+  private async processUploadFile(file: File): Promise<void> {
+    const vendor = this.auth.activeVendor();
+    if (!vendor) return;
     this.uploading.set(true);
     try {
       const asset = await this.studio.uploadGlbFile(vendor.id, file, this.uploadKind());
       this.selectedAssetId.set(asset.id);
       this.showroom.notify(
         asset.report.valid
-          ? `3D GLB "${asset.filename}" passed validation.`
+          ? `3D GLB "${asset.filename}" passed validation${asset.persistedInIndexedDb ? ' & saved locally.' : '.'}`
           : `3D GLB "${asset.filename}" analyzed with ${asset.report.errors.length} error(s).`,
       );
     } finally {
       this.uploading.set(false);
-      input.value = '';
     }
   }
 

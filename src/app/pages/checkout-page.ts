@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
@@ -127,6 +127,23 @@ import { PreferencesService } from '../services/preferences';
                 </p>
               </div>
 
+              @if (cart.stockNotice(); as notice) {
+                <div
+                  role="alert"
+                  class="flex items-center justify-between gap-2 rounded-2xl border border-[#9A3412]/30 bg-[#9A3412]/8 px-4 py-3 text-xs text-[#9A3412]"
+                >
+                  <span>{{ notice }}</span>
+                  <button
+                    type="button"
+                    (click)="cart.clearStockNotice()"
+                    aria-label="Dismiss stock notice"
+                    class="rounded-lg p-1 hover:bg-[#9A3412]/10 cursor-pointer"
+                  >
+                    <mat-icon class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px]">close</mat-icon>
+                  </button>
+                </div>
+              }
+
               @if (auth.currentUser(); as signedUser) {
                 @if (signedUser.savedAddresses.length > 0) {
                   <div class="rounded-2xl border border-[#171513]/10 bg-[#F4F1EC] p-4">
@@ -228,7 +245,7 @@ import { PreferencesService } from '../services/preferences';
 
               <button
                 type="submit"
-                [disabled]="checkoutForm.invalid"
+                [disabled]="checkoutForm.invalid || cart.hasStockIssues()"
                 class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#171513] px-6 py-4 text-xs font-semibold uppercase tracking-[0.16em] text-[#FAF8F5] hover:bg-[#2F2B27] disabled:opacity-45 transition-colors cursor-pointer"
               >
                 <mat-icon class="!text-[18px] !w-[18px] !h-[18px] !leading-[18px] text-[#E4C992]">verified</mat-icon>
@@ -324,6 +341,22 @@ export class CheckoutPage {
     ),
     deliveryNotes: new FormControl<string>('', { nonNullable: true }),
   });
+
+  constructor() {
+    effect(() => {
+      const user = this.auth.currentUser();
+      const addr = this.auth.defaultAddress();
+      if (!user || this.checkoutForm.dirty) return;
+      this.checkoutForm.patchValue({
+        fullName: addr?.recipient || user.name,
+        email: user.email,
+        city: addr?.city || this.checkoutForm.controls.city.value,
+        address: addr
+          ? `${addr.streetAddress}, ${addr.subCity}`
+          : this.checkoutForm.controls.address.value,
+      });
+    });
+  }
 
   protected applySavedAddress(addr: SavedAddress): void {
     this.checkoutForm.patchValue({

@@ -73,6 +73,8 @@ export interface Vendor3dAsset {
   uploadedAt: string;
   /** True when backed by an active in-memory Object URL created from a local File upload */
   isLocalSessionBlob?: boolean;
+  /** True when binary GLB bytes are persisted in browser IndexedDB across reloads */
+  persistedInIndexedDb?: boolean;
   /** True when referencing a verified built-in catalog GLB */
   isBuiltInPreset?: boolean;
 }

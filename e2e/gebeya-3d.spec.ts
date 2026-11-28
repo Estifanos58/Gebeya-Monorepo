@@ -641,4 +641,55 @@ test.describe('Gebeya Marketplace — Model View Studio & Preserved 3D Viewers',
 
     expect(pageErrors).toEqual([]);
   });
+
+  test('Vendor monthly analytics charts (Revenue, Orders, Traffic), Product Comparison, Reviews/Q&A, and Model View search work end-to-end', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    // 1. Vendor Dashboard: Overview & Analytics monthly Rechart visualizations
+    await page.goto('/auth/login', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('demo-login-vendor').click();
+    await expect(page).toHaveURL(/\/vendor\/dashboard\/overview$/);
+    await expect(page.getByTestId('overview-monthly-trends')).toBeVisible();
+    await expect(page.getByTestId('rechart-monthly-revenue')).toBeVisible();
+    await expect(page.getByTestId('rechart-monthly-orders-traffic')).toBeVisible();
+    await expect(page.getByTestId('vendor-growth-kpi-card')).toBeVisible();
+    await expect(page.getByTestId('growth-kpi-line-chart')).toBeVisible();
+
+    await page.goto('/vendor/dashboard/analytics', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('analytics-monthly-trends-section')).toBeVisible();
+    await expect(page.getByTestId('vendor-growth-kpi-card')).toBeVisible();
+    await expect(page.getByTestId('rechart-monthly-traffic-channels')).toBeVisible();
+
+    // Switch 12M -> 6M and toggle Orders/Traffic legend series without errors
+    await page.getByTestId('monthly-window-6m').click();
+    await page.getByTestId('rechart-legend-3d').click();
+    await page.getByTestId('monthly-regenerate-btn').click();
+    await expect(page.getByTestId('analytics-combo-chart')).toBeVisible();
+    await expect(page.getByTestId('analytics-category-donut')).toBeVisible();
+    await expect(page.getByTestId('analytics-conversion-funnel')).toBeVisible();
+
+    // 2. Product Detail: Gallery toggle, Compare toggle, and Reviews / Q&A
+    await page.goto('/products/shemma-tailored-overcoat', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('product-reviews-qa')).toBeVisible();
+    await page.getByTestId('detail-compare-btn').click();
+
+    await page.goto('/products/entoto-burnished-chelsea-boot', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('detail-compare-btn').click();
+    await expect(page.getByTestId('floating-compare-bar')).toBeVisible();
+    await page.getByTestId('floating-compare-bar').getByRole('link', { name: /compare/i }).click();
+    await expect(page).toHaveURL(/\/compare$/);
+    await expect(page.getByTestId('compare-page')).toBeVisible();
+
+    // 3. Model View Studio: Catalog search filter works cleanly
+    await page.goto('/try-on', { waitUntil: 'domcontentloaded' });
+    const studioSearch = page.getByTestId('studio-catalog-search');
+    await expect(studioSearch).toBeVisible();
+    await studioSearch.fill('Boot');
+    await expect(page.getByTestId('studio-catalog-panel')).toContainText('Boot');
+
+    expect(pageErrors).toEqual([]);
+  });
 });

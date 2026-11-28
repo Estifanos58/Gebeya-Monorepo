@@ -4,6 +4,7 @@ import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { AuthStore } from '../services/auth-store';
 import { CartStore } from '../services/cart-store';
 import { CatalogRepository } from '../services/catalog';
+import { MarketplaceEngagementStore } from '../services/marketplace-engagement';
 import { PreferencesService } from '../services/preferences';
 import { ShowroomStore } from '../services/showroom-store';
 import { UserActivityStore } from '../services/user-activity';
@@ -253,6 +254,21 @@ import { VendorStudioStore } from '../services/vendor-studio-store';
             </a>
           }
 
+          @if (engagement.compareCount() > 0) {
+            <a
+              routerLink="/compare"
+              data-testid="topbar-compare-link"
+              class="hidden sm:inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-xl border border-[#B08948]/50 bg-[#FBF4E4] px-2.5 py-2 text-[11px] font-semibold text-[#5C4319] hover:border-[#B08948] transition-colors"
+              aria-label="Open side-by-side comparison"
+              [title]="prefs.t('compareProductsTitle')"
+            >
+              <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px] text-[#947034]">
+                compare_arrows
+              </mat-icon>
+              <span class="tabular-nums">{{ engagement.compareCount() }}</span>
+            </a>
+          }
+
           <button
             type="button"
             (click)="activity.toggleWishlistDrawer()"
@@ -411,6 +427,13 @@ import { VendorStudioStore } from '../services/vendor-studio-store';
               {{ prefs.t('savedWishlist') }} ({{ activity.wishlistCount() }})
             </button>
             <a
+              routerLink="/compare"
+              (click)="mobileMenuOpen.set(false)"
+              class="rounded-lg px-3 py-2.5 text-xs font-medium uppercase tracking-[0.12em] text-[#171513] hover:bg-[#171513]/5"
+            >
+              {{ prefs.t('compareProductsTitle') }} ({{ engagement.compareCount() }})
+            </a>
+            <a
               routerLink="/cart"
               (click)="mobileMenuOpen.set(false)"
               class="rounded-lg px-3 py-2.5 text-xs font-medium uppercase tracking-[0.12em] text-[#171513] hover:bg-[#171513]/5"
@@ -437,6 +460,7 @@ export class TopBar {
   protected readonly cart = inject(CartStore);
   protected readonly showroom = inject(ShowroomStore);
   protected readonly activity = inject(UserActivityStore);
+  protected readonly engagement = inject(MarketplaceEngagementStore);
   protected readonly prefs = inject(PreferencesService);
   protected readonly auth = inject(AuthStore);
   private readonly studio = inject(VendorStudioStore);

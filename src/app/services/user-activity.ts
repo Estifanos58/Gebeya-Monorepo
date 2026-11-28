@@ -1,26 +1,31 @@
 import { isPlatformBrowser } from '@angular/common';
-import { computed, inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
+import { computed, effect, inject, Injectable, PLATFORM_ID, signal, untracked } from '@angular/core';
 import { Product } from '../models/marketplace';
+import { AuthStore } from './auth-store';
 import { CatalogRepository } from './catalog';
 
-const WISHLIST_STORAGE_KEY = 'gebeya3d_wishlist_v1';
-const RECENTLY_VIEWED_STORAGE_KEY = 'gebeya3d_recently_viewed_v1';
+const WISHLIST_STORAGE_PREFIX = 'gebeya3d_wishlist_v1';
+const RECENTLY_VIEWED_STORAGE_PREFIX = 'gebeya3d_recently_viewed_v1';
 const MAX_RECENT_ITEMS = 10;
 
 @Injectable({ providedIn: 'root' })
 export class UserActivityStore {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly catalog = inject(CatalogRepository);
+  private readonly auth = inject(AuthStore);
+
+  private activeScope = 'guest';
 
   readonly wishlistIds = signal<string[]>([]);
   readonly recentlyViewedIds = signal<string[]>([]);
   readonly wishlistDrawerOpen = signal<boolean>(false);
 
   readonly wishlistProducts = computed<Product[]>(() => {
+    this.catalog.version();
     const list: Product[] = [];
     for (const id of this.wishlistIds()) {
       const p = this.catalog.getProductById(id);
-      if (p) list.push(p);
+      if (p && (!p.status || p.status === 'published')) list.push(p);
     }
     return list;
   });
@@ -28,16 +33,24 @@ export class UserActivityStore {
   readonly wishlistCount = computed<number>(() => this.wishlistProducts().length);
 
   readonly recentlyViewedProducts = computed<Product[]>(() => {
+    this.catalog.version();
     const list: Product[] = [];
     for (const id of this.recentlyViewedIds()) {
       const p = this.catalog.getProductById(id);
-      if (p) list.push(p);
+      if (p && (!p.status || p.status === 'published')) list.push(p);
     }
     return list;
   });
 
   constructor() {
-    this.hydrate();
+    this.activeScope = this.auth.currentUser()?.id ?? 'guest';
+    this.hydrate(this.activeScope);
+
+    effect(() => {
+      const nextScope = this.auth.currentUser()?.id ?? 'guest';
+      if (nextScope === this.activeScope) return;
+      untracked(() => this.handleScopeTransition(this.activeScope, nextScope));
+    });
   }
 
   isWishlisted(productId: string): boolean {
@@ -54,18 +67,24 @@ export class UserActivityStore {
       added = true;
       return [productId, ...ids];
     });
-    this.persistList(WISHLIST_STORAGE_KEY, this.wishlistIds());
+    this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope), this.wishlistIds());
     return added;
+  }
+
+  addToWishlist(productId: string): void {
+    if (this.wishlistIds().includes(productId)) return;
+    this.wishlistIds.update((ids) => [productId, ...ids]);
+    this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope), this.wishlistIds());
   }
 
   removeFromWishlist(productId: string): void {
     this.wishlistIds.update((ids) => ids.filter((id) => id !== productId));
-    this.persistList(WISHLIST_STORAGE_KEY, this.wishlistIds());
+    this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope), this.wishlistIds());
   }
 
   clearWishlist(): void {
     this.wishlistIds.set([]);
-    this.persistList(WISHLIST_STORAGE_KEY, []);
+    this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope), []);
   }
 
   openWishlistDrawer(): void {
@@ -86,18 +105,50 @@ export class UserActivityStore {
       const filtered = ids.filter((id) => id !== productId);
       return [productId, ...filtered].slice(0, MAX_RECENT_ITEMS);
     });
-    this.persistList(RECENTLY_VIEWED_STORAGE_KEY, this.recentlyViewedIds());
+    this.persistList(
+      this.scopedKey(RECENTLY_VIEWED_STORAGE_PREFIX, this.activeScope),
+      this.recentlyViewedIds(),
+    );
   }
 
   clearRecentlyViewed(): void {
     this.recentlyViewedIds.set([]);
-    this.persistList(RECENTLY_VIEWED_STORAGE_KEY, []);
+    this.persistList(this.scopedKey(RECENTLY_VIEWED_STORAGE_PREFIX, this.activeScope), []);
   }
 
-  private hydrate(): void {
+  private handleScopeTransition(prevScope: string, nextScope: string): void {
+    const guestWishlist = prevScope === 'guest' && nextScope !== 'guest' ? [...this.wishlistIds()] : [];
+    const guestRecent =
+      prevScope === 'guest' && nextScope !== 'guest' ? [...this.recentlyViewedIds()] : [];
+
+    this.activeScope = nextScope;
+    this.hydrate(nextScope);
+
+    if (guestWishlist.length > 0) {
+      const merged = Array.from(new Set([...guestWishlist, ...this.wishlistIds()]));
+      this.wishlistIds.set(merged);
+      this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, nextScope), merged);
+      this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, 'guest'), []);
+    }
+
+    if (guestRecent.length > 0) {
+      const mergedRecent = Array.from(new Set([...guestRecent, ...this.recentlyViewedIds()])).slice(
+        0,
+        MAX_RECENT_ITEMS,
+      );
+      this.recentlyViewedIds.set(mergedRecent);
+      this.persistList(this.scopedKey(RECENTLY_VIEWED_STORAGE_PREFIX, nextScope), mergedRecent);
+    }
+  }
+
+  private scopedKey(prefix: string, scope: string): string {
+    return scope === 'guest' ? prefix : `${prefix}::${scope}`;
+  }
+
+  private hydrate(scope: string): void {
     if (!isPlatformBrowser(this.platformId)) return;
-    this.wishlistIds.set(this.readList(WISHLIST_STORAGE_KEY));
-    this.recentlyViewedIds.set(this.readList(RECENTLY_VIEWED_STORAGE_KEY));
+    this.wishlistIds.set(this.readList(this.scopedKey(WISHLIST_STORAGE_PREFIX, scope)));
+    this.recentlyViewedIds.set(this.readList(this.scopedKey(RECENTLY_VIEWED_STORAGE_PREFIX, scope)));
   }
 
   private readList(key: string): string[] {

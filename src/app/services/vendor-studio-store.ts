@@ -23,6 +23,7 @@ import {
   VendorOrderSlice,
 } from '../models/platform';
 import { CatalogRepository } from './catalog';
+import { GlbBlobStorageService } from './glb-blob-storage';
 import { GlbValidatorService } from './glb-validator';
 import { INVENTORY_API } from './marketplace-api';
 
@@ -429,6 +430,7 @@ export class VendorStudioStore {
   private readonly catalog = inject(CatalogRepository);
   private readonly inventoryApi = inject(INVENTORY_API);
   private readonly glbValidator = inject(GlbValidatorService);
+  private readonly glbBlobStorage = inject(GlbBlobStorageService);
 
   private readonly seeded = this.seedGateway.getSeededOrders();
 
@@ -803,11 +805,14 @@ export class VendorStudioStore {
   ): Promise<Vendor3dAsset> {
     const buffer = await file.arrayBuffer();
     const report = this.glbValidator.validateBuffer(buffer, { kind });
+    const id = `asset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+    const savedInDb = await this.glbBlobStorage.saveBlob(id, file.name, buffer);
     const blobUrl = isPlatformBrowser(this.platformId)
-      ? URL.createObjectURL(file)
+      ? this.glbBlobStorage.registerObjectUrl(id, URL.createObjectURL(file))
       : `/assets/models/ceramic-amphora.glb`;
 
-    return this.registerValidatedAsset({
+    const asset = this.registerValidatedAsset({
+      id,
       vendorId,
       name: customName?.trim() || file.name.replace(/\.glb$/i, ''),
       filename: file.name,
@@ -816,7 +821,10 @@ export class VendorStudioStore {
       byteLength: buffer.byteLength,
       report,
       isLocalSessionBlob: true,
+      persistedInIndexedDb: savedInDb,
     });
+    this.persist();
+    return asset;
   }
 
   registerValidatedAssetFromBuffer(
@@ -836,10 +844,12 @@ export class VendorStudioStore {
       byteLength: buffer.byteLength,
       report,
       isLocalSessionBlob: assetUrl.startsWith('blob:'),
+      persistedInIndexedDb: false,
     });
   }
 
   private registerValidatedAsset(params: {
+    id?: string;
     vendorId: string;
     name: string;
     filename: string;
@@ -848,9 +858,12 @@ export class VendorStudioStore {
     byteLength: number;
     report: Vendor3dAsset['report'];
     isLocalSessionBlob: boolean;
+    persistedInIndexedDb?: boolean;
   }): Vendor3dAsset {
     const asset: Vendor3dAsset = {
-      id: `asset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      id:
+        params.id ??
+        `asset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
       vendorId: params.vendorId,
       name: params.name,
       filename: params.filename,
@@ -861,6 +874,7 @@ export class VendorStudioStore {
       linkedProductIds: [],
       uploadedAt: new Date().toISOString(),
       isLocalSessionBlob: params.isLocalSessionBlob,
+      persistedInIndexedDb: params.persistedInIndexedDb,
     };
 
     this.uploadedAssets.update((list) => [asset, ...list]);
@@ -920,6 +934,7 @@ export class VendorStudioStore {
         // Ignore
       }
     }
+    void this.glbBlobStorage.deleteBlob(assetId);
     this.uploadedAssets.update((list) => list.filter((a) => a.id !== assetId));
     this.persist();
   }
@@ -1184,6 +1199,34 @@ export class VendorStudioStore {
     return this.customerActivity().filter((a) => a.vendorId === vendorId);
   }
 
+  /**
+   * Separates real orders placed during the local browser session from seeded baseline demo orders
+   * so dashboards can transparently communicate simulated vs live session metrics.
+   */
+  getLiveOrderSummary(vendorId: string): {
+    liveOrderCount: number;
+    liveRevenueUsd: number;
+    seededOrderCount: number;
+    seededRevenueUsd: number;
+  } {
+    const seededIds = new Set(this.seeded.vendorSlices.map((s) => s.sliceId));
+    let liveOrderCount = 0;
+    let liveRevenueUsd = 0;
+    let seededOrderCount = 0;
+    let seededRevenueUsd = 0;
+    for (const slice of this.getOrdersForVendor(vendorId)) {
+      if (slice.status === 'cancelled') continue;
+      if (seededIds.has(slice.sliceId)) {
+        seededOrderCount += 1;
+        seededRevenueUsd += slice.subtotal;
+      } else {
+        liveOrderCount += 1;
+        liveRevenueUsd += slice.subtotal;
+      }
+    }
+    return { liveOrderCount, liveRevenueUsd, seededOrderCount, seededRevenueUsd };
+  }
+
   private hydrate(): void {
     if (!isPlatformBrowser(this.platformId)) return;
     try {
@@ -1206,19 +1249,58 @@ export class VendorStudioStore {
         this.customerActivity.set(parsed.activity);
       }
       if (Array.isArray(parsed.customAssets)) {
-        // Blob URLs expire on full reload; map them cleanly to fallback sample GLB while preserving validation report
-        this.uploadedAssets.set(
-          parsed.customAssets.map((a) => ({
-            ...a,
-            assetUrl: a.assetUrl.startsWith('blob:')
-              ? '/assets/models/ceramic-amphora.glb'
-              : a.assetUrl,
-            isLocalSessionBlob: false,
-          })),
+        const initialAssets = parsed.customAssets.map((a) => ({
+          ...a,
+          assetUrl: a.assetUrl.startsWith('blob:')
+            ? '/assets/models/ceramic-amphora.glb'
+            : a.assetUrl,
+          isLocalSessionBlob: false,
+        }));
+        this.uploadedAssets.set(initialAssets);
+
+        // Asynchronously restore real uploaded GLB binaries from IndexedDB across reloads
+        const toRestore = parsed.customAssets.filter(
+          (a) => a.persistedInIndexedDb || a.assetUrl.startsWith('blob:'),
         );
+        if (toRestore.length > 0) {
+          void this.rehydratePersistedGlbs(toRestore);
+        }
       }
     } catch {
       // Ignore malformed storage
+    }
+  }
+
+  private async rehydratePersistedGlbs(assets: readonly Vendor3dAsset[]): Promise<void> {
+    for (const asset of assets) {
+      const restoredUrl = await this.glbBlobStorage.loadObjectUrl(asset.id);
+      if (!restoredUrl) continue;
+
+      this.uploadedAssets.update((list) =>
+        list.map((item) =>
+          item.id === asset.id
+            ? {
+                ...item,
+                assetUrl: restoredUrl,
+                isLocalSessionBlob: true,
+                persistedInIndexedDb: true,
+              }
+            : item,
+        ),
+      );
+
+      // Re-link any live catalog products (published or draft) referencing this persisted vendor 3D asset
+      for (const product of this.catalog.getVendorProductsAllStatuses(asset.vendorId)) {
+        if (product.vendorAssetId === asset.id) {
+          this.catalog.upsertProduct({
+            ...product,
+            modelUrl: restoredUrl,
+            displayModelUrl: restoredUrl,
+            lodModelUrl: restoredUrl,
+            lodDisplayModelUrl: restoredUrl,
+          });
+        }
+      }
     }
   }
 

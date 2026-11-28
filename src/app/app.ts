@@ -4,6 +4,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { filter, map, startWith } from 'rxjs';
 import { CartDrawer } from './components/cart-drawer';
+import { CompareBar } from './components/compare-bar';
 import { GlobalSearch } from './components/global-search';
 import { ProductDrawer } from './components/product-drawer';
 import { SiteFooter } from './components/site-footer';
@@ -22,6 +23,7 @@ import { ShowroomStore } from './services/showroom-store';
     CartDrawer,
     GlobalSearch,
     WishlistDrawer,
+    CompareBar,
   ],
   templateUrl: './app.html',
   styleUrl: './app.css',
