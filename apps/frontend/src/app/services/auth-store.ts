@@ -1,0 +1,704 @@
+import { isPlatformBrowser } from '@angular/common';
+import { computed, inject, Injectable, InjectionToken, PLATFORM_ID, signal } from '@angular/core';
+import { Vendor } from '../models/marketplace';
+import {
+  AccountRole,
+  AuthUser,
+  SavedAddress,
+  StoredCredentialUser,
+  VendorApplication,
+} from '../models/platform';
+import { CatalogRepository } from './catalog';
+
+const AUTH_STORAGE_KEY = 'gebeya3d_auth_platform_v1';
+
+export interface AuthResult {
+  ok: boolean;
+  error?: string;
+  user?: AuthUser;
+}
+
+export interface SignupPayload {
+  name: string;
+  email: string;
+  password: string;
+  phone: string;
+  role: AccountRole;
+}
+
+export interface AuthApiGateway {
+  readonly isRemote: boolean;
+  getSeededUsers(): StoredCredentialUser[];
+  getSeededApplications(): VendorApplication[];
+}
+
+export const DEMO_CUSTOMER_EMAIL = 'selam.customer@gebeya.demo';
+export const DEMO_VENDOR_EMAIL = 'atelier.vendor@gebeya.demo';
+export const DEMO_PENDING_VENDOR_EMAIL = 'pending.vendor@gebeya.demo';
+
+function makeInitials(name: string): string {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'GB';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function makeSlug(text: string): string {
+  return (
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || `house-${Date.now().toString(36)}`
+  );
+}
+
+const SEEDED_USERS: StoredCredentialUser[] = [
+  {
+    id: 'user-demo-customer',
+    name: 'Selamawit Bekele',
+    email: DEMO_CUSTOMER_EMAIL,
+    password: 'gebeya2026',
+    phone: '+251 911 482 190',
+    role: 'customer',
+    avatarInitials: 'SB',
+    joinedAt: '2025-09-14T09:30:00Z',
+    savedAddresses: [
+      {
+        id: 'addr-bole-home',
+        label: 'Home Residence',
+        recipient: 'Selamawit Bekele',
+        phone: '+251 911 482 190',
+        city: 'Addis Ababa',
+        subCity: 'Bole',
+        streetAddress: 'Bole Medhanialem Road, Residence 14B',
+        postalCode: '1000',
+        isDefault: true,
+      },
+      {
+        id: 'addr-kazanchis-studio',
+        label: 'Architecture Office',
+        recipient: 'Selamawit Bekele',
+        phone: '+251 911 482 190',
+        city: 'Addis Ababa',
+        subCity: 'Kirkos / Kazanchis',
+        streetAddress: 'ECA Avenue, Atlas Tower Suite 602',
+        postalCode: '1000',
+        isDefault: false,
+      },
+    ],
+  },
+  {
+    id: 'user-demo-vendor',
+    name: 'Dawit Haile (Addis Atelier)',
+    email: DEMO_VENDOR_EMAIL,
+    password: 'gebeya2026',
+    phone: '+251 911 820 441',
+    role: 'vendor',
+    vendorId: 'vendor-addis-atelier',
+    avatarInitials: 'AA',
+    joinedAt: '2025-01-12T08:00:00Z',
+    savedAddresses: [
+      {
+        id: 'addr-addis-atelier-hq',
+        label: 'Atelier Dispatch',
+        recipient: 'Dawit Haile',
+        phone: '+251 911 820 441',
+        city: 'Addis Ababa',
+        subCity: 'Bole',
+        streetAddress: 'Cameroon Street, House 28, Addis Atelier',
+        postalCode: '1000',
+        isDefault: true,
+      },
+    ],
+  },
+  {
+    id: 'user-demo-pending',
+    name: 'Mekdes Tesfaye',
+    email: DEMO_PENDING_VENDOR_EMAIL,
+    password: 'gebeya2026',
+    phone: '+251 912 339 704',
+    role: 'vendor',
+    avatarInitials: 'MT',
+    joinedAt: '2026-04-02T11:15:00Z',
+    savedAddresses: [
+      {
+        id: 'addr-mekdes-studio',
+        label: 'Weaving Workshop',
+        recipient: 'Mekdes Tesfaye',
+        phone: '+251 912 339 704',
+        city: 'Addis Ababa',
+        subCity: 'Yeka',
+        streetAddress: 'Entoto Foothills Craft Compound, Studio 4',
+        postalCode: '1000',
+        isDefault: true,
+      },
+    ],
+  },
+];
+
+const SEEDED_APPLICATIONS: VendorApplication[] = [
+  {
+    id: 'app-addis-atelier',
+    userId: 'user-demo-vendor',
+    storeName: 'Addis Atelier',
+    storeSlug: 'addis-atelier',
+    origin: 'Addis Ababa',
+    founded: '2019',
+    tagline: 'Architectural Ethiopian tailoring & hand-loomed highland textiles',
+    description:
+      'Architectural tailoring and contemporary shemma-inspired silhouettes woven in Addis Ababa using highland cotton and silk.',
+    categories: ['fashion'],
+    email: DEMO_VENDOR_EMAIL,
+    phone: '+251 911 820 441',
+    businessRegNumber: 'ET-AA-2019-48102',
+    leadTimeDays: 3,
+    returnPolicy: 'Complimentary 14-day unworn exchange or atelier tailoring adjustment.',
+    primaryColor: '#25211E',
+    secondaryColor: '#C5A265',
+    logoUrl: '/assets/products/shemma-overcoat.jpg',
+    bannerUrl: '/assets/products/shemma-overcoat.jpg',
+    showroomTemplate: 'fashion',
+    status: 'approved',
+    submittedAt: '2025-01-10T10:00:00Z',
+    reviewedAt: '2025-01-12T08:00:00Z',
+    vendorId: 'vendor-addis-atelier',
+  },
+  {
+    id: 'app-entoto-silk-loom',
+    userId: 'user-demo-pending',
+    storeName: 'Entoto Loom & Clay',
+    storeSlug: 'entoto-loom-clay',
+    origin: 'Addis Ababa · Entoto',
+    founded: '2024',
+    tagline: 'Hand-spun cotton resortwear and kiln-fired highland table vessels',
+    description:
+      'Small-batch textiles and stoneware crafted at the Entoto foothills, uniting natural mineral dyes with architectural homeware.',
+    categories: ['fashion', 'home-objects'],
+    email: DEMO_PENDING_VENDOR_EMAIL,
+    phone: '+251 912 339 704',
+    businessRegNumber: 'ET-AA-2024-91044',
+    leadTimeDays: 4,
+    returnPolicy: '14-day return window for unworn garments and intact ceramic editions.',
+    primaryColor: '#2C241E',
+    secondaryColor: '#B8874D',
+    logoUrl: '/assets/products/ceramic-amphora.jpg',
+    bannerUrl: '/assets/products/ceramic-amphora.jpg',
+    showroomTemplate: 'general-retail',
+    status: 'pending_review',
+    submittedAt: '2026-04-02T11:25:00Z',
+  },
+];
+
+@Injectable({ providedIn: 'root' })
+export class LocalMockAuthGateway implements AuthApiGateway {
+  readonly isRemote = false;
+
+  getSeededUsers(): StoredCredentialUser[] {
+    return SEEDED_USERS.map((u) => ({
+      ...u,
+      savedAddresses: u.savedAddresses.map((a) => ({ ...a })),
+    }));
+  }
+
+  getSeededApplications(): VendorApplication[] {
+    return SEEDED_APPLICATIONS.map((a) => ({ ...a, categories: [...a.categories] }));
+  }
+}
+
+export const AUTH_API = new InjectionToken<AuthApiGateway>('AUTH_API', {
+  providedIn: 'root',
+  factory: () => inject(LocalMockAuthGateway),
+});
+
+interface StoredAuthState {
+  currentUserId: string | null;
+  users: StoredCredentialUser[];
+  applications: VendorApplication[];
+}
+
+function stripPassword(user: StoredCredentialUser): AuthUser {
+  const { password: _ignored, ...safe } = user;
+  void _ignored;
+  return safe;
+}
+
+@Injectable({ providedIn: 'root' })
+export class AuthStore {
+  private readonly platformId = inject(PLATFORM_ID);
+  private readonly authApi = inject(AUTH_API);
+  private readonly catalog = inject(CatalogRepository);
+
+  private readonly users = signal<StoredCredentialUser[]>(this.authApi.getSeededUsers());
+  private readonly currentUserId = signal<string | null>(null);
+  readonly applications = signal<VendorApplication[]>(this.authApi.getSeededApplications());
+
+  readonly currentUser = computed<AuthUser | null>(() => {
+    const id = this.currentUserId();
+    if (!id) return null;
+    const found = this.users().find((u) => u.id === id);
+    return found ? stripPassword(found) : null;
+  });
+
+  readonly isAuthenticated = computed<boolean>(() => this.currentUser() !== null);
+  readonly isVendor = computed<boolean>(() => this.currentUser()?.role === 'vendor');
+  readonly isCustomer = computed<boolean>(() => this.currentUser()?.role === 'customer');
+
+  readonly currentApplication = computed<VendorApplication | null>(() => {
+    const user = this.currentUser();
+    if (!user) return null;
+    return this.applications().find((app) => app.userId === user.id) ?? null;
+  });
+
+  readonly activeVendor = computed<Vendor | null>(() => {
+    this.catalog.version();
+    const user = this.currentUser();
+    if (!user?.vendorId) return null;
+    return this.catalog.getVendorById(user.vendorId) ?? null;
+  });
+
+  readonly isApprovedVendor = computed<boolean>(() => {
+    const user = this.currentUser();
+    return Boolean(user && user.role === 'vendor' && user.vendorId && this.activeVendor());
+  });
+
+  readonly hasPendingApplication = computed<boolean>(() => {
+    const app = this.currentApplication();
+    return Boolean(app && app.status !== 'approved');
+  });
+
+  readonly defaultAddress = computed<SavedAddress | null>(() => {
+    const user = this.currentUser();
+    if (!user || user.savedAddresses.length === 0) return null;
+    return user.savedAddresses.find((a) => a.isDefault) ?? user.savedAddresses[0];
+  });
+
+  constructor() {
+    this.hydrate();
+  }
+
+  private readonly pendingResetCodes = new Map<
+    string,
+    { code: string; expiresAt: number }
+  >();
+
+  signIn(email: string, password: string): AuthResult {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !password) {
+      return {
+        ok: false,
+        error: 'Please enter both your email address and password.',
+      };
+    }
+    const found = this.users().find(
+      (u) => u.email.toLowerCase() === normalizedEmail && u.password === password,
+    );
+    if (!found) {
+      return {
+        ok: false,
+        error: 'Invalid email or password. Use a demo account below or check your credentials.',
+      };
+    }
+    this.currentUserId.set(found.id);
+    this.persist();
+    return { ok: true, user: stripPassword(found) };
+  }
+
+  signInAsDemo(preset: 'customer' | 'vendor' | 'pending-vendor'): AuthResult {
+    const targetEmail =
+      preset === 'customer'
+        ? DEMO_CUSTOMER_EMAIL
+        : preset === 'vendor'
+          ? DEMO_VENDOR_EMAIL
+          : DEMO_PENDING_VENDOR_EMAIL;
+    const found = this.users().find((u) => u.email.toLowerCase() === targetEmail);
+    if (!found) {
+      return { ok: false, error: 'Demo profile unavailable.' };
+    }
+    this.currentUserId.set(found.id);
+    this.persist();
+    return { ok: true, user: stripPassword(found) };
+  }
+
+  signUp(payload: SignupPayload): AuthResult {
+    const normalizedEmail = payload.email.trim().toLowerCase();
+    const trimmedName = payload.name.trim();
+    if (trimmedName.length < 2) {
+      return {
+        ok: false,
+        error: 'Please provide your full name (at least 2 characters).',
+      };
+    }
+    if (!normalizedEmail || !normalizedEmail.includes('@')) {
+      return {
+        ok: false,
+        error: 'Please provide a valid email address.',
+      };
+    }
+    if (payload.password.length < 6) {
+      return {
+        ok: false,
+        error: 'Password must be at least 6 characters long.',
+      };
+    }
+    if (this.users().some((u) => u.email.toLowerCase() === normalizedEmail)) {
+      return {
+        ok: false,
+        error: 'An account with this email already exists. Please sign in instead.',
+      };
+    }
+    const newUser: StoredCredentialUser = {
+      id: `user-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      name: trimmedName,
+      email: normalizedEmail,
+      password: payload.password,
+      phone: payload.phone.trim() || '+251 911 000 000',
+      role: payload.role,
+      avatarInitials: makeInitials(trimmedName),
+      joinedAt: new Date().toISOString(),
+      savedAddresses: [],
+    };
+    this.users.update((list) => [newUser, ...list]);
+    this.currentUserId.set(newUser.id);
+    this.persist();
+    return { ok: true, user: stripPassword(newUser) };
+  }
+
+  requestPasswordReset(email: string): { ok: boolean; error?: string; resetCode?: string } {
+    const normalized = email.trim().toLowerCase();
+    const exists = this.users().some((u) => u.email.toLowerCase() === normalized);
+    if (!exists) {
+      return {
+        ok: false,
+        error: 'No Gebeya account was found for this email address.',
+      };
+    }
+    const suffix = String(Math.floor(1000 + Math.random() * 9000));
+    const resetCode = `GBY-${suffix}`;
+    this.pendingResetCodes.set(normalized, {
+      code: resetCode,
+      expiresAt: Date.now() + 15 * 60 * 1000,
+    });
+    return { ok: true, resetCode };
+  }
+
+  completePasswordReset(email: string, newPassword: string, verificationCode?: string): AuthResult {
+    const normalized = email.trim().toLowerCase();
+    if (newPassword.length < 6) {
+      return { ok: false, error: 'New password must be at least 6 characters long.' };
+    }
+
+    const pending = this.pendingResetCodes.get(normalized);
+    if (verificationCode !== undefined) {
+      if (!pending) {
+        return { ok: false, error: 'Please request a verification code first.' };
+      }
+      if (Date.now() > pending.expiresAt) {
+        this.pendingResetCodes.delete(normalized);
+        return { ok: false, error: 'Verification code expired. Please request a new code.' };
+      }
+      if (verificationCode.trim().toUpperCase() !== pending.code) {
+        return { ok: false, error: 'Verification code does not match.' };
+      }
+    }
+
+    let updatedUser: StoredCredentialUser | null = null;
+    this.users.update((list) =>
+      list.map((u) => {
+        if (u.email.toLowerCase() !== normalized) return u;
+        updatedUser = { ...u, password: newPassword };
+        return updatedUser;
+      }),
+    );
+    if (!updatedUser) {
+      return { ok: false, error: 'Account could not be located.' };
+    }
+    this.pendingResetCodes.delete(normalized);
+    this.persist();
+    return { ok: true, user: stripPassword(updatedUser) };
+  }
+
+  changePassword(currentPassword: string, newPassword: string): AuthResult {
+    const current = this.currentUser();
+    if (!current) return { ok: false, error: 'Not signed in.' };
+    if (newPassword.length < 6) {
+      return { ok: false, error: 'New password must be at least 6 characters long.' };
+    }
+    const fullRecord = this.users().find((u) => u.id === current.id);
+    if (!fullRecord || fullRecord.password !== currentPassword) {
+      return { ok: false, error: 'Current password is incorrect.' };
+    }
+    let updated: StoredCredentialUser | null = null;
+    this.users.update((list) =>
+      list.map((u) => {
+        if (u.id !== current.id) return u;
+        updated = { ...u, password: newPassword };
+        return updated;
+      }),
+    );
+    this.persist();
+    return updated ? { ok: true, user: stripPassword(updated) } : { ok: false };
+  }
+
+  signOut(): void {
+    this.currentUserId.set(null);
+    this.persist();
+  }
+
+  updateProfile(patch: { name: string; email: string; phone: string }): AuthResult {
+    const current = this.currentUser();
+    if (!current) return { ok: false, error: 'Not signed in.' };
+    const normalizedEmail = patch.email.trim().toLowerCase();
+    const duplicate = this.users().some(
+      (u) => u.id !== current.id && u.email.toLowerCase() === normalizedEmail,
+    );
+    if (duplicate) {
+      return { ok: false, error: 'Another account already uses this email address.' };
+    }
+    let updated: StoredCredentialUser | null = null;
+    this.users.update((list) =>
+      list.map((u) => {
+        if (u.id !== current.id) return u;
+        updated = {
+          ...u,
+          name: patch.name.trim(),
+          email: normalizedEmail,
+          phone: patch.phone.trim(),
+          avatarInitials: makeInitials(patch.name),
+        };
+        return updated;
+      }),
+    );
+    this.persist();
+    return updated ? { ok: true, user: stripPassword(updated) } : { ok: false };
+  }
+
+  saveAddress(address: Omit<SavedAddress, 'id'> & { id?: string }): SavedAddress | null {
+    const current = this.currentUser();
+    if (!current) return null;
+    const id = address.id ?? `addr-${Date.now().toString(36)}`;
+    let saved: SavedAddress | null = null;
+
+    this.users.update((list) =>
+      list.map((u) => {
+        if (u.id !== current.id) return u;
+        const exists = u.savedAddresses.some((a) => a.id === id);
+        const makeDefault = address.isDefault || u.savedAddresses.length === 0;
+        const nextEntry: SavedAddress = {
+          id,
+          label: address.label.trim(),
+          recipient: address.recipient.trim(),
+          phone: address.phone.trim(),
+          city: address.city.trim(),
+          subCity: address.subCity.trim(),
+          streetAddress: address.streetAddress.trim(),
+          postalCode: address.postalCode?.trim() || undefined,
+          isDefault: makeDefault,
+        };
+        saved = nextEntry;
+        const base = exists
+          ? u.savedAddresses.map((a) => (a.id === id ? nextEntry : a))
+          : [...u.savedAddresses, nextEntry];
+        const normalized = makeDefault
+          ? base.map((a) => ({ ...a, isDefault: a.id === id }))
+          : base;
+        return { ...u, savedAddresses: normalized };
+      }),
+    );
+    this.persist();
+    return saved;
+  }
+
+  setDefaultAddress(addressId: string): void {
+    const current = this.currentUser();
+    if (!current) return;
+    this.users.update((list) =>
+      list.map((u) => {
+        if (u.id !== current.id) return u;
+        return {
+          ...u,
+          savedAddresses: u.savedAddresses.map((a) => ({
+            ...a,
+            isDefault: a.id === addressId,
+          })),
+        };
+      }),
+    );
+    this.persist();
+  }
+
+  deleteAddress(addressId: string): void {
+    const current = this.currentUser();
+    if (!current) return;
+    this.users.update((list) =>
+      list.map((u) => {
+        if (u.id !== current.id) return u;
+        const filtered = u.savedAddresses.filter((a) => a.id !== addressId);
+        if (filtered.length > 0 && !filtered.some((a) => a.isDefault)) {
+          filtered[0] = { ...filtered[0], isDefault: true };
+        }
+        return { ...u, savedAddresses: filtered };
+      }),
+    );
+    this.persist();
+  }
+
+  /**
+   * Submits a new vendor onboarding application (puts user in `pending_review` state).
+   */
+  submitVendorApplication(
+    draft: Omit<VendorApplication, 'id' | 'userId' | 'status' | 'submittedAt' | 'storeSlug'> & {
+      storeSlug?: string;
+    },
+  ): VendorApplication | null {
+    const current = this.currentUser();
+    if (!current) return null;
+
+    const existing = this.applications().find((a) => a.userId === current.id);
+    const storeSlug = makeSlug(draft.storeSlug || draft.storeName);
+    const nextApp: VendorApplication = {
+      ...draft,
+      id: existing?.id ?? `app-${Date.now().toString(36)}`,
+      userId: current.id,
+      storeSlug,
+      status: 'pending_review',
+      submittedAt: new Date().toISOString(),
+    };
+
+    this.applications.update((apps) => {
+      const others = apps.filter((a) => a.userId !== current.id);
+      return [nextApp, ...others];
+    });
+
+    // Upgrade account role to vendor so onboarding/status navigation reflects application
+    this.users.update((list) =>
+      list.map((u) => (u.id === current.id ? { ...u, role: 'vendor' } : u)),
+    );
+    this.persist();
+    return nextApp;
+  }
+
+  /**
+   * Instant Demo Approve action: transitions a pending application to `approved`,
+   * provisions a live Vendor storefront in CatalogRepository, and links it to the user.
+   */
+  approveCurrentApplicationDemo(): Vendor | null {
+    const current = this.currentUser();
+    const app = this.currentApplication();
+    if (!current || !app) return null;
+
+    const existingSlugConflict = this.catalog.getVendorBySlug(app.storeSlug);
+    const uniqueSlug =
+      existingSlugConflict && existingSlugConflict.id !== app.vendorId
+        ? `${app.storeSlug}-${Date.now().toString(36).slice(-3)}`
+        : app.storeSlug;
+    const vendorId = app.vendorId ?? `vendor-${uniqueSlug}`;
+
+    const liveVendor: Vendor = {
+      id: vendorId,
+      slug: uniqueSlug,
+      name: app.storeName,
+      description: app.description,
+      tagline: app.tagline,
+      origin: app.origin,
+      founded: app.founded || '2026',
+      logoUrl: app.logoUrl || '/assets/products/shemma-overcoat.jpg',
+      bannerUrl: app.bannerUrl || '/assets/products/ceramic-amphora.jpg',
+      categories: app.categories.length > 0 ? [...app.categories] : ['fashion'],
+      primaryColor: app.primaryColor || '#25211E',
+      secondaryColor: app.secondaryColor || '#B08948',
+      showroomEnabled: true,
+      showroomTemplate: app.showroomTemplate,
+      featuredProductIds: [],
+      isFeaturedInAtrium: false,
+      rating: 4.9,
+      verified: true,
+      verificationNote: 'Approved locally via Gebeya Demo Onboarding',
+      createdAt: new Date().toISOString().slice(0, 10),
+      email: app.email,
+      phone: app.phone,
+      businessRegNumber: app.businessRegNumber,
+      leadTimeDays: app.leadTimeDays,
+      returnPolicy: app.returnPolicy,
+    };
+
+    const created = this.catalog.upsertVendor(liveVendor);
+
+    this.applications.update((apps) =>
+      apps.map((a) =>
+        a.id === app.id
+          ? {
+              ...a,
+              status: 'approved',
+              storeSlug: uniqueSlug,
+              vendorId: created.id,
+              reviewedAt: new Date().toISOString(),
+            }
+          : a,
+      ),
+    );
+
+    this.users.update((list) =>
+      list.map((u) =>
+        u.id === current.id ? { ...u, role: 'vendor', vendorId: created.id } : u,
+      ),
+    );
+    this.persist();
+    return created;
+  }
+
+  private hydrate(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    try {
+      const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Partial<StoredAuthState>;
+      if (Array.isArray(parsed.users) && parsed.users.length > 0) {
+        // Ensure seeded demo accounts remain available alongside newly signed-up accounts
+        const byEmail = new Map<string, StoredCredentialUser>();
+        for (const seed of this.authApi.getSeededUsers()) {
+          byEmail.set(seed.email.toLowerCase(), seed);
+        }
+        for (const saved of parsed.users) {
+          if (saved && typeof saved.email === 'string') {
+            byEmail.set(saved.email.toLowerCase(), saved);
+          }
+        }
+        this.users.set(Array.from(byEmail.values()));
+      }
+      if (Array.isArray(parsed.applications) && parsed.applications.length > 0) {
+        const byId = new Map<string, VendorApplication>();
+        for (const seed of this.authApi.getSeededApplications()) {
+          byId.set(seed.id, seed);
+        }
+        for (const saved of parsed.applications) {
+          if (saved && typeof saved.id === 'string') {
+            byId.set(saved.id, saved);
+          }
+        }
+        this.applications.set(Array.from(byId.values()));
+      }
+      if (typeof parsed.currentUserId === 'string') {
+        this.currentUserId.set(parsed.currentUserId);
+      }
+    } catch {
+      // Ignore malformed auth storage
+    }
+  }
+
+  private persist(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    try {
+      const payload: StoredAuthState = {
+        currentUserId: this.currentUserId(),
+        users: this.users(),
+        applications: this.applications(),
+      };
+      window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+}

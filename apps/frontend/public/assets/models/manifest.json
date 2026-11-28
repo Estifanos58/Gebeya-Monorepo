@@ -1,0 +1,113 @@
+{
+  "assetVersion": "2.0.0",
+  "basePath": "/assets",
+  "folders": {
+    "models": "/assets/models",
+    "decoders": "/assets/decoders",
+    "products": "/assets/products",
+    "textures": "/assets/textures",
+    "environments": "/assets/environments"
+  },
+  "registerUrl": "/assets/models/asset-register.json",
+  "totalGlbModels": 12,
+  "totalLodModels": 12,
+  "proceduralFallbacksEnabled": true,
+  "models": [
+    {
+      "name": "Shemma Tailored Overcoat",
+      "category": "fashion",
+      "url": "/assets/models/shemma-overcoat.glb",
+      "lodUrl": "/assets/models/shemma-overcoat.lod.glb",
+      "spdxId": "CC0-1.0",
+      "fileSizeBytes": 83836
+    },
+    {
+      "name": "Obsidian Architectural Blazer",
+      "category": "fashion",
+      "url": "/assets/models/obsidian-blazer.glb",
+      "lodUrl": "/assets/models/obsidian-blazer.lod.glb",
+      "spdxId": "CC0-1.0",
+      "fileSizeBytes": 63436
+    },
+    {
+      "name": "Lalibela Architectural Tote",
+      "category": "leather-goods",
+      "url": "/assets/models/saddle-tote.glb",
+      "lodUrl": "/assets/models/saddle-tote.lod.glb",
+      "spdxId": "CC0-1.0",
+      "fileSizeBytes": 33604
+    },
+    {
+      "name": "Heritage Leather Weekender",
+      "category": "leather-goods",
+      "url": "/assets/models/travel-weekender.glb",
+      "lodUrl": "/assets/models/travel-weekender.lod.glb",
+      "spdxId": "CC0-1.0",
+      "fileSizeBytes": 64720
+    },
+    {
+      "name": "Entoto Burnished Chelsea Boot",
+      "category": "footwear",
+      "url": "/assets/models/chelsea-boot.glb",
+      "lodUrl": "/assets/models/chelsea-boot.lod.glb",
+      "spdxId": "CC0-1.0",
+      "fileSizeBytes": 52568
+    },
+    {
+      "name": "Alabaster Court Sneaker",
+      "category": "footwear",
+      "url": "/assets/models/court-sneaker.glb",
+      "lodUrl": "/assets/models/court-sneaker.lod.glb",
+      "spdxId": "CC0-1.0",
+      "fileSizeBytes": 63512
+    },
+    {
+      "name": "Solstice Sculpted Gold Cuff",
+      "category": "fine-jewelry",
+      "url": "/assets/models/solstice-cuff.glb",
+      "lodUrl": "/assets/models/solstice-cuff.lod.glb",
+      "spdxId": "CC0-1.0",
+      "fileSizeBytes": 42612
+    },
+    {
+      "name": "Axum Onyx Signet Ring",
+      "category": "fine-jewelry",
+      "url": "/assets/models/onyx-signet-ring.glb",
+      "lodUrl": "/assets/models/onyx-signet-ring.lod.glb",
+      "spdxId": "CC0-1.0",
+      "fileSizeBytes": 33964
+    },
+    {
+      "name": "Rift Stoneware Amphora",
+      "category": "home-objects",
+      "url": "/assets/models/ceramic-amphora.glb",
+      "lodUrl": "/assets/models/ceramic-amphora.lod.glb",
+      "spdxId": "CC0-1.0",
+      "fileSizeBytes": 68664
+    },
+    {
+      "name": "Sculpted Travertine Bowl Set",
+      "category": "home-objects",
+      "url": "/assets/models/travertine-bowl-set.glb",
+      "lodUrl": "/assets/models/travertine-bowl-set.lod.glb",
+      "spdxId": "CC0-1.0",
+      "fileSizeBytes": 41568
+    },
+    {
+      "name": "Aurelius Brass Automatic Watch",
+      "category": "accessories",
+      "url": "/assets/models/atelier-timepiece.glb",
+      "lodUrl": "/assets/models/atelier-timepiece.lod.glb",
+      "spdxId": "CC0-1.0",
+      "fileSizeBytes": 41384
+    },
+    {
+      "name": "Horizon Acetate Sunglasses",
+      "category": "accessories",
+      "url": "/assets/models/horizon-sunglasses.glb",
+      "lodUrl": "/assets/models/horizon-sunglasses.lod.glb",
+      "spdxId": "CC0-1.0",
+      "fileSizeBytes": 42224
+    }
+  ]
+}
