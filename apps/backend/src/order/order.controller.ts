@@ -17,17 +17,31 @@ class CheckoutDto {
 
   @IsOptional()
   @IsString()
+  fullName?: string;
+
+  @IsOptional()
+  @IsString()
   email?: string;
 
   @IsOptional()
   @IsString()
   city?: string;
 
+  @IsOptional()
   @IsString()
-  deliveryAddress: string;
+  deliveryAddress?: string;
 
+  @IsOptional()
   @IsString()
-  contactInfo: string;
+  address?: string;
+
+  @IsOptional()
+  @IsString()
+  contactInfo?: string;
+
+  @IsOptional()
+  @IsString()
+  phone?: string;
 
   @IsOptional()
   @IsString()
@@ -56,7 +70,15 @@ export class OrderController {
   @Post()
   @ApiOperation({ summary: 'Create a multi-vendor customer order from cart with atomic stock reservation' })
   async createOrder(@Body() body: CheckoutDto, @Req() req: Request) {
-    return this.orderService.createMultiVendorOrder(req.user!, body);
+    return this.orderService.createMultiVendorOrder(req.user!, {
+      cartId: body.cartId,
+      recipient: body.recipient ?? body.fullName,
+      email: body.email,
+      city: body.city,
+      deliveryAddress: body.deliveryAddress ?? body.address ?? '',
+      contactInfo: body.contactInfo ?? body.phone ?? '',
+      deliveryNotes: body.deliveryNotes,
+    });
   }
 
   @Get()
@@ -73,6 +95,13 @@ export class OrderController {
     @Query('status') status?: OrderFulfillmentStatus,
   ) {
     return this.orderService.getVendorOrders(req.userId!, status);
+  }
+
+  @Get('delivery/shipments')
+  @Roles([UserRole.DELIVERY, UserRole.ADMIN])
+  @ApiOperation({ summary: 'List packed/shipped/delivered slices for delivery personnel' })
+  async getDeliveryShipments(@Query('status') status?: OrderFulfillmentStatus) {
+    return this.orderService.getDeliveryShipments(status);
   }
 
   @Patch('vendor/:sliceId/status')

@@ -195,6 +195,8 @@ export class AuthController {
       throw new UnauthorizedException('Current password is incorrect');
     }
     cred.password = await hashedPassword(body.newPassword);
+    cred.refreshToken = null;
+    cred.refreshTokenExpiresAt = null;
     await this.credRepo.save(cred);
     return { message: 'Password updated successfully' };
   }

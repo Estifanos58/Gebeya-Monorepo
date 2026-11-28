@@ -3,6 +3,12 @@ import { computed, effect, inject, Injectable, InjectionToken, PLATFORM_ID, sign
 import { Product } from '../models/marketplace';
 import { AuthStore } from './auth-store';
 import { CatalogRepository } from './catalog';
+import { ApiClientService } from './api-client.service';
+import {
+  ApiEnvelope,
+  QuestionsResponse,
+  ReviewsResponse,
+} from '../models/api-contracts';
 
 const COMPARE_STORAGE_PREFIX = 'gebeya3d_compare_v1';
 const REVIEWS_STORAGE_KEY = 'gebeya3d_reviews_v1';
@@ -142,6 +148,7 @@ export class MarketplaceEngagementStore {
   private readonly catalog = inject(CatalogRepository);
   private readonly auth = inject(AuthStore);
   private readonly api = inject(ENGAGEMENT_API);
+  private readonly apiClient = inject(ApiClientService);
 
   readonly compareIds = signal<string[]>([]);
   readonly reviews = signal<ProductReview[]>(this.api.getSeededReviews());
@@ -204,6 +211,34 @@ export class MarketplaceEngagementStore {
     this.persistCompare();
   }
 
+  async loadProductEngagement(productId: string): Promise<void> {
+    if (!this.apiClient.canUseRemoteApi) return;
+    try {
+      const [revRes, qaRes] = await Promise.all([
+        this.apiClient.get<ReviewsResponse>(
+          `/engagement/products/${encodeURIComponent(productId)}/reviews`,
+        ),
+        this.apiClient.get<QuestionsResponse>(
+          `/engagement/products/${encodeURIComponent(productId)}/questions`,
+        ),
+      ]);
+      if (Array.isArray(revRes?.data)) {
+        this.reviews.update((list) => [
+          ...revRes.data,
+          ...list.filter((r) => r.productId !== productId),
+        ]);
+      }
+      if (Array.isArray(qaRes?.data)) {
+        this.questions.update((list) => [
+          ...qaRes.data,
+          ...list.filter((q) => q.productId !== productId),
+        ]);
+      }
+    } catch {
+      // Fallback to local seeded engagement
+    }
+  }
+
   getReviewsForProduct(productId: string): ProductReview[] {
     return this.reviews().filter((r) => r.productId === productId);
   }
@@ -243,6 +278,26 @@ export class MarketplaceEngagementStore {
     };
     this.reviews.update((list) => [entry, ...list]);
     this.persistReviews();
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      void this.apiClient
+        .post<ApiEnvelope<ProductReview>>(
+          `/engagement/products/${encodeURIComponent(payload.productId)}/reviews`,
+          {
+            rating: clampedRating,
+            title: payload.title.trim(),
+            comment: payload.comment.trim(),
+          },
+        )
+        .then((res) => {
+          if (res?.data) {
+            this.reviews.update((list) => [
+              res.data,
+              ...list.filter((r) => r.id !== entry.id && r.id !== res.data.id),
+            ]);
+          }
+        })
+        .catch(() => undefined);
+    }
     return entry;
   }
 
@@ -269,6 +324,22 @@ export class MarketplaceEngagementStore {
     };
     this.questions.update((list) => [entry, ...list]);
     this.persistQuestions();
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      void this.apiClient
+        .post<ApiEnvelope<ProductQuestion>>(
+          `/engagement/products/${encodeURIComponent(payload.productId)}/questions`,
+          { question: payload.question.trim() },
+        )
+        .then((res) => {
+          if (res?.data) {
+            this.questions.update((list) => [
+              res.data,
+              ...list.filter((q) => q.id !== entry.id && q.id !== res.data.id),
+            ]);
+          }
+        })
+        .catch(() => undefined);
+    }
     return entry;
   }
 
@@ -281,6 +352,13 @@ export class MarketplaceEngagementStore {
       ),
     );
     this.persistQuestions();
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      void this.apiClient
+        .post(`/engagement/questions/${encodeURIComponent(questionId)}/answer`, {
+          answer: trimmed,
+        })
+        .catch(() => undefined);
+    }
   }
 
   private storageKeyForCompare(scope: string): string {

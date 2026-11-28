@@ -178,6 +178,7 @@ export interface OrderTimelineEntry {
 
 export interface VendorOrderSlice {
   sliceId: string;
+  uuid?: string;
   orderNumber: string;
   vendorId: string;
   vendorName: string;

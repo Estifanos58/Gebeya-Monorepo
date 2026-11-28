@@ -19,17 +19,17 @@ import {
 const INVENTORY_STORAGE_KEY = 'gebeya3d_inventory_overrides_v1';
 
 export interface MarketplaceApiConfig {
-  /** Null when operating in standalone frontend demonstration mode */
+  /** Backend API base URL */
   apiBaseUrl: string | null;
   mode: 'local-demo' | 'remote-api';
-  /** Explicitly documents that local demo checkout never processes real payments */
+  /** False when integrated with real backend checkout & Chapa payment endpoints */
   simulatedCheckoutOnly: boolean;
 }
 
 export const DEFAULT_MARKETPLACE_API_CONFIG: MarketplaceApiConfig = {
-  apiBaseUrl: null,
-  mode: 'local-demo',
-  simulatedCheckoutOnly: true,
+  apiBaseUrl: 'http://localhost:3000',
+  mode: 'remote-api',
+  simulatedCheckoutOnly: false,
 };
 
 export const MARKETPLACE_API_CONFIG = new InjectionToken<MarketplaceApiConfig>(

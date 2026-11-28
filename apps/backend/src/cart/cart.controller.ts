@@ -13,6 +13,32 @@ import { Request } from 'express';
 import { CreateCartDto } from './dto/create-cart.dto';
 import { CartService } from './cart.service';
 
+import { IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { Type } from 'class-transformer';
+
+class AddToCartFlexibleDto {
+  @IsOptional()
+  @IsString()
+  productSkuId?: string;
+
+  @IsOptional()
+  @IsString()
+  productId?: string;
+
+  @IsOptional()
+  @IsString()
+  variantId?: string;
+
+  @IsOptional()
+  @IsString()
+  size?: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  quantity: number;
+}
+
 @ApiTags('Cart')
 @ApiBearerAuth()
 @Controller('cart')
@@ -26,9 +52,9 @@ export class CartController {
   }
 
   @Post('add')
-  @ApiOperation({ summary: 'Add SKU item to cart' })
-  async addItem(@Body() dto: CreateCartDto, @Req() req: Request) {
-    return this.cartService.addItem(req.userId!, dto.productSkuId, dto.quantity);
+  @ApiOperation({ summary: 'Add SKU item to cart (by productSkuId or productId+variantId+size)' })
+  async addItem(@Body() dto: AddToCartFlexibleDto, @Req() req: Request) {
+    return this.cartService.addItem(req.userId!, dto, dto.quantity);
   }
 
   @Patch('update')

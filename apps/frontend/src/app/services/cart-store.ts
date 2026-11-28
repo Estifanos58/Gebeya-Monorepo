@@ -12,6 +12,13 @@ import {
 import { AuthStore } from './auth-store';
 import { CatalogRepository } from './catalog';
 import { INVENTORY_API, ORDER_API } from './marketplace-api';
+import { ApiClientService, extractHttpErrorMessage } from './api-client.service';
+import {
+  CartResponse,
+  CheckoutOrderRequest,
+  CustomerOrderResponse,
+  PaymentResponse,
+} from '../models/api-contracts';
 import { VendorStudioStore } from './vendor-studio-store';
 
 const CART_STORAGE_PREFIX = 'gebeya3d_cart_v1';
@@ -31,6 +38,10 @@ export class CartStore {
   private readonly orderApi = inject(ORDER_API);
   private readonly auth = inject(AuthStore);
   private readonly vendorStudio = inject(VendorStudioStore);
+  private readonly apiClient = inject(ApiClientService);
+
+  readonly checkoutError = signal<string | null>(null);
+  readonly isSubmittingOrder = signal<boolean>(false);
 
   private activeScope = 'guest';
 
@@ -125,6 +136,32 @@ export class CartStore {
       if (nextScope === this.activeScope) return;
       untracked(() => this.handleScopeTransition(this.activeScope, nextScope));
     });
+
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      void this.syncCartFromBackend();
+    }
+  }
+
+  async syncCartFromBackend(): Promise<void> {
+    if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken()) return;
+    try {
+      const res = await this.apiClient.get<CartResponse>('/cart');
+      if (res?.data?.items) {
+        const remoteItems: CartItem[] = res.data.items.map((line) => ({
+          id: line.id,
+          key: `${line.productId}::${line.variantId ?? ''}::${line.size}`,
+          productSkuId: line.productSkuId,
+          productId: line.productId,
+          variantId: line.variantId ?? '',
+          size: line.size,
+          quantity: line.quantity,
+        }));
+        this.rawItems.set(remoteItems);
+        this.persistCart();
+      }
+    } catch {
+      // Retain local storage fallback if offline
+    }
   }
 
   addItem(productId: string, variantId: string, size: string, quantity = 1): boolean {
@@ -179,6 +216,33 @@ export class CartStore {
       );
     }
     this.persistCart();
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      void this.apiClient
+        .post<CartResponse>('/cart/add', {
+          productSkuId: resolvedSkuId,
+          productId,
+          variantId,
+          size,
+          quantity: requested,
+        })
+        .then((res) => {
+          if (res?.data?.items) {
+            this.rawItems.set(
+              res.data.items.map((line) => ({
+                id: line.id,
+                key: `${line.productId}::${line.variantId ?? ''}::${line.size}`,
+                productSkuId: line.productSkuId,
+                productId: line.productId,
+                variantId: line.variantId ?? '',
+                size: line.size,
+                quantity: line.quantity,
+              })),
+            );
+            this.persistCart();
+          }
+        })
+        .catch(() => undefined);
+    }
     return true;
   }
 
@@ -223,15 +287,100 @@ export class CartStore {
   }
 
   removeItem(key: string): void {
+    const existing = this.rawItems().find((i) => i.key === key);
     this.stockNotice.set(null);
     this.rawItems.update((list) => list.filter((item) => item.key !== key));
     this.persistCart();
+    if (existing?.id && this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      void this.apiClient.delete(`/cart/${encodeURIComponent(existing.id)}`).catch(() => undefined);
+    }
   }
 
   clearCart(): void {
     this.stockNotice.set(null);
     this.rawItems.set([]);
     this.persistCart();
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      void this.apiClient.delete('/cart/delete').catch(() => undefined);
+    }
+  }
+
+  async placeOrderAsync(
+    details?: CheckoutShippingDetails,
+  ): Promise<{ order: MockOrder | null; paymentUrl?: string; error?: string }> {
+    this.checkoutError.set(null);
+    if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken()) {
+      const mock = this.placeMockOrder(details);
+      return { order: mock };
+    }
+
+    const items = this.items();
+    if (items.length === 0) return { order: null, error: 'Your bag is empty.' };
+
+    this.isSubmittingOrder.set(true);
+    try {
+      const currentUser = this.user();
+      const recipient = details?.fullName.trim() || currentUser.name;
+      const email = details?.email.trim() || currentUser.email;
+      const city = details?.city.trim() || currentUser.city;
+      const address = details?.address.trim() || currentUser.address;
+      const contactInfo =
+        details?.contactInfo?.trim() ||
+        details?.phone?.trim() ||
+        this.auth.currentUser()?.phone ||
+        email;
+
+      const req: CheckoutOrderRequest = {
+        recipient,
+        email,
+        city,
+        deliveryAddress: address,
+        contactInfo,
+        deliveryNotes: details?.deliveryNotes,
+      };
+      const orderRes = await this.apiClient.post<CustomerOrderResponse>('/order', req);
+      const record = orderRes.data;
+
+      let paymentUrl: string | undefined;
+      try {
+        const payRes = await this.apiClient.post<PaymentResponse>('/payment/chapa/initialize', {
+          orderId: record.uuid ?? record.orderNumber,
+          idempotencyKey: `chk-${record.orderNumber}`,
+        });
+        paymentUrl = payRes.data?.paymentUrl;
+      } catch {
+        // Order created; payment initialization can be retried
+      }
+
+      const orderSummary: MockOrder = {
+        orderNumber: record.orderNumber,
+        placedAt: record.placedAt,
+        itemCount: record.itemCount,
+        vendorCount: record.vendorCount,
+        subtotal: record.subtotal,
+        shippingFee: record.shippingFee,
+        total: record.total,
+        recipient: record.recipient,
+        email: record.email,
+        city: record.city,
+        address: record.address,
+        isSimulated: record.isSimulated,
+        paymentStatus: 'simulated_no_charge',
+      };
+
+      this.lastOrder.set(orderSummary);
+      this.orderHistory.update((history) => [orderSummary, ...history].slice(0, 10));
+      this.rawItems.set([]);
+      this.persistCart();
+      void this.catalog.refreshFromBackend();
+      return { order: orderSummary, paymentUrl };
+    } catch (err) {
+      const msg = extractHttpErrorMessage(err);
+      this.checkoutError.set(msg);
+      return { order: null, error: msg };
+    } finally {
+      this.isSubmittingOrder.set(false);
+    }
   }
 
   placeMockOrder(details?: CheckoutShippingDetails): MockOrder | null {

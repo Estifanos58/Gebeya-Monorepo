@@ -54,7 +54,10 @@ export class OrderService {
   ) {}
 
   async createMultiVendorOrder(user: User, input: CreateCheckoutOrderInput) {
-    if (!input.deliveryAddress?.trim() || !input.contactInfo?.trim()) {
+    const resolvedAddress = input.deliveryAddress?.trim();
+    const resolvedContact =
+      input.contactInfo?.trim() || user.phoneNumber || user.email;
+    if (!resolvedAddress || !resolvedContact) {
       throw new BadRequestException('Delivery address and contact info are required');
     }
 
@@ -178,7 +181,7 @@ export class OrderService {
       }
 
       const vendorCount = byVendor.size;
-      const shippingFee = vendorCount * 25;
+      const shippingFee = subtotal === 0 || subtotal >= 500 ? 0 : 25;
       const total = Number((subtotal + shippingFee).toFixed(2));
       const orderNumber = `GBY-${Math.floor(100000 + Math.random() * 900000)}`;
       const now = new Date();
@@ -346,6 +349,25 @@ export class OrderService {
     return { data: slices.map(mapVendorOrderSlice) };
   }
 
+  async getDeliveryShipments(status?: OrderFulfillmentStatus) {
+    const targetStatuses = status
+      ? [status]
+      : [
+          OrderFulfillmentStatus.PACKED,
+          OrderFulfillmentStatus.SHIPPED,
+          OrderFulfillmentStatus.DELIVERED,
+        ];
+    const slices = await this.vendorOrderRepo
+      .createQueryBuilder('vo')
+      .leftJoinAndSelect('vo.store', 'store')
+      .leftJoinAndSelect('vo.customer', 'customer')
+      .leftJoinAndSelect('vo.items', 'items')
+      .where('vo.status IN (:...statuses)', { statuses: targetStatuses })
+      .orderBy('vo.placedAt', 'DESC')
+      .getMany();
+    return { data: slices.map(mapVendorOrderSlice) };
+  }
+
   async updateVendorOrderStatus(
     sliceId: string,
     userId: string,
@@ -370,6 +392,16 @@ export class OrderService {
         slice.store?.user?.id !== userId
       ) {
         throw new ForbiddenException('You do not own this vendor order');
+      }
+
+      if (
+        role === UserRole.DELIVERY &&
+        payload.status !== OrderFulfillmentStatus.SHIPPED &&
+        payload.status !== OrderFulfillmentStatus.DELIVERED
+      ) {
+        throw new ForbiddenException(
+          'Delivery personnel may only update orders to shipped or delivered',
+        );
       }
 
       if (slice.status === OrderFulfillmentStatus.CANCELLED) {

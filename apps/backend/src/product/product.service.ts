@@ -47,7 +47,10 @@ export class ProductService {
     @InjectRepository(Category) private readonly categoryRepo: Repository<Category>,
   ) {}
 
-  async findAll(query: QueryProductsDto) {
+  async findAll(
+    query: QueryProductsDto,
+    caller?: { userId?: string; userRole?: UserRole },
+  ) {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
 
@@ -56,10 +59,27 @@ export class ProductService {
       .leftJoinAndSelect('product.store', 'store')
       .leftJoinAndSelect('product.category', 'category')
       .leftJoinAndSelect('product.variants', 'variants')
+      .leftJoinAndSelect('product.skus', 'skus')
+      .leftJoinAndSelect('skus.variant', 'skuVariant')
+      .leftJoin('store.user', 'storeUser')
       .where('store.banned = false');
 
-    // Public catalog defaults to published products unless explicitly requested
-    const statusFilter = query.status ?? ProductStatus.PUBLISHED;
+    // Public callers may only view published products.
+    // Draft/archived products require ADMIN or owning VENDOR.
+    let statusFilter = ProductStatus.PUBLISHED;
+    if (query.status && query.status !== ProductStatus.PUBLISHED) {
+      if (caller?.userRole === UserRole.ADMIN) {
+        statusFilter = query.status;
+      } else if (
+        caller?.userId &&
+        (caller.userRole === UserRole.VENDOR || caller.userRole === UserRole.MERCHANT)
+      ) {
+        statusFilter = query.status;
+        qb.andWhere('storeUser.id = :callerUserId', {
+          callerUserId: caller.userId,
+        });
+      }
+    }
     qb.andWhere('product.status = :status', { status: statusFilter });
 
     const storeFilter = query.storeId ?? query.vendorId;
@@ -147,15 +167,25 @@ export class ProductService {
     return buildPaginatedResponse(items.map(mapProduct), total, page, limit);
   }
 
-  async findOne(idOrSlug: string) {
+  async findOne(
+    idOrSlug: string,
+    caller?: { userId?: string; userRole?: UserRole },
+  ) {
     const product = await this.productRepo.findOne({
       where: isUuid(idOrSlug)
         ? [{ id: idOrSlug }, { slug: idOrSlug }]
         : [{ externalId: idOrSlug }, { slug: idOrSlug }],
-      relations: ['store', 'category', 'variants', 'skus', 'skus.variant'],
+      relations: ['store', 'store.user', 'category', 'variants', 'skus', 'skus.variant'],
     });
-    if (!product) {
+    if (!product || product.store?.banned) {
       throw new NotFoundException(`Product "${idOrSlug}" not found`);
+    }
+    if (product.status !== ProductStatus.PUBLISHED) {
+      const isOwner = caller?.userId && product.store?.user?.id === caller.userId;
+      const isAdmin = caller?.userRole === UserRole.ADMIN;
+      if (!isOwner && !isAdmin) {
+        throw new NotFoundException(`Product "${idOrSlug}" not found`);
+      }
     }
     return { data: mapProduct(product) };
   }

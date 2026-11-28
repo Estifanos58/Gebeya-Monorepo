@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -6,9 +7,16 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import * as fs from 'fs';
+import * as path from 'path';
+import { randomUUID } from 'crypto';
 import { Request } from 'express';
 import {
   IsArray,
@@ -107,6 +115,47 @@ export class VendorStudioController {
     return this.studioService.register3dAsset(req.userId!, dto);
   }
 
+  @Post('assets-3d/upload')
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Upload a .glb 3D model file and persist permanent asset metadata' })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 5 * 1024 * 1024 },
+    }),
+  )
+  async uploadAsset(
+    @UploadedFile() file: { originalname: string; buffer: Buffer; size: number } | undefined,
+    @Body() body: { kind?: AssetKind; name?: string; validationReport?: string },
+    @Req() req: Request,
+  ) {
+    if (!file || !file.originalname.toLowerCase().endsWith('.glb')) {
+      throw new BadRequestException('A valid .glb file is required');
+    }
+    const safeName = `${randomUUID()}.glb`;
+    const modelsDir = path.resolve(process.cwd(), 'uploads', 'models');
+    fs.mkdirSync(modelsDir, { recursive: true });
+    fs.writeFileSync(path.join(modelsDir, safeName), file.buffer);
+
+    let parsedReport: Record<string, unknown> | undefined;
+    if (body.validationReport) {
+      try {
+        parsedReport = JSON.parse(body.validationReport) as Record<string, unknown>;
+      } catch {
+        parsedReport = undefined;
+      }
+    }
+
+    return this.studioService.register3dAsset(req.userId!, {
+      name: body.name?.trim() || file.originalname.replace(/\.glb$/i, ''),
+      filename: file.originalname,
+      storageKey: `models/${safeName}`,
+      assetUrl: `/uploads/models/${safeName}`,
+      kind: body.kind ?? AssetKind.DISPLAY,
+      byteLength: file.size,
+      validationReport: parsedReport,
+    });
+  }
+
   @Delete('assets-3d/:id')
   @ApiOperation({ summary: 'Delete a vendor 3D asset metadata record' })
   async deleteAsset(@Param('id') id: string, @Req() req: Request) {
@@ -117,5 +166,15 @@ export class VendorStudioController {
   @ApiOperation({ summary: 'Get order-derived live metrics separated from simulated demo baselines' })
   async getAnalytics(@Req() req: Request) {
     return this.studioService.getAnalytics(req.userId!);
+  }
+
+  @Get('analytics/trends')
+  @ApiOperation({ summary: 'Get monthly order-derived metrics (6M or 12M)' })
+  async getAnalyticsTrends(
+    @Req() req: Request,
+    @Query('months') monthsRaw: string = '12',
+  ) {
+    const months = Number.parseInt(monthsRaw, 10) === 6 ? 6 : 12;
+    return this.studioService.getMonthlyOrderTrends(req.userId!, months);
   }
 }

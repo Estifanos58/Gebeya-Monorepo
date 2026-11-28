@@ -117,8 +117,8 @@ describe('OrderService (Multi-Vendor Checkout & Fulfillment)', () => {
 
     expect(res.data.subtotal).toBe(1080); // 480 + 2*300
     expect(res.data.vendorCount).toBe(2);
-    expect(res.data.shippingFee).toBe(50); // 2 vendors * $25
-    expect(res.data.total).toBe(1130);
+    expect(res.data.shippingFee).toBe(0); // Free shipping over $500
+    expect(res.data.total).toBe(1080);
     expect(res.data.paymentStatus).toBe(CustomerOrderPaymentStatus.PENDING);
     expect(savedVendorOrders).toHaveLength(2);
     expect(skuA.quantity).toBe(4);

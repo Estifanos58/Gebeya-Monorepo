@@ -73,15 +73,47 @@ export class CartService {
     return { data: this.formatCart(cart) };
   }
 
-  async addItem(userId: string, productSkuId: string, quantity: number) {
+  async addItem(
+    userId: string,
+    productSkuIdOrLookup:
+      | string
+      | { productSkuId?: string; productId?: string; variantId?: string; size?: string },
+    quantity: number,
+  ) {
     if (!Number.isInteger(quantity) || quantity < 1) {
       throw new BadRequestException('Quantity must be a positive integer');
     }
 
-    const sku = await this.skuRepo.findOne({
-      where: { id: productSkuId },
-      relations: ['product', 'variant'],
-    });
+    let sku: ProductSkus | null = null;
+    if (typeof productSkuIdOrLookup === 'string') {
+      sku = await this.skuRepo.findOne({
+        where: { id: productSkuIdOrLookup },
+        relations: ['product', 'variant'],
+      });
+    } else if (productSkuIdOrLookup.productSkuId) {
+      sku = await this.skuRepo.findOne({
+        where: { id: productSkuIdOrLookup.productSkuId },
+        relations: ['product', 'variant'],
+      });
+    } else if (productSkuIdOrLookup.productId) {
+      const qb = this.skuRepo
+        .createQueryBuilder('sku')
+        .leftJoinAndSelect('sku.product', 'product')
+        .leftJoinAndSelect('sku.variant', 'variant')
+        .where('(product.id::text = :pid OR product.externalId = :pid OR product.slug = :pid)', {
+          pid: productSkuIdOrLookup.productId,
+        });
+      if (productSkuIdOrLookup.variantId) {
+        qb.andWhere('(variant.id::text = :vid OR variant.externalId = :vid)', {
+          vid: productSkuIdOrLookup.variantId,
+        });
+      }
+      if (productSkuIdOrLookup.size) {
+        qb.andWhere('sku.size = :sz', { sz: productSkuIdOrLookup.size });
+      }
+      sku = await qb.getOne();
+    }
+
     if (!sku || !sku.isActive) {
       throw new NotFoundException('Product SKU not found or inactive');
     }

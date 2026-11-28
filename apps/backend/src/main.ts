@@ -2,6 +2,9 @@ import { NestFactory } from '@nestjs/core';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import * as cookieParser from 'cookie-parser';
+import * as express from 'express';
+import * as fs from 'fs';
+import * as path from 'path';
 import { AppModule } from './app.module';
 
 function resolveAllowedOrigins(): string[] {
@@ -54,6 +57,17 @@ async function bootstrap() {
   );
   app.useLogger(new Logger());
   app.use(cookieParser());
+
+  const uploadsDir = path.resolve(process.cwd(), 'uploads');
+  fs.mkdirSync(path.join(uploadsDir, 'models'), { recursive: true });
+  app.use('/uploads', express.static(uploadsDir));
+
+  const assetsDir =
+    process.env.ASSETS_DIR ??
+    path.resolve(process.cwd(), '../frontend/public/assets');
+  if (fs.existsSync(assetsDir)) {
+    app.use('/assets', express.static(assetsDir));
+  }
 
   await app.listen(process.env.PORT ?? 3000, '0.0.0.0');
 }

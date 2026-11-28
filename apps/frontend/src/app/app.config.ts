@@ -4,8 +4,10 @@ import {
   Injectable,
   provideBrowserGlobalErrorListeners,
 } from '@angular/core';
+import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/http';
 import { provideRouter, withInMemoryScrolling } from '@angular/router';
 import { routes } from './app.routes';
+import { authInterceptor } from './services/api-client.service';
 
 const EXTENSION_SCHEME_RE = /(?:chrome|moz|safari)-extension:\/\//i;
 
@@ -31,6 +33,7 @@ export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     { provide: ErrorHandler, useClass: MarketplaceErrorHandler },
+    provideHttpClient(withFetch(), withInterceptors([authInterceptor])),
     provideRouter(
       routes,
       withInMemoryScrolling({

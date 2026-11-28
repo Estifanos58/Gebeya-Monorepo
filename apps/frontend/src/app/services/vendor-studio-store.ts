@@ -26,6 +26,15 @@ import { CatalogRepository } from './catalog';
 import { GlbBlobStorageService } from './glb-blob-storage';
 import { GlbValidatorService } from './glb-validator';
 import { INVENTORY_API } from './marketplace-api';
+import { ApiClientService } from './api-client.service';
+import {
+  ApiEnvelope,
+  InventoryLogsResponse,
+  Vendor3dAssetsResponse,
+  VendorActivityResponse,
+  VendorNotificationsResponse,
+  VendorOrdersResponse,
+} from '../models/api-contracts';
 
 const STUDIO_STORAGE_KEY = 'gebeya3d_vendor_studio_v1';
 
@@ -431,6 +440,7 @@ export class VendorStudioStore {
   private readonly inventoryApi = inject(INVENTORY_API);
   private readonly glbValidator = inject(GlbValidatorService);
   private readonly glbBlobStorage = inject(GlbBlobStorageService);
+  private readonly apiClient = inject(ApiClientService);
 
   private readonly seeded = this.seedGateway.getSeededOrders();
 
@@ -443,6 +453,45 @@ export class VendorStudioStore {
 
   constructor() {
     this.hydrate();
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      void this.syncVendorStudioFromBackend();
+    }
+  }
+
+  async syncVendorStudioFromBackend(): Promise<void> {
+    if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken()) return;
+    try {
+      const [ordersRes, logsRes, notifsRes, actRes, assetsRes] = await Promise.all([
+        this.apiClient.get<VendorOrdersResponse>('/order/vendor/my-orders'),
+        this.apiClient.get<InventoryLogsResponse>('/vendor-studio/inventory-logs'),
+        this.apiClient.get<VendorNotificationsResponse>('/vendor-studio/notifications'),
+        this.apiClient.get<VendorActivityResponse>('/vendor-studio/activity'),
+        this.apiClient.get<Vendor3dAssetsResponse>('/vendor-studio/assets-3d'),
+      ]);
+      if (Array.isArray(ordersRes?.data)) {
+        this.vendorOrderSlices.set(ordersRes.data);
+      }
+      if (Array.isArray(logsRes?.data)) {
+        this.inventoryLogs.set(logsRes.data);
+      }
+      if (Array.isArray(notifsRes?.data)) {
+        this.notifications.set(notifsRes.data);
+      }
+      if (Array.isArray(actRes?.data)) {
+        this.customerActivity.set(actRes.data);
+      }
+      if (Array.isArray(assetsRes?.data)) {
+        this.uploadedAssets.set(
+          assetsRes.data.map((a) => ({
+            ...a,
+            assetUrl: this.apiClient.resolveAssetUrl(a.assetUrl),
+          })),
+        );
+      }
+      this.persist();
+    } catch {
+      // User may not be an approved vendor; retain local state
+    }
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -653,10 +702,20 @@ export class VendorStudioStore {
         return updated;
       }),
     );
-    if (updated) {
+    const result = updated as VendorOrderSlice | null;
+    if (result) {
       this.persist();
+      if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+        void this.apiClient
+          .patch(`/order/vendor/${encodeURIComponent(result.uuid ?? result.sliceId)}/status`, {
+            status: nextStatus,
+            trackingNumber: trackingNumber?.trim() || undefined,
+            note: note?.trim() || undefined,
+          })
+          .catch(() => undefined);
+      }
     }
-    return updated;
+    return result;
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -725,6 +784,26 @@ export class VendorStudioStore {
       });
     } else {
       this.persist();
+    }
+
+    if (
+      delta !== 0 &&
+      this.apiClient.canUseRemoteApi &&
+      this.apiClient.accessToken()
+    ) {
+      const targetSku =
+        params.product.skus?.find((s) => s.variantId === variant.id) ??
+        params.product.skus?.[0];
+      if (targetSku) {
+        void this.apiClient
+          .post(`/product/${encodeURIComponent(params.product.uuid ?? params.product.id)}/inventory/adjust`, {
+            skuId: targetSku.id,
+            delta,
+            reason: params.reason,
+            note: params.note?.trim() || undefined,
+          })
+          .catch(() => undefined);
+      }
     }
 
     return entry;
@@ -805,6 +884,36 @@ export class VendorStudioStore {
   ): Promise<Vendor3dAsset> {
     const buffer = await file.arrayBuffer();
     const report = this.glbValidator.validateBuffer(buffer, { kind });
+
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      try {
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('kind', kind);
+        formData.append('name', customName?.trim() || file.name.replace(/\.glb$/i, ''));
+        formData.append('validationReport', JSON.stringify(report));
+
+        const res = await this.apiClient.upload<ApiEnvelope<Vendor3dAsset>>(
+          '/vendor-studio/assets-3d/upload',
+          formData,
+        );
+        if (res?.data) {
+          const remoteAsset: Vendor3dAsset = {
+            ...res.data,
+            assetUrl: this.apiClient.resolveAssetUrl(res.data.assetUrl),
+            report: res.data.report ?? report,
+            isLocalSessionBlob: false,
+            persistedInIndexedDb: false,
+          };
+          this.uploadedAssets.update((list) => [remoteAsset, ...list]);
+          this.persist();
+          return remoteAsset;
+        }
+      } catch {
+        // Fallback to local session preview if backend upload fails
+      }
+    }
+
     const id = `asset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
     const savedInDb = await this.glbBlobStorage.saveBlob(id, file.name, buffer);
     const blobUrl = isPlatformBrowser(this.platformId)
@@ -978,6 +1087,11 @@ export class VendorStudioStore {
       list.map((n) => (n.id === id ? { ...n, read: !n.read } : n)),
     );
     this.persist();
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      void this.apiClient
+        .patch(`/vendor-studio/notifications/${encodeURIComponent(id)}/read`, {})
+        .catch(() => undefined);
+    }
   }
 
   markAllNotificationsRead(vendorId: string): void {
@@ -985,6 +1099,11 @@ export class VendorStudioStore {
       list.map((n) => (n.vendorId === vendorId ? { ...n, read: true } : n)),
     );
     this.persist();
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      void this.apiClient
+        .post('/vendor-studio/notifications/read-all', {})
+        .catch(() => undefined);
+    }
   }
 
   // ──────────────────────────────────────────────────────────────────────────

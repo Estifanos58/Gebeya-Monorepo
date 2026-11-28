@@ -203,4 +203,59 @@ export class VendorStudioService {
       },
     };
   }
+
+  async getMonthlyOrderTrends(userId: string, months: 6 | 12 = 12) {
+    const store = await this.getOwnedStore(userId);
+    const orders = await this.vendorOrderRepo.find({
+      where: { store: { id: store.id } },
+      order: { placedAt: 'ASC' },
+    });
+
+    const realOrders = orders.filter(
+      (o) => !o.isSimulated && o.status !== OrderFulfillmentStatus.CANCELLED,
+    );
+
+    const anchor = new Date();
+    const monthNames = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    const buckets = new Map<string, { revenue: number; orders: number }>();
+    for (const o of realOrders) {
+      const d = o.placedAt ?? o.createdAt;
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const cur = buckets.get(key) ?? { revenue: 0, orders: 0 };
+      cur.revenue = Number((cur.revenue + Number(o.subtotal)).toFixed(2));
+      cur.orders += 1;
+      buckets.set(key, cur);
+    }
+
+    const points: {
+      monthKey: string;
+      monthLabel: string;
+      fullLabel: string;
+      revenue: number;
+      orders: number;
+      avgOrderValue: number;
+      isSimulated: boolean;
+    }[] = [];
+    for (let offset = months - 1; offset >= 0; offset--) {
+      const d = new Date(anchor.getFullYear(), anchor.getMonth() - offset, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const label = monthNames[d.getMonth()];
+      const bucket = buckets.get(key) ?? { revenue: 0, orders: 0 };
+      points.push({
+        monthKey: key,
+        monthLabel: label,
+        fullLabel: `${label} ${d.getFullYear()}`,
+        revenue: bucket.revenue,
+        orders: bucket.orders,
+        avgOrderValue:
+          bucket.orders > 0 ? Math.round(bucket.revenue / bucket.orders) : 0,
+        isSimulated: false,
+      });
+    }
+
+    return { data: points };
+  }
 }

@@ -366,18 +366,18 @@ export class CheckoutPage {
     });
   }
 
-  protected submitOrder(): void {
+  protected async submitOrder(): Promise<void> {
     if (this.checkoutForm.invalid) return;
     const raw = this.checkoutForm.getRawValue();
-    const order = this.cart.placeMockOrder({
+    const res = await this.cart.placeOrderAsync({
       fullName: raw.fullName,
       email: raw.email,
       city: raw.city,
       address: raw.address,
       deliveryNotes: raw.deliveryNotes,
     });
-    if (order) {
-      this.confirmedOrder.set(order);
+    if (res.order) {
+      this.confirmedOrder.set(res.order);
     }
   }
 }

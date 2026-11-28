@@ -48,15 +48,21 @@ export class ProductController {
   @Public()
   @Get()
   @ApiOperation({ summary: 'Search and filter public product catalog with pagination' })
-  async findAll(@Query() query: QueryProductsDto) {
-    return this.productService.findAll(query);
+  async findAll(@Query() query: QueryProductsDto, @Req() req: Request) {
+    return this.productService.findAll(query, {
+      userId: req.userId,
+      userRole: req.userRole,
+    });
   }
 
   @Public()
   @Get(':idOrSlug')
   @ApiOperation({ summary: 'Get full product details, variants, SKUs, and 3D metadata' })
-  async findOne(@Param('idOrSlug') idOrSlug: string) {
-    return this.productService.findOne(idOrSlug);
+  async findOne(@Param('idOrSlug') idOrSlug: string, @Req() req: Request) {
+    return this.productService.findOne(idOrSlug, {
+      userId: req.userId,
+      userRole: req.userRole,
+    });
   }
 
   @Post()

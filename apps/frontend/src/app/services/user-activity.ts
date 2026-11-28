@@ -3,6 +3,8 @@ import { computed, effect, inject, Injectable, PLATFORM_ID, signal, untracked } 
 import { Product } from '../models/marketplace';
 import { AuthStore } from './auth-store';
 import { CatalogRepository } from './catalog';
+import { ApiClientService } from './api-client.service';
+import { ApiEnvelope } from '../models/api-contracts';
 
 const WISHLIST_STORAGE_PREFIX = 'gebeya3d_wishlist_v1';
 const RECENTLY_VIEWED_STORAGE_PREFIX = 'gebeya3d_recently_viewed_v1';
@@ -13,6 +15,7 @@ export class UserActivityStore {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly catalog = inject(CatalogRepository);
   private readonly auth = inject(AuthStore);
+  private readonly apiClient = inject(ApiClientService);
 
   private activeScope = 'guest';
 
@@ -51,6 +54,36 @@ export class UserActivityStore {
       if (nextScope === this.activeScope) return;
       untracked(() => this.handleScopeTransition(this.activeScope, nextScope));
     });
+
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      void this.syncFromBackend();
+    }
+  }
+
+  async syncFromBackend(): Promise<void> {
+    if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken()) return;
+    try {
+      const [wishRes, recentRes] = await Promise.all([
+        this.apiClient.get<ApiEnvelope<Product[]>>('/engagement/wishlist'),
+        this.apiClient.get<ApiEnvelope<Product[]>>('/engagement/recently-viewed'),
+      ]);
+      if (Array.isArray(wishRes?.data)) {
+        this.wishlistIds.set(wishRes.data.map((p) => p.id));
+        this.persistList(
+          this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope),
+          this.wishlistIds(),
+        );
+      }
+      if (Array.isArray(recentRes?.data)) {
+        this.recentlyViewedIds.set(recentRes.data.map((p) => p.id));
+        this.persistList(
+          this.scopedKey(RECENTLY_VIEWED_STORAGE_PREFIX, this.activeScope),
+          this.recentlyViewedIds(),
+        );
+      }
+    } catch {
+      // Retain local fallback
+    }
   }
 
   isWishlisted(productId: string): boolean {
@@ -68,6 +101,13 @@ export class UserActivityStore {
       return [productId, ...ids];
     });
     this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope), this.wishlistIds());
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      if (added) {
+        void this.apiClient.post(`/engagement/wishlist/${encodeURIComponent(productId)}`, {}).catch(() => undefined);
+      } else {
+        void this.apiClient.delete(`/engagement/wishlist/${encodeURIComponent(productId)}`).catch(() => undefined);
+      }
+    }
     return added;
   }
 
@@ -109,6 +149,11 @@ export class UserActivityStore {
       this.scopedKey(RECENTLY_VIEWED_STORAGE_PREFIX, this.activeScope),
       this.recentlyViewedIds(),
     );
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      void this.apiClient
+        .post(`/engagement/recently-viewed/${encodeURIComponent(productId)}`, {})
+        .catch(() => undefined);
+    }
   }
 
   clearRecentlyViewed(): void {

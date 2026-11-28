@@ -798,10 +798,10 @@ export class CustomerAccountPage {
     return ORDER_STATUS_LABELS[status];
   }
 
-  protected saveProfile(): void {
+  protected async saveProfile(): Promise<void> {
     if (this.profileForm.invalid) return;
     const raw = this.profileForm.getRawValue();
-    const res = this.auth.updateProfile({ name: raw.name, phone: raw.phone });
+    const res = await this.auth.updateProfileAsync({ name: raw.name, phone: raw.phone });
     if (res.ok) {
       this.profileForm.markAsPristine();
       this.profileFeedback.set('Profile updated successfully.');
@@ -809,12 +809,12 @@ export class CustomerAccountPage {
     }
   }
 
-  protected submitVerifyOtp(): void {
+  protected async submitVerifyOtp(): Promise<void> {
     if (this.otpForm.invalid) return;
     this.otpError.set(null);
     this.otpFeedback.set(null);
     const code = Number.parseInt(this.otpForm.controls.otp.value, 10);
-    const res = this.auth.verifyEmailOtp(code);
+    const res = await this.auth.verifyEmailOtpAsync(code);
     if (!res.ok) {
       this.otpError.set(res.error ?? 'Could not verify OTP.');
       return;
@@ -824,12 +824,12 @@ export class CustomerAccountPage {
     this.showroom.notify('Email verified.');
   }
 
-  protected submitPasswordChange(): void {
+  protected async submitPasswordChange(): Promise<void> {
     if (this.passwordForm.invalid) return;
     this.passwordError.set(null);
     this.passwordFeedback.set(null);
     const { currentPassword, newPassword } = this.passwordForm.getRawValue();
-    const res = this.auth.changePassword(currentPassword, newPassword);
+    const res = await this.auth.changePasswordAsync(currentPassword, newPassword);
     if (!res.ok) {
       this.passwordError.set(res.error ?? 'Could not update password.');
       return;
@@ -865,10 +865,10 @@ export class CustomerAccountPage {
     });
   }
 
-  protected submitAddress(): void {
+  protected async submitAddress(): Promise<void> {
     if (this.addressForm.invalid) return;
     const raw = this.addressForm.getRawValue();
-    this.auth.saveAddress({
+    await this.auth.saveAddressAsync({
       id: this.editingAddressId() ?? undefined,
       ...raw,
     });
@@ -883,8 +883,8 @@ export class CustomerAccountPage {
     }
   }
 
-  protected signOut(): void {
-    this.auth.signOut();
+  protected async signOut(): Promise<void> {
+    await this.auth.signOutAsync();
     this.showroom.notify('Signed out.');
     void this.router.navigate(['/']);
   }

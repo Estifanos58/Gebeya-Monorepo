@@ -10,6 +10,15 @@ import {
   VendorApplication,
 } from '../models/platform';
 import { CatalogRepository } from './catalog';
+import { ApiClientService, extractHttpErrorMessage } from './api-client.service';
+import {
+  ApiEnvelope,
+  AuthResponse,
+  CreateSavedAddressRequest,
+  SavedAddressResponse,
+  SubmitVendorApplicationRequest,
+  VendorApplicationResponse,
+} from '../models/api-contracts';
 
 const AUTH_STORAGE_KEY = 'gebeya3d_auth_platform_v1';
 
@@ -255,6 +264,7 @@ export class AuthStore {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly authApi = inject(AUTH_API);
   private readonly catalog = inject(CatalogRepository);
+  private readonly apiClient = inject(ApiClientService);
 
   private readonly users = signal<StoredCredentialUser[]>(this.authApi.getSeededUsers());
   private readonly currentUserId = signal<string | null>(null);
@@ -302,6 +312,314 @@ export class AuthStore {
 
   constructor() {
     this.hydrate();
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      void this.hydrateFromBackend();
+    }
+  }
+
+  async hydrateFromBackend(): Promise<void> {
+    if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken()) return;
+    try {
+      const meRes = await this.apiClient.get<ApiEnvelope<AuthUser>>('/auth/me');
+      if (meRes?.data) {
+        this.upsertRemoteUser(meRes.data);
+      }
+      const appRes = await this.apiClient.get<ApiEnvelope<VendorApplication[]>>(
+        '/vendors/applications/me',
+      );
+      if (Array.isArray(appRes?.data)) {
+        this.applications.set(appRes.data);
+        this.persist();
+      }
+    } catch {
+      // Token expired and refresh failed -> interceptor cleared session
+      if (!this.apiClient.accessToken()) {
+        this.currentUserId.set(null);
+        this.persist();
+      }
+    }
+  }
+
+  private upsertRemoteUser(user: AuthUser): AuthUser {
+    const normalized: StoredCredentialUser = {
+      ...user,
+      password: '',
+      savedAddresses: user.savedAddresses ?? [],
+      avatarInitials: user.avatarInitials || makeInitials(user.name),
+    };
+    this.users.update((list) => {
+      const others = list.filter(
+        (u) => u.id !== normalized.id && u.email.toLowerCase() !== normalized.email.toLowerCase(),
+      );
+      return [normalized, ...others];
+    });
+    this.currentUserId.set(normalized.id);
+    this.persist();
+    return stripPassword(normalized);
+  }
+
+  async signInAsync(email: string, password: string): Promise<AuthResult> {
+    if (!this.apiClient.canUseRemoteApi) {
+      return this.signIn(email, password);
+    }
+    try {
+      const res = await this.apiClient.post<AuthResponse>('/auth/login', {
+        email: email.trim().toLowerCase(),
+        password,
+      });
+      if (res.accessToken) {
+        this.apiClient.setAccessToken(res.accessToken);
+      }
+      const user = this.upsertRemoteUser(res.user);
+      void this.hydrateFromBackend();
+      return { ok: true, user };
+    } catch (err) {
+      return { ok: false, error: extractHttpErrorMessage(err) };
+    }
+  }
+
+  async signInAsDemoAsync(preset: 'customer' | 'vendor' | 'pending-vendor'): Promise<AuthResult> {
+    const targetEmail =
+      preset === 'customer'
+        ? DEMO_CUSTOMER_EMAIL
+        : preset === 'vendor'
+          ? DEMO_VENDOR_EMAIL
+          : DEMO_PENDING_VENDOR_EMAIL;
+    if (!this.apiClient.canUseRemoteApi) {
+      return this.signInAsDemo(preset);
+    }
+    const res = await this.signInAsync(targetEmail, 'gebeya2026');
+    if (res.ok) return res;
+    return this.signInAsDemo(preset);
+  }
+
+  async signUpAsync(payload: SignupPayload): Promise<AuthResult> {
+    if (!this.apiClient.canUseRemoteApi) {
+      return this.signUp(payload);
+    }
+    try {
+      const parts = splitFullName(payload.name);
+      const res = await this.apiClient.post<AuthResponse>('/auth/signup', {
+        email: payload.email.trim().toLowerCase(),
+        password: payload.password,
+        name: payload.name.trim(),
+        firstName: payload.firstName?.trim() || parts.firstName,
+        lastName: payload.lastName?.trim() || parts.lastName,
+        phoneNumber: (payload.phoneNumber ?? payload.phone).trim(),
+        role: payload.role,
+      });
+      if (res.accessToken) {
+        this.apiClient.setAccessToken(res.accessToken);
+      }
+      const rawUser = res.user ?? res.data!;
+      const user = this.upsertRemoteUser(rawUser);
+      return { ok: true, user };
+    } catch (err) {
+      return { ok: false, error: extractHttpErrorMessage(err) };
+    }
+  }
+
+  async signOutAsync(): Promise<void> {
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      try {
+        await this.apiClient.post('/auth/logout', {});
+      } catch {
+        // Ignore network errors on sign out
+      }
+    }
+    this.apiClient.clearSession();
+    this.signOut();
+  }
+
+  async verifyEmailOtpAsync(otp: number): Promise<AuthResult> {
+    if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken()) {
+      return this.verifyEmailOtp(otp);
+    }
+    try {
+      const res = await this.apiClient.post<ApiEnvelope<AuthUser>>('/auth/verify-otp', { otp });
+      const user = this.upsertRemoteUser(res.data);
+      return { ok: true, user };
+    } catch (err) {
+      return { ok: false, error: extractHttpErrorMessage(err) };
+    }
+  }
+
+  async requestPasswordResetAsync(
+    email: string,
+  ): Promise<{ ok: boolean; error?: string; resetCode?: string }> {
+    if (!this.apiClient.canUseRemoteApi) {
+      return this.requestPasswordReset(email);
+    }
+    try {
+      await this.apiClient.post('/auth/forgot-password', {
+        email: email.trim().toLowerCase(),
+      });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: extractHttpErrorMessage(err) };
+    }
+  }
+
+  async completePasswordResetAsync(
+    email: string,
+    newPassword: string,
+    token: string,
+  ): Promise<AuthResult> {
+    if (!this.apiClient.canUseRemoteApi) {
+      return this.completePasswordReset(email, newPassword, token);
+    }
+    try {
+      const q = new URLSearchParams({
+        token: token.trim(),
+        email: email.trim().toLowerCase(),
+      }).toString();
+      await this.apiClient.post(`/auth/reset-password?${q}`, { newPassword });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: extractHttpErrorMessage(err) };
+    }
+  }
+
+  async changePasswordAsync(
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<AuthResult> {
+    if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken()) {
+      return this.changePassword(currentPassword, newPassword);
+    }
+    try {
+      await this.apiClient.post('/auth/change-password', {
+        currentPassword,
+        newPassword,
+      });
+      return { ok: true, user: this.currentUser() ?? undefined };
+    } catch (err) {
+      return { ok: false, error: extractHttpErrorMessage(err) };
+    }
+  }
+
+  async updateProfileAsync(patch: {
+    name: string;
+    phone: string;
+    firstName?: string;
+    lastName?: string;
+  }): Promise<AuthResult> {
+    if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken()) {
+      return this.updateProfile(patch);
+    }
+    try {
+      const parts = splitFullName(patch.name);
+      const res = await this.apiClient.patch<ApiEnvelope<AuthUser>>('/auth/me', {
+        displayName: patch.name.trim(),
+        firstName: patch.firstName?.trim() || parts.firstName,
+        lastName: patch.lastName?.trim() || parts.lastName,
+        phoneNumber: patch.phone.trim(),
+      });
+      const user = this.upsertRemoteUser(res.data);
+      return { ok: true, user };
+    } catch (err) {
+      return { ok: false, error: extractHttpErrorMessage(err) };
+    }
+  }
+
+  async saveAddressAsync(
+    address: Omit<SavedAddress, 'id'> & { id?: string },
+  ): Promise<SavedAddress | null> {
+    if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken()) {
+      return this.saveAddress(address);
+    }
+    try {
+      const body: CreateSavedAddressRequest = {
+        label: address.label.trim(),
+        recipient: address.recipient.trim(),
+        phone: address.phone.trim(),
+        city: address.city.trim(),
+        subCity: address.subCity.trim(),
+        streetAddress: address.streetAddress.trim(),
+        postalCode: address.postalCode?.trim() || undefined,
+        isDefault: address.isDefault,
+      };
+      const res = address.id
+        ? await this.apiClient.patch<SavedAddressResponse>(
+            `/auth/addresses/${encodeURIComponent(address.id)}`,
+            body,
+          )
+        : await this.apiClient.post<SavedAddressResponse>('/auth/addresses', body);
+      await this.hydrateFromBackend();
+      return res.data;
+    } catch {
+      return this.saveAddress(address);
+    }
+  }
+
+  async setDefaultAddressAsync(addressId: string): Promise<void> {
+    this.setDefaultAddress(addressId);
+    if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken()) return;
+    try {
+      await this.apiClient.patch(`/auth/addresses/${encodeURIComponent(addressId)}`, {
+        isDefault: true,
+      });
+      await this.hydrateFromBackend();
+    } catch {
+      // Ignore
+    }
+  }
+
+  async deleteAddressAsync(addressId: string): Promise<void> {
+    this.deleteAddress(addressId);
+    if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken()) return;
+    try {
+      await this.apiClient.delete(`/auth/addresses/${encodeURIComponent(addressId)}`);
+      await this.hydrateFromBackend();
+    } catch {
+      // Ignore
+    }
+  }
+
+  async submitVendorApplicationAsync(
+    draft: Omit<VendorApplication, 'id' | 'userId' | 'status' | 'submittedAt' | 'storeSlug'> & {
+      storeSlug?: string;
+    },
+  ): Promise<VendorApplication | null> {
+    if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken()) {
+      return this.submitVendorApplication(draft);
+    }
+    try {
+      const body: SubmitVendorApplicationRequest = {
+        storeName: draft.storeName,
+        storeSlug: draft.storeSlug,
+        origin: draft.origin,
+        founded: draft.founded,
+        tagline: draft.tagline,
+        description: draft.description,
+        categories: draft.categories,
+        email: draft.email,
+        phone: draft.phone,
+        businessRegNumber: draft.businessRegNumber,
+        leadTimeDays: draft.leadTimeDays,
+        returnPolicy: draft.returnPolicy,
+        primaryColor: draft.primaryColor,
+        secondaryColor: draft.secondaryColor,
+        logoUrl: draft.logoUrl,
+        bannerUrl: draft.bannerUrl,
+        showroomTemplate: draft.showroomTemplate,
+      };
+      const res = await this.apiClient.post<VendorApplicationResponse>(
+        '/vendors/applications',
+        body,
+      );
+      if (res?.data) {
+        this.applications.update((apps) => [
+          res.data,
+          ...apps.filter((a) => a.id !== res.data.id),
+        ]);
+        this.persist();
+        return res.data;
+      }
+    } catch {
+      // Fallback
+    }
+    return this.submitVendorApplication(draft);
   }
 
   private readonly pendingResetCodes = new Map<

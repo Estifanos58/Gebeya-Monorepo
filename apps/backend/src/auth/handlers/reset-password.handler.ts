@@ -4,10 +4,11 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Credentials, User } from '@/entities';
 import { Repository } from 'typeorm';
-import { hashedPassword } from 'src/utils/hashedPassword';
-import { PASSWROD_RESET_SUCCESS_TEMPLATE } from 'src/utils/templates';
+import { hashedPassword } from '@/utils/hashedPassword';
+import { PASSWROD_RESET_SUCCESS_TEMPLATE } from '@/utils/templates';
 import { ActivityLogService } from '@/log/activityLog.service';
 import { logAndThrowInternalServerError } from '@/utils/InternalServerError';
+import { mapAuthUser } from '@/common/mappers/marketplace.mapper';
 
 @CommandHandler(ResetPasswordCommand)
 export class ResetPasswordHandler
@@ -67,29 +68,14 @@ export class ResetPasswordHandler
       }
 
       const hashed = await hashedPassword(newPassword);
-      // Update the user's password
+      // Update password and revoke active refresh sessions
       creadentials.password = hashed;
-      creadentials.temporaryToken = null; // Clear the temporary token
-      creadentials.tokenExpiresAt = null; // Clear the token expiration time
+      creadentials.temporaryToken = null;
+      creadentials.tokenExpiresAt = null;
+      creadentials.refreshToken = null;
+      creadentials.refreshTokenExpiresAt = null;
 
-      // Save the updated credentials
       await this.credential.save(creadentials);
-
-      const link = `https://yourapp.com/support`;
-      const html = PASSWROD_RESET_SUCCESS_TEMPLATE;
-      const mail = {
-        to: user.email,
-        subject: 'Password Reset Request',
-        html: html,
-        placeholders: {
-          name: user.firstName,
-          date: new Date().toLocaleDateString,
-          supportLink: link, // Format the date as needed
-          year: new Date().getFullYear().toString(),
-        },
-      };
-
-      const { ...userWithoutSensitiveData } = user;
 
       this.activityLogService.info(
         'User Has Reset His/Her Password',
@@ -101,7 +87,7 @@ export class ResetPasswordHandler
 
       return {
         message: 'Password reset successfully',
-        data: userWithoutSensitiveData,
+        data: mapAuthUser(user),
       };
     } catch (error) {
       // Log the error and throw an internal server error

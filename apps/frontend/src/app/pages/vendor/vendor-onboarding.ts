@@ -613,10 +613,10 @@ export class VendorOnboardingPage {
     reader.readAsDataURL(file);
   }
 
-  protected submitApplication(): void {
+  protected async submitApplication(): Promise<void> {
     if (this.onboardingForm.invalid || this.selectedCategories().length === 0) return;
     const raw = this.onboardingForm.getRawValue();
-    this.auth.submitVendorApplication({
+    await this.auth.submitVendorApplicationAsync({
       ...raw,
       categories: this.selectedCategories(),
     });

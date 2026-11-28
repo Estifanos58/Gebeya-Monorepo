@@ -550,9 +550,9 @@ export class AuthPage {
     this.signupForm.controls.role.setValue(role);
   }
 
-  protected loginDemo(preset: 'customer' | 'vendor' | 'pending-vendor'): void {
+  protected async loginDemo(preset: 'customer' | 'vendor' | 'pending-vendor'): Promise<void> {
     this.errorMessage.set(null);
-    const res = this.auth.signInAsDemo(preset);
+    const res = await this.auth.signInAsDemoAsync(preset);
     if (!res.ok) {
       this.errorMessage.set(res.error ?? 'Could not sign in.');
       return;
@@ -561,11 +561,11 @@ export class AuthPage {
     this.navigateAfterAuth();
   }
 
-  protected submitLogin(): void {
+  protected async submitLogin(): Promise<void> {
     if (this.loginForm.invalid) return;
     this.errorMessage.set(null);
     const { email, password } = this.loginForm.getRawValue();
-    const res = this.auth.signIn(email, password);
+    const res = await this.auth.signInAsync(email, password);
     if (!res.ok) {
       this.errorMessage.set(res.error ?? 'Sign in failed.');
       return;
@@ -574,11 +574,11 @@ export class AuthPage {
     this.navigateAfterAuth();
   }
 
-  protected submitSignup(): void {
+  protected async submitSignup(): Promise<void> {
     if (this.signupForm.invalid) return;
     this.errorMessage.set(null);
     const raw = this.signupForm.getRawValue();
-    const res = this.auth.signUp(raw);
+    const res = await this.auth.signUpAsync(raw);
     if (!res.ok) {
       this.errorMessage.set(res.error ?? 'Could not create account.');
       return;
@@ -591,26 +591,36 @@ export class AuthPage {
     }
   }
 
-  protected submitForgotEmail(): void {
+  protected async submitForgotEmail(): Promise<void> {
     if (this.forgotEmailForm.invalid) return;
     this.errorMessage.set(null);
-    const res = this.auth.requestPasswordReset(this.forgotEmailForm.controls.email.value);
+    const res = await this.auth.requestPasswordResetAsync(
+      this.forgotEmailForm.controls.email.value,
+    );
     if (!res.ok) {
       this.errorMessage.set(res.error ?? 'Account not found.');
       return;
     }
-    this.demoResetCode.set(res.resetCode ?? 'GBY-8492');
-    this.resetPasswordForm.controls.code.setValue(this.demoResetCode());
+    this.demoResetCode.set(res.resetCode ?? '');
+    if (res.resetCode) {
+      this.resetPasswordForm.controls.code.setValue(res.resetCode);
+    } else {
+      this.resetPasswordForm.controls.code.setValue('');
+    }
     this.resetCodeSent.set(true);
-    this.successMessage.set('Verification code generated. Enter your new password below.');
+    this.successMessage.set(
+      res.resetCode
+        ? 'Verification code generated. Enter your new password below.'
+        : 'Password reset instructions sent to your email. Enter your reset token and new password below.',
+    );
   }
 
-  protected submitNewPassword(): void {
+  protected async submitNewPassword(): Promise<void> {
     if (this.resetPasswordForm.invalid) return;
     this.errorMessage.set(null);
     const { code, newPassword } = this.resetPasswordForm.getRawValue();
     const email = this.forgotEmailForm.controls.email.value;
-    const res = this.auth.completePasswordReset(email, newPassword, code);
+    const res = await this.auth.completePasswordResetAsync(email, newPassword, code);
     if (!res.ok) {
       this.errorMessage.set(res.error ?? 'Could not update password.');
       return;
