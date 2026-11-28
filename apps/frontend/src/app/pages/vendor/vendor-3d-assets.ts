@@ -6,6 +6,7 @@ import { Product3dViewer } from '../../components/product-3d-viewer';
 import { AssetKind } from '../../models/asset-management';
 import { Product } from '../../models/marketplace';
 import { Vendor3dAsset } from '../../models/platform';
+import { extractHttpErrorMessage } from '../../services/api-client.service';
 import { AuthStore } from '../../services/auth-store';
 import { CatalogRepository } from '../../services/catalog';
 import { ShowroomStore } from '../../services/showroom-store';
@@ -412,7 +413,7 @@ export class Vendor3dAssetsPage {
   protected storageLabel(asset: Vendor3dAsset): string {
     if (asset.isBuiltInPreset) return 'Catalog Preset';
     if (asset.persistedInIndexedDb) return 'Saved Locally (IndexedDB)';
-    return asset.isLocalSessionBlob ? 'Session Blob' : 'Fallback Preview';
+    return asset.isLocalSessionBlob ? 'Session Blob' : 'Cloud / Server Storage';
   }
 
   protected onDragOver(event: DragEvent): void {
@@ -457,9 +458,11 @@ export class Vendor3dAssetsPage {
       this.selectedAssetId.set(asset.id);
       this.showroom.notify(
         asset.report.valid
-          ? `3D GLB "${asset.filename}" passed validation${asset.persistedInIndexedDb ? ' & saved locally.' : '.'}`
+          ? `3D GLB "${asset.filename}" passed validation & persisted.`
           : `3D GLB "${asset.filename}" analyzed with ${asset.report.errors.length} error(s).`,
       );
+    } catch (err) {
+      this.showroom.notify(extractHttpErrorMessage(err));
     } finally {
       this.uploading.set(false);
     }
@@ -476,11 +479,15 @@ export class Vendor3dAssetsPage {
     }
   }
 
-  protected deleteAsset(asset: Vendor3dAsset): void {
-    this.studio.deleteUploadedAsset(asset.id);
-    if (this.selectedAssetId() === asset.id) {
-      this.selectedAssetId.set(null);
+  protected async deleteAsset(asset: Vendor3dAsset): Promise<void> {
+    try {
+      await this.studio.deleteUploadedAsset(asset.id);
+      if (this.selectedAssetId() === asset.id) {
+        this.selectedAssetId.set(null);
+      }
+      this.showroom.notify(`Removed "${asset.filename}" from uploaded assets.`);
+    } catch (err) {
+      this.showroom.notify(extractHttpErrorMessage(err));
     }
-    this.showroom.notify(`Removed "${asset.filename}" from uploaded assets.`);
   }
 }

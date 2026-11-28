@@ -63,6 +63,13 @@ export class VendorOrder {
   @Column({ name: 'customer_email' })
   customerEmail: string;
 
+  @Column({ name: 'contact_info', type: 'varchar', nullable: true })
+  contactInfo: string | null;
+
+  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'assigned_delivery_user_id' })
+  assignedDeliveryUser: User | null;
+
   @Column()
   city: string;
 

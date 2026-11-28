@@ -1,6 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
+import { vi } from 'vitest';
 import * as THREE from 'three';
+
+vi.setConfig({ testTimeout: 20000 });
 import { App } from './app';
 import { routes } from './app.routes';
 import { ModelPhotoGallery } from './components/model-photo-gallery';

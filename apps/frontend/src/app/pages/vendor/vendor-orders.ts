@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 import {
@@ -7,6 +7,7 @@ import {
   OrderFulfillmentStatus,
   VendorOrderSlice,
 } from '../../models/platform';
+import { extractHttpErrorMessage } from '../../services/api-client.service';
 import { AuthStore } from '../../services/auth-store';
 import { ShowroomStore } from '../../services/showroom-store';
 import { VendorStudioStore } from '../../services/vendor-studio-store';
@@ -238,6 +239,40 @@ type OrderFilter = 'all' | OrderFulfillmentStatus;
                 </button>
               </form>
 
+              <!-- Delivery Courier Assignment -->
+              @if (deliveryPersonnel().length > 0 && order.status !== 'cancelled' && order.status !== 'delivered') {
+                <div class="space-y-2 border-t border-[#171513]/10 pt-4">
+                  <label for="ord-courier" class="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[#686259]">
+                    Assign Delivery Courier
+                  </label>
+                  @if (order.assignedDeliveryUserName) {
+                    <p class="text-[11px] text-[#1F5E3B] font-medium">
+                      Assigned to: {{ order.assignedDeliveryUserName }}
+                    </p>
+                  }
+                  <div class="flex gap-2">
+                    <select
+                      id="ord-courier"
+                      [formControl]="courierControl"
+                      class="h-10 flex-1 rounded-xl border border-[#171513]/15 bg-[#F4F1EC] px-3 text-xs"
+                    >
+                      <option value="">Select courier...</option>
+                      @for (courier of deliveryPersonnel(); track courier.uuid) {
+                        <option [value]="courier.uuid">{{ courier.name }}</option>
+                      }
+                    </select>
+                    <button
+                      type="button"
+                      (click)="assignCourier(order)"
+                      [disabled]="!courierControl.value"
+                      class="rounded-xl border border-[#171513]/20 bg-[#FAF8F5] px-4 text-xs font-semibold text-[#171513] hover:border-[#B08948] disabled:opacity-45 cursor-pointer"
+                    >
+                      Assign
+                    </button>
+                  </div>
+                </div>
+              }
+
               <!-- Order Timeline -->
               <div class="border-t border-[#171513]/10 pt-4 space-y-2.5">
                 <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#686259]">
@@ -264,7 +299,7 @@ type OrderFilter = 'all' | OrderFulfillmentStatus;
     </div>
   `,
 })
-export class VendorOrdersPage {
+export class VendorOrdersPage implements OnInit {
   private readonly auth = inject(AuthStore);
   private readonly studio = inject(VendorStudioStore);
   private readonly showroom = inject(ShowroomStore);
@@ -283,6 +318,28 @@ export class VendorOrdersPage {
   protected readonly searchControl = new FormControl<string>('', { nonNullable: true });
   protected readonly searchQuery = signal<string>('');
   protected readonly selectedSliceId = signal<string | null>(null);
+  protected readonly deliveryPersonnel = signal<
+    Array<{ id: string; uuid: string; name: string; email: string }>
+  >([]);
+  protected readonly courierControl = new FormControl<string>('', { nonNullable: true });
+
+  ngOnInit(): void {
+    void this.studio
+      .fetchDeliveryPersonnel()
+      .then((list) => this.deliveryPersonnel.set(list))
+      .catch(() => undefined);
+  }
+
+  protected async assignCourier(order: VendorOrderSlice): Promise<void> {
+    const courierId = this.courierControl.value;
+    if (!courierId) return;
+    try {
+      await this.studio.assignDeliveryToSlice(order.sliceId, courierId);
+      this.showroom.notify(`Assigned courier to order ${order.orderNumber}.`);
+    } catch (err) {
+      this.showroom.notify(extractHttpErrorMessage(err));
+    }
+  }
 
   protected readonly fulfillmentForm = new FormGroup({
     status: new FormControl<OrderFulfillmentStatus>('confirmed', { nonNullable: true }),

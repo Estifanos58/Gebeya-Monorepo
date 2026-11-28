@@ -57,10 +57,10 @@ export interface StockAvailability {
 
 export interface InventoryApiGateway {
   readonly stockVersion?: Signal<number>;
-  getVariantStock(product: Product, variantId: string): StockAvailability;
-  clampQuantity(product: Product, variantId: string, requestedQuantity: number): number;
+  getVariantStock(product: Product, variantId: string, size?: string): StockAvailability;
+  clampQuantity(product: Product, variantId: string, requestedQuantity: number, size?: string): number;
   reserveLocalStock(items: readonly HydratedCartItem[]): void;
-  setVariantStock?(productId: string, variantId: string, quantity: number): void;
+  setVariantStock?(productId: string, variantId: string, quantity: number, skuId?: string): void;
   setLowStockThreshold?(productId: string, variantId: string, threshold: number): void;
 }
 
@@ -131,13 +131,61 @@ export class LocalMockInventoryGateway implements InventoryApiGateway {
     this.hydrate();
   }
 
-  getVariantStock(product: Product, variantId: string): StockAvailability {
+  getVariantStock(product: Product, variantId: string, size?: string): StockAvailability {
     // Establish reactive signal dependency when called inside Angular computed()
     this.stockVersion();
     const variant =
-      product.variants.find((v) => v.id === variantId) ?? product.variants[0];
+      product.variants.find((v) => v.id === variantId || v.uuid === variantId) ??
+      product.variants[0];
     if (!variant) {
       return { inStock: false, availableQuantity: 0, lowStock: false, lowStockThreshold: 3 };
+    }
+
+    // SKU-level stock is authoritative when backend SKUs are present
+    if (Array.isArray(product.skus) && product.skus.length > 0) {
+      const variantSkus = product.skus.filter(
+        (s) => s.variantId === variant.id || s.variantId === variant.uuid,
+      );
+      if (variantSkus.length > 0) {
+        if (size) {
+          const matchedSku = variantSkus.find((s) => s.size === size);
+          if (matchedSku) {
+            const skuKey = `${product.id}::sku::${matchedSku.id}`;
+            const threshold =
+              this.thresholdOverrides.get(skuKey) ??
+              matchedSku.lowStockThreshold ??
+              variant.lowStockThreshold ??
+              3;
+            const qty = this.explicitOverrides.has(skuKey)
+              ? Math.max(0, Math.floor(this.explicitOverrides.get(skuKey)!))
+              : matchedSku.isActive
+                ? Math.max(0, matchedSku.availableQuantity)
+                : 0;
+            return {
+              inStock: qty > 0,
+              availableQuantity: qty,
+              lowStock: qty > 0 && qty <= threshold,
+              lowStockThreshold: threshold,
+            };
+          }
+        }
+        const totalQty = variantSkus.reduce((sum, s) => {
+          const skuKey = `${product.id}::sku::${s.id}`;
+          const qty = this.explicitOverrides.has(skuKey)
+            ? Math.max(0, Math.floor(this.explicitOverrides.get(skuKey)!))
+            : s.isActive
+              ? Math.max(0, s.availableQuantity)
+              : 0;
+          return sum + qty;
+        }, 0);
+        const threshold = variant.lowStockThreshold ?? 3;
+        return {
+          inStock: totalQty > 0,
+          availableQuantity: totalQty,
+          lowStock: totalQty > 0 && totalQty <= threshold,
+          lowStockThreshold: threshold,
+        };
+      }
     }
 
     const key = `${product.id}::${variant.id}`;
@@ -172,8 +220,13 @@ export class LocalMockInventoryGateway implements InventoryApiGateway {
     };
   }
 
-  clampQuantity(product: Product, variantId: string, requestedQuantity: number): number {
-    const { availableQuantity } = this.getVariantStock(product, variantId);
+  clampQuantity(
+    product: Product,
+    variantId: string,
+    requestedQuantity: number,
+    size?: string,
+  ): number {
+    const { availableQuantity } = this.getVariantStock(product, variantId, size);
     if (availableQuantity <= 0) return 0;
     return Math.max(1, Math.min(availableQuantity, Math.floor(requestedQuantity)));
   }
@@ -192,8 +245,13 @@ export class LocalMockInventoryGateway implements InventoryApiGateway {
     this.persist();
   }
 
-  setVariantStock(productId: string, variantId: string, quantity: number): void {
-    const k = `${productId}::${variantId}`;
+  setVariantStock(
+    productId: string,
+    variantId: string,
+    quantity: number,
+    skuId?: string,
+  ): void {
+    const k = skuId ? `${productId}::sku::${skuId}` : `${productId}::${variantId}`;
     this.localReservations.delete(k);
     this.explicitOverrides.set(k, Math.max(0, Math.floor(quantity)));
     this.stockVersion.update((v) => v + 1);
@@ -248,8 +306,7 @@ export class LocalMockInventoryGateway implements InventoryApiGateway {
 
 @Injectable({ providedIn: 'root' })
 export class LocalSimulatedOrderGateway implements OrderApiGateway {
-  private readonly config = inject(MARKETPLACE_API_CONFIG);
-  readonly isSimulated = this.config.simulatedCheckoutOnly;
+  readonly isSimulated = true;
 
   submitOrder(request: OrderSubmissionRequest): MockOrder {
     const suffix = Math.floor(1000 + Math.random() * 9000);

@@ -25,10 +25,11 @@ import {
 import { CatalogRepository } from './catalog';
 import { GlbBlobStorageService } from './glb-blob-storage';
 import { GlbValidatorService } from './glb-validator';
-import { INVENTORY_API } from './marketplace-api';
-import { ApiClientService } from './api-client.service';
+import { INVENTORY_API, MARKETPLACE_API_CONFIG } from './marketplace-api';
+import { ApiClientService, extractHttpErrorMessage } from './api-client.service';
 import {
   ApiEnvelope,
+  CustomerOrderResponse,
   InventoryLogsResponse,
   Vendor3dAssetsResponse,
   VendorActivityResponse,
@@ -441,20 +442,60 @@ export class VendorStudioStore {
   private readonly glbValidator = inject(GlbValidatorService);
   private readonly glbBlobStorage = inject(GlbBlobStorageService);
   private readonly apiClient = inject(ApiClientService);
+  private readonly apiConfig = inject(MARKETPLACE_API_CONFIG);
 
   private readonly seeded = this.seedGateway.getSeededOrders();
 
-  readonly customerOrders = signal<CustomerOrderRecord[]>(this.seeded.customerOrders);
-  readonly vendorOrderSlices = signal<VendorOrderSlice[]>(this.seeded.vendorSlices);
-  readonly inventoryLogs = signal<InventoryLogEntry[]>(this.seedGateway.getSeededInventoryLogs());
-  readonly notifications = signal<VendorNotification[]>(this.seedGateway.getSeededNotifications());
-  readonly customerActivity = signal<CustomerActivityEvent[]>(this.seedGateway.getSeededActivity());
+  readonly customerOrders = signal<CustomerOrderRecord[]>(
+    this.apiConfig.mode === 'local-demo' ? this.seeded.customerOrders : [],
+  );
+  readonly vendorOrderSlices = signal<VendorOrderSlice[]>(
+    this.apiConfig.mode === 'local-demo' ? this.seeded.vendorSlices : [],
+  );
+  readonly inventoryLogs = signal<InventoryLogEntry[]>(
+    this.apiConfig.mode === 'local-demo' ? this.seedGateway.getSeededInventoryLogs() : [],
+  );
+  readonly notifications = signal<VendorNotification[]>(
+    this.apiConfig.mode === 'local-demo' ? this.seedGateway.getSeededNotifications() : [],
+  );
+  readonly customerActivity = signal<CustomerActivityEvent[]>(
+    this.apiConfig.mode === 'local-demo' ? this.seedGateway.getSeededActivity() : [],
+  );
   readonly uploadedAssets = signal<Vendor3dAsset[]>([]);
+  readonly studioError = signal<string | null>(null);
 
   constructor() {
-    this.hydrate();
+    if (this.apiConfig.mode === 'local-demo') {
+      this.hydrate();
+    }
     if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
       void this.syncVendorStudioFromBackend();
+      void this.syncCustomerOrdersFromBackend();
+    }
+  }
+
+  async syncCustomerOrdersFromBackend(): Promise<void> {
+    if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken()) return;
+    try {
+      const res = await this.apiClient.get<{ data: CustomerOrderResponse['data'][] }>('/order');
+      if (Array.isArray(res?.data)) {
+        this.customerOrders.set(res.data);
+        const allSlices: VendorOrderSlice[] = [];
+        for (const co of res.data) {
+          if (Array.isArray(co.vendorOrders)) {
+            allSlices.push(...co.vendorOrders);
+          }
+        }
+        if (allSlices.length > 0) {
+          this.vendorOrderSlices.update((existing) => {
+            const byId = new Map(existing.map((s) => [s.sliceId, s]));
+            for (const s of allSlices) byId.set(s.sliceId, s);
+            return Array.from(byId.values());
+          });
+        }
+      }
+    } catch {
+      // Ignore if unauthenticated
     }
   }
 
@@ -679,8 +720,10 @@ export class VendorStudioStore {
     trackingNumber?: string,
     note?: string,
   ): VendorOrderSlice | null {
+    const snapshot = [...this.vendorOrderSlices()];
     const nowIso = new Date().toISOString();
     let updated: VendorOrderSlice | null = null;
+    this.studioError.set(null);
     this.vendorOrderSlices.update((list) =>
       list.map((slice) => {
         if (slice.sliceId !== sliceId) return slice;
@@ -707,15 +750,54 @@ export class VendorStudioStore {
       this.persist();
       if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
         void this.apiClient
-          .patch(`/order/vendor/${encodeURIComponent(result.uuid ?? result.sliceId)}/status`, {
-            status: nextStatus,
-            trackingNumber: trackingNumber?.trim() || undefined,
-            note: note?.trim() || undefined,
+          .patch<ApiEnvelope<VendorOrderSlice>>(
+            `/order/vendor/${encodeURIComponent(result.uuid ?? result.sliceId)}/status`,
+            {
+              status: nextStatus,
+              trackingNumber: trackingNumber?.trim() || undefined,
+              note: note?.trim() || undefined,
+            },
+          )
+          .then((res) => {
+            if (res?.data) {
+              this.vendorOrderSlices.update((list) =>
+                list.map((s) => (s.sliceId === sliceId ? res.data : s)),
+              );
+              this.persist();
+            }
           })
-          .catch(() => undefined);
+          .catch((err) => {
+            this.vendorOrderSlices.set(snapshot);
+            this.persist();
+            this.studioError.set(extractHttpErrorMessage(err));
+          });
       }
     }
     return result;
+  }
+
+  async fetchDeliveryPersonnel(): Promise<Array<{ id: string; uuid: string; name: string; email: string }>> {
+    if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken()) return [];
+    const res = await this.apiClient.get<{
+      data: Array<{ id: string; uuid: string; name: string; email: string }>;
+    }>('/order/delivery/personnel');
+    return res?.data ?? [];
+  }
+
+  async assignDeliveryToSlice(sliceId: string, deliveryUserId: string): Promise<VendorOrderSlice> {
+    const slice = this.vendorOrderSlices().find((s) => s.sliceId === sliceId);
+    const res = await this.apiClient.patch<ApiEnvelope<VendorOrderSlice>>(
+      `/order/vendor/${encodeURIComponent(slice?.uuid ?? sliceId)}/assign-delivery`,
+      { deliveryUserId },
+    );
+    if (res?.data) {
+      this.vendorOrderSlices.update((list) =>
+        list.map((s) => (s.sliceId === sliceId ? res.data : s)),
+      );
+      this.persist();
+      return res.data;
+    }
+    throw new Error('Failed to assign delivery personnel');
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -726,20 +808,38 @@ export class VendorStudioStore {
     vendorId: string;
     product: Product;
     variantId: string;
+    skuId?: string;
+    size?: string;
     newQuantity: number;
     reason: InventoryAdjustmentReason;
     note?: string;
     lowStockThreshold?: number;
   }): InventoryLogEntry | null {
-    const variant = params.product.variants.find((v) => v.id === params.variantId);
+    const variant = params.product.variants.find(
+      (v) => v.id === params.variantId || v.uuid === params.variantId,
+    );
     if (!variant) return null;
 
-    const before = this.inventoryApi.getVariantStock(params.product, variant.id);
+    const before = this.inventoryApi.getVariantStock(params.product, variant.id, params.size);
     const clampedQty = Math.max(0, Math.floor(params.newQuantity));
     const delta = clampedQty - before.availableQuantity;
-    const sku = variant.sku ?? buildSku(params.product.slug, variant.name);
+    const targetSku =
+      (params.skuId ? params.product.skus?.find((s) => s.id === params.skuId) : undefined) ??
+      (params.size
+        ? params.product.skus?.find(
+            (s) => (s.variantId === variant.id || s.variantId === variant.uuid) && s.size === params.size,
+          )
+        : undefined) ??
+      params.product.skus?.find((s) => s.variantId === variant.id || s.variantId === variant.uuid) ??
+      params.product.skus?.[0];
+    const sku = targetSku?.skuCode ?? variant.sku ?? buildSku(params.product.slug, variant.name);
 
-    this.inventoryApi.setVariantStock?.(params.product.id, variant.id, clampedQty);
+    this.inventoryApi.setVariantStock?.(
+      params.product.id,
+      variant.id,
+      clampedQty,
+      targetSku?.id,
+    );
     if (
       typeof params.lowStockThreshold === 'number' &&
       this.inventoryApi.setLowStockThreshold
@@ -758,7 +858,7 @@ export class VendorStudioStore {
       productId: params.product.id,
       productName: params.product.name,
       variantId: variant.id,
-      variantName: variant.name,
+      variantName: params.size ? `${variant.name} (${params.size})` : variant.name,
       sku,
       previousQty: before.availableQuantity,
       delta,
@@ -789,21 +889,32 @@ export class VendorStudioStore {
     if (
       delta !== 0 &&
       this.apiClient.canUseRemoteApi &&
-      this.apiClient.accessToken()
+      this.apiClient.accessToken() &&
+      targetSku
     ) {
-      const targetSku =
-        params.product.skus?.find((s) => s.variantId === variant.id) ??
-        params.product.skus?.[0];
-      if (targetSku) {
-        void this.apiClient
-          .post(`/product/${encodeURIComponent(params.product.uuid ?? params.product.id)}/inventory/adjust`, {
+      this.studioError.set(null);
+      void this.apiClient
+        .post(
+          `/product/${encodeURIComponent(params.product.uuid ?? params.product.id)}/inventory/adjust`,
+          {
             skuId: targetSku.id,
             delta,
             reason: params.reason,
             note: params.note?.trim() || undefined,
-          })
-          .catch(() => undefined);
-      }
+          },
+        )
+        .then(() => {
+          void this.catalog.refreshFromBackend();
+        })
+        .catch((err) => {
+          this.inventoryApi.setVariantStock?.(
+            params.product.id,
+            variant.id,
+            before.availableQuantity,
+            targetSku.id,
+          );
+          this.studioError.set(extractHttpErrorMessage(err));
+        });
     }
 
     return entry;
@@ -886,32 +997,29 @@ export class VendorStudioStore {
     const report = this.glbValidator.validateBuffer(buffer, { kind });
 
     if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
-      try {
-        const formData = new FormData();
-        formData.append('file', file);
-        formData.append('kind', kind);
-        formData.append('name', customName?.trim() || file.name.replace(/\.glb$/i, ''));
-        formData.append('validationReport', JSON.stringify(report));
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('kind', kind);
+      formData.append('name', customName?.trim() || file.name.replace(/\.glb$/i, ''));
+      formData.append('validationReport', JSON.stringify(report));
 
-        const res = await this.apiClient.upload<ApiEnvelope<Vendor3dAsset>>(
-          '/vendor-studio/assets-3d/upload',
-          formData,
-        );
-        if (res?.data) {
-          const remoteAsset: Vendor3dAsset = {
-            ...res.data,
-            assetUrl: this.apiClient.resolveAssetUrl(res.data.assetUrl),
-            report: res.data.report ?? report,
-            isLocalSessionBlob: false,
-            persistedInIndexedDb: false,
-          };
-          this.uploadedAssets.update((list) => [remoteAsset, ...list]);
-          this.persist();
-          return remoteAsset;
-        }
-      } catch {
-        // Fallback to local session preview if backend upload fails
+      const res = await this.apiClient.upload<ApiEnvelope<Vendor3dAsset>>(
+        '/vendor-studio/assets-3d/upload',
+        formData,
+      );
+      if (res?.data) {
+        const remoteAsset: Vendor3dAsset = {
+          ...res.data,
+          assetUrl: this.apiClient.resolveAssetUrl(res.data.assetUrl),
+          report: res.data.report ?? report,
+          isLocalSessionBlob: false,
+          persistedInIndexedDb: false,
+        };
+        this.uploadedAssets.update((list) => [remoteAsset, ...list]);
+        this.persist();
+        return remoteAsset;
       }
+      throw new Error('Failed to upload 3D asset to backend');
     }
 
     const id = `asset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
@@ -1034,8 +1142,13 @@ export class VendorStudioStore {
     return true;
   }
 
-  deleteUploadedAsset(assetId: string): void {
+  async deleteUploadedAsset(assetId: string): Promise<void> {
     const existing = this.uploadedAssets().find((a) => a.id === assetId);
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken() && existing) {
+      await this.apiClient.delete(
+        `/vendor-studio/assets-3d/${encodeURIComponent(existing.uuid ?? existing.id)}`,
+      );
+    }
     if (existing?.isLocalSessionBlob && isPlatformBrowser(this.platformId)) {
       try {
         URL.revokeObjectURL(existing.assetUrl);

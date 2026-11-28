@@ -58,7 +58,9 @@ async function bootstrap() {
   app.useLogger(new Logger());
   app.use(cookieParser());
 
-  const uploadsDir = path.resolve(process.cwd(), 'uploads');
+  const uploadsDir = path.resolve(
+    process.env.UPLOADS_DIR ?? path.join(process.cwd(), 'uploads'),
+  );
   fs.mkdirSync(path.join(uploadsDir, 'models'), { recursive: true });
   app.use('/uploads', express.static(uploadsDir));
 

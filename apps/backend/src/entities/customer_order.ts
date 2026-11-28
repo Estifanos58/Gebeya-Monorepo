@@ -41,6 +41,9 @@ export class CustomerOrder {
   @Column()
   email: string;
 
+  @Column({ name: 'contact_info', type: 'varchar', nullable: true })
+  contactInfo: string | null;
+
   @Column()
   city: string;
 

@@ -4,6 +4,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import * as fs from 'fs';
+import * as path from 'path';
 import { Repository } from 'typeorm';
 import {
   AssetKind,
@@ -152,6 +154,63 @@ export class VendorStudioService {
     return { message: '3D asset metadata registered', data: mapVendor3dAsset(asset) };
   }
 
+  validateGlbBuffer(buffer: Buffer): Record<string, unknown> {
+    if (!buffer || buffer.length < 20) {
+      throw new BadRequestException('GLB file is too small to be a valid binary glTF 2.0 asset');
+    }
+    // glTF binary magic: "glTF" (0x46546C67 little-endian)
+    const magic = buffer.readUInt32LE(0);
+    if (magic !== 0x46546c67) {
+      throw new BadRequestException('Invalid GLB header magic (expected binary glTF)');
+    }
+    const version = buffer.readUInt32LE(4);
+    if (version !== 2) {
+      throw new BadRequestException(`Unsupported glTF binary version ${version} (expected version 2)`);
+    }
+    const declaredLength = buffer.readUInt32LE(8);
+    if (declaredLength < 20 || declaredLength > buffer.length) {
+      throw new BadRequestException('Corrupted GLB byte length in header');
+    }
+
+    // First chunk must be JSON (0x4E4F534A)
+    const jsonChunkLength = buffer.readUInt32LE(12);
+    const jsonChunkType = buffer.readUInt32LE(16);
+    if (jsonChunkType !== 0x4e4f534a || 20 + jsonChunkLength > declaredLength) {
+      throw new BadRequestException('Invalid or truncated GLB JSON chunk');
+    }
+
+    let gltfJson: Record<string, unknown>;
+    try {
+      const jsonText = buffer.subarray(20, 20 + jsonChunkLength).toString('utf8');
+      gltfJson = JSON.parse(jsonText) as Record<string, unknown>;
+    } catch {
+      throw new BadRequestException('GLB JSON chunk is not valid JSON');
+    }
+
+    const assetMeta = gltfJson.asset as { version?: string } | undefined;
+    if (!assetMeta?.version || !String(assetMeta.version).startsWith('2')) {
+      throw new BadRequestException('GLB asset.version must be 2.x');
+    }
+
+    const meshes = Array.isArray(gltfJson.meshes) ? gltfJson.meshes : [];
+    const materials = Array.isArray(gltfJson.materials) ? gltfJson.materials : [];
+    const textures = Array.isArray(gltfJson.textures) ? gltfJson.textures : [];
+    const skins = Array.isArray(gltfJson.skins) ? gltfJson.skins : [];
+
+    return {
+      valid: true,
+      serverVerified: true,
+      metrics: {
+        byteLength: buffer.length,
+        gltfVersion: String(assetMeta.version),
+        meshCount: meshes.length,
+        materialCount: materials.length,
+        textureCount: textures.length,
+        skinCount: skins.length,
+      },
+    };
+  }
+
   async delete3dAsset(userId: string, assetId: string) {
     const store = await this.getOwnedStore(userId);
     const asset = await this.assetRepo.findOne({
@@ -160,6 +219,27 @@ export class VendorStudioService {
         : { externalId: assetId, store: { id: store.id } },
     });
     if (!asset) throw new NotFoundException('3D asset not found');
+
+    const uploadsBase = path.resolve(
+      process.env.UPLOADS_DIR ?? path.join(process.cwd(), 'uploads'),
+    );
+    const relativeStoragePath = asset.storageKey
+      ? asset.storageKey
+      : asset.assetUrl?.startsWith('/uploads/')
+        ? asset.assetUrl.slice('/uploads/'.length)
+        : null;
+
+    if (relativeStoragePath) {
+      const resolvedFile = path.resolve(uploadsBase, relativeStoragePath);
+      if (resolvedFile.startsWith(uploadsBase + path.sep) && fs.existsSync(resolvedFile)) {
+        try {
+          fs.unlinkSync(resolvedFile);
+        } catch {
+          // Ignore if already removed
+        }
+      }
+    }
+
     await this.assetRepo.remove(asset);
     return { message: '3D asset removed' };
   }

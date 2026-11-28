@@ -474,6 +474,8 @@ export interface CheckoutShippingDetails {
 }
 
 export interface MockOrder {
+  id?: string;
+  uuid?: string;
   orderNumber: string;
   placedAt: string;
   itemCount: number;
@@ -483,11 +485,14 @@ export interface MockOrder {
   total: number;
   recipient: string;
   email: string;
+  contactInfo?: string;
   city: string;
   address: string;
   /** Explicitly identifies local frontend demonstration orders (never a real charge) */
   isSimulated: boolean;
-  paymentStatus: 'simulated_no_charge';
+  paymentStatus: 'pending' | 'paid' | 'failed' | 'refunded' | 'simulated_no_charge';
+  paymentUrl?: string;
+  txRef?: string;
 }
 
 export interface ProjectedHotspot {

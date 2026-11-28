@@ -4,6 +4,7 @@ import * as path from 'path';
 import { DataSource } from 'typeorm';
 import AppDataSource from '../data-source';
 import {
+  AssetKind,
   Category,
   Credentials,
   CustomerActivityAction,
@@ -24,6 +25,7 @@ import {
   Store,
   User,
   UserRole,
+  Vendor3dAsset,
   VendorApplication,
   VendorApplicationStatus,
   VendorNotification,
@@ -130,6 +132,7 @@ export async function runDemoSeed(dataSource: DataSource): Promise<{
     const invLogRepo = manager.getRepository(InventoryLog);
     const notifRepo = manager.getRepository(VendorNotification);
     const actRepo = manager.getRepository(CustomerActivityEvent);
+    const assetRepo = manager.getRepository(Vendor3dAsset);
 
     // 1. Categories
     const categoryBySlug = new Map<string, Category>();
@@ -209,6 +212,40 @@ export async function runDemoSeed(dataSource: DataSource): Promise<{
           }),
         );
       }
+    }
+
+    // Seed demo delivery courier user
+    const deliveryExtId = 'user-demo-delivery';
+    const deliveryUser = await userRepo.save(
+      userRepo.create({
+        id: deterministicUuid(deliveryExtId),
+        externalId: deliveryExtId,
+        email: 'courier.delivery@gebeya.demo',
+        firstName: 'Abebe',
+        lastName: 'Tadesse',
+        displayName: 'Abebe Tadesse (Bole Express)',
+        avatarInitials: 'AT',
+        role: UserRole.DELIVERY,
+        phoneNumber: '+251 911 550 880',
+        isActive: true,
+        isEmailVerified: true,
+        banned: false,
+        isSimulatedDemo: true,
+        joinedAt: new Date('2025-06-01T08:00:00Z'),
+      }),
+    );
+    userByExternalId.set(deliveryExtId, deliveryUser);
+    const existingDeliveryCred = await credRepo.findOne({
+      where: { user: { id: deliveryUser.id } },
+    });
+    if (!existingDeliveryCred) {
+      await credRepo.save(
+        credRepo.create({
+          id: deterministicUuid(`cred:${deliveryExtId}`),
+          user: deliveryUser,
+          password: passwordHash,
+        }),
+      );
     }
 
     // 3. Vendors (Stores)
@@ -410,6 +447,51 @@ export async function runDemoSeed(dataSource: DataSource): Promise<{
           skuByCode.set(skuCode, savedSku);
           skuCount++;
         }
+      }
+
+      const modelUrl = p.displayModelUrl ?? p.modelUrl ?? p.wearableModelUrl;
+      if (modelUrl && !String(modelUrl).startsWith('blob:')) {
+        const filename = String(modelUrl).split('/').pop() ?? `${p.slug}.glb`;
+        const assetExtId = `asset-seed-${p.id}`;
+        const assetKind = p.wearableModelUrl ? AssetKind.WEARABLE : AssetKind.DISPLAY;
+        await assetRepo.save(
+          assetRepo.create({
+            id: deterministicUuid(assetExtId),
+            externalId: assetExtId,
+            store,
+            name: `${p.name} 3D Model`,
+            filename,
+            storageKey: null,
+            assetUrl: String(modelUrl),
+            kind: assetKind,
+            byteLength: 420000,
+            validationReport: {
+              valid: true,
+              kind: assetKind,
+              issues: [],
+              errors: [],
+              warnings: [],
+              metrics: {
+                byteLength: 420000,
+                gltfVersion: '2.0',
+                meshCount: 3,
+                primitiveCount: 4,
+                materialCount: 2,
+                textureCount: 2,
+                skinCount: assetKind === AssetKind.WEARABLE ? 1 : 0,
+                animationCount: 0,
+                estimatedTriangles: 14200,
+                hasPrimaryTintMaterial: true,
+                canonicalBonesFound: [],
+                missingCanonicalBones: [],
+                extensionsUsed: [],
+                extensionsRequired: [],
+              },
+            },
+            linkedProductIds: [p.id],
+            isBuiltInPreset: true,
+          }),
+        );
       }
     }
 

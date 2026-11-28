@@ -61,6 +61,11 @@ class UpdateVendorOrderStatusDto {
   note?: string;
 }
 
+class AssignDeliveryDto {
+  @IsString()
+  deliveryUserId: string;
+}
+
 @ApiTags('Orders & Fulfillment')
 @ApiBearerAuth()
 @Controller(['order', 'orders'])
@@ -97,11 +102,37 @@ export class OrderController {
     return this.orderService.getVendorOrders(req.userId!, status);
   }
 
+  @Get('delivery/personnel')
+  @Roles([UserRole.VENDOR, UserRole.ADMIN])
+  @ApiOperation({ summary: 'List active delivery personnel for shipment assignment' })
+  async getDeliveryPersonnel() {
+    return this.orderService.getDeliveryPersonnel();
+  }
+
   @Get('delivery/shipments')
   @Roles([UserRole.DELIVERY, UserRole.ADMIN])
-  @ApiOperation({ summary: 'List packed/shipped/delivered slices for delivery personnel' })
-  async getDeliveryShipments(@Query('status') status?: OrderFulfillmentStatus) {
-    return this.orderService.getDeliveryShipments(status);
+  @ApiOperation({ summary: 'List packed/shipped/delivered slices assigned to the delivery user (or all for admin)' })
+  async getDeliveryShipments(
+    @Req() req: Request,
+    @Query('status') status?: OrderFulfillmentStatus,
+  ) {
+    return this.orderService.getDeliveryShipments(req.userId!, req.userRole!, status);
+  }
+
+  @Patch('vendor/:sliceId/assign-delivery')
+  @Roles([UserRole.VENDOR, UserRole.ADMIN])
+  @ApiOperation({ summary: 'Assign a delivery user to a vendor order slice' })
+  async assignDeliveryUser(
+    @Param('sliceId') sliceId: string,
+    @Body() body: AssignDeliveryDto,
+    @Req() req: Request,
+  ) {
+    return this.orderService.assignDeliveryUser(
+      sliceId,
+      req.userId!,
+      req.userRole!,
+      body.deliveryUserId,
+    );
   }
 
   @Patch('vendor/:sliceId/status')

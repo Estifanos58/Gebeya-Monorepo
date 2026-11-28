@@ -293,6 +293,7 @@ export function mapVendorOrderSlice(vo: VendorOrder) {
     customerId: vo.customerExternalId ?? vo.customer?.externalId ?? vo.customer?.id ?? '',
     customerName: vo.customerName,
     customerEmail: vo.customerEmail,
+    contactInfo: vo.contactInfo ?? undefined,
     city: vo.city,
     address: vo.address,
     deliveryNotes: vo.deliveryNotes ?? undefined,
@@ -302,6 +303,13 @@ export function mapVendorOrderSlice(vo: VendorOrder) {
     subtotal: Number(vo.subtotal),
     status: vo.status,
     trackingNumber: vo.trackingNumber ?? undefined,
+    assignedDeliveryUserId: vo.assignedDeliveryUser
+      ? (vo.assignedDeliveryUser.externalId ?? vo.assignedDeliveryUser.id)
+      : undefined,
+    assignedDeliveryUserName: vo.assignedDeliveryUser
+      ? (vo.assignedDeliveryUser.displayName ??
+        `${vo.assignedDeliveryUser.firstName} ${vo.assignedDeliveryUser.lastName}`.trim())
+      : undefined,
     updatedAt: vo.updatedAt?.toISOString(),
     timeline: vo.timeline ?? [],
     isSimulated: vo.isSimulated,
@@ -318,6 +326,7 @@ export function mapCustomerOrder(co: CustomerOrder) {
     placedAtIso: co.placedAt?.toISOString(),
     recipient: co.recipient,
     email: co.email,
+    contactInfo: co.contactInfo ?? undefined,
     city: co.city,
     address: co.address,
     deliveryNotes: co.deliveryNotes ?? undefined,

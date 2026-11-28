@@ -147,31 +147,31 @@ export class CatalogRepository {
   }
 
   async upsertVendorRemote(vendor: Vendor): Promise<Vendor> {
-    const local = this.upsertVendor(vendor);
-    if (!this.apiClient.canUseRemoteApi) return local;
-    try {
-      const payload: UpdateVendorStoreRequest = {
-        name: vendor.name,
-        tagline: vendor.tagline,
-        description: vendor.description,
-        origin: vendor.origin,
-        primaryColor: vendor.primaryColor,
-        secondaryColor: vendor.secondaryColor,
-        logoUrl: vendor.logoUrl,
-        bannerUrl: vendor.bannerUrl,
-        showroomTemplate: vendor.showroomTemplate,
-        leadTimeDays: vendor.leadTimeDays,
-        returnPolicy: vendor.returnPolicy,
-        featuredProductIds: vendor.featuredProductIds,
-      };
-      const res = await this.apiClient.patch<VendorResponse>('/vendors/my-store', payload);
-      if (res?.data) {
-        return this.upsertVendor(res.data);
-      }
-    } catch {
-      // Fallback to local state if offline
+    if (!this.apiClient.canUseRemoteApi) {
+      return this.upsertVendor(vendor);
     }
-    return local;
+    const payload: UpdateVendorStoreRequest = {
+      name: vendor.name,
+      tagline: vendor.tagline,
+      description: vendor.description,
+      origin: vendor.origin,
+      founded: vendor.founded,
+      phone: vendor.phone,
+      categories: [...vendor.categories],
+      primaryColor: vendor.primaryColor,
+      secondaryColor: vendor.secondaryColor,
+      logoUrl: vendor.logoUrl,
+      bannerUrl: vendor.bannerUrl,
+      showroomTemplate: vendor.showroomTemplate,
+      leadTimeDays: vendor.leadTimeDays,
+      returnPolicy: vendor.returnPolicy,
+      featuredProductIds: vendor.featuredProductIds,
+    };
+    const res = await this.apiClient.patch<VendorResponse>('/vendors/my-store', payload);
+    if (res?.data) {
+      return this.upsertVendor(res.data);
+    }
+    throw new Error('Failed to update storefront settings');
   }
 
   async createOrUpdateProductRemote(
@@ -181,112 +181,104 @@ export class CatalogRepository {
     if (!this.apiClient.canUseRemoteApi) {
       return this.upsertProduct(product);
     }
-    try {
-      if (isNew) {
-        const req: CreateProductRequest = {
-          name: product.name,
-          slug: product.slug,
-          storeId: product.vendorId,
-          categoryId: product.categorySlug,
-          price: product.price,
-          currency: product.currency,
-          tagline: product.tagline,
-          description: product.description,
-          materials: product.materials,
-          primaryMaterial: product.primaryMaterial,
-          colorFamily: product.colorFamily,
-          dimensions: product.dimensions,
-          editionNote: product.editionNote,
-          cover: product.imageUrl,
-          fallbackTone: product.fallbackTone,
-          galleryImages: product.galleryImages,
-          sizes: product.sizes,
-          displayModelUrl: product.displayModelUrl,
-          lodDisplayModelUrl: product.lodDisplayModelUrl,
-          modelRepresentation: product.modelRepresentation,
-          sellerAssetMetadata: product.sellerAssetMetadata,
-          featuredIn3D: product.featuredIn3D,
-          isNewArrival: product.isNewArrival,
-          isFeaturedInAtrium: product.isFeaturedInAtrium,
-          status: product.status ?? 'published',
-          vendorAssetId: product.vendorAssetId,
-          variants: product.variants.map((v) => ({
-            name: v.name,
-            swatchHex: v.swatchHex,
-            threeTintHex: v.threeTintHex,
-            priceDelta: v.priceDelta,
-            inStock: v.inStock,
-            stockQuantity: v.stockQuantity,
-            sku: v.sku,
-            lowStockThreshold: v.lowStockThreshold,
-          })),
-        };
-        const res = await this.apiClient.post<ProductResponse>('/product', req);
-        if (res?.data) {
-          return this.upsertProduct(this.normalizeRemoteProduct(res.data));
-        }
-      } else {
-        const req: UpdateProductRequest = {
-          name: product.name,
-          categoryId: product.categorySlug,
-          price: product.price,
-          tagline: product.tagline,
-          description: product.description,
-          materials: product.materials,
-          primaryMaterial: product.primaryMaterial,
-          colorFamily: product.colorFamily,
-          dimensions: product.dimensions,
-          editionNote: product.editionNote,
-          cover: product.imageUrl,
-          galleryImages: product.galleryImages,
-          sizes: product.sizes,
-          displayModelUrl: product.displayModelUrl,
-          lodDisplayModelUrl: product.lodDisplayModelUrl,
-          modelRepresentation: product.modelRepresentation,
-          sellerAssetMetadata: product.sellerAssetMetadata,
-          featuredIn3D: product.featuredIn3D,
-          isNewArrival: product.isNewArrival,
-          status: product.status,
-          vendorAssetId: product.vendorAssetId,
-          variants: product.variants.map((v) => ({
-            id: v.uuid ?? v.id,
-            name: v.name,
-            swatchHex: v.swatchHex,
-            threeTintHex: v.threeTintHex,
-            priceDelta: v.priceDelta,
-            inStock: v.inStock,
-            stockQuantity: v.stockQuantity,
-            sku: v.sku,
-            lowStockThreshold: v.lowStockThreshold,
-          })),
-        };
-        const res = await this.apiClient.patch<ProductResponse>(
-          `/product/${encodeURIComponent(product.uuid ?? product.id)}`,
-          req,
-        );
-        if (res?.data) {
-          return this.upsertProduct(this.normalizeRemoteProduct(res.data));
-        }
+    if (isNew) {
+      const req: CreateProductRequest = {
+        name: product.name,
+        slug: product.slug,
+        storeId: product.vendorId,
+        categoryId: product.categorySlug,
+        price: product.price,
+        currency: product.currency,
+        tagline: product.tagline,
+        description: product.description,
+        materials: product.materials,
+        primaryMaterial: product.primaryMaterial,
+        colorFamily: product.colorFamily,
+        dimensions: product.dimensions,
+        editionNote: product.editionNote,
+        cover: product.imageUrl,
+        fallbackTone: product.fallbackTone,
+        galleryImages: product.galleryImages,
+        sizes: product.sizes,
+        displayModelUrl: product.displayModelUrl,
+        lodDisplayModelUrl: product.lodDisplayModelUrl,
+        modelRepresentation: product.modelRepresentation,
+        sellerAssetMetadata: product.sellerAssetMetadata,
+        featuredIn3D: product.featuredIn3D,
+        isNewArrival: product.isNewArrival,
+        isFeaturedInAtrium: product.isFeaturedInAtrium,
+        status: product.status ?? 'published',
+        vendorAssetId: product.vendorAssetId,
+        variants: product.variants.map((v) => ({
+          name: v.name,
+          swatchHex: v.swatchHex,
+          threeTintHex: v.threeTintHex,
+          priceDelta: v.priceDelta,
+          inStock: v.inStock,
+          stockQuantity: v.stockQuantity,
+          sku: v.sku,
+          lowStockThreshold: v.lowStockThreshold,
+        })),
+      };
+      const res = await this.apiClient.post<ProductResponse>('/product', req);
+      if (res?.data) {
+        return this.upsertProduct(this.normalizeRemoteProduct(res.data));
       }
-    } catch {
-      // Fallback
+      throw new Error('Failed to create product');
     }
-    return this.upsertProduct(product);
+
+    const req: UpdateProductRequest = {
+      name: product.name,
+      categoryId: product.categorySlug,
+      price: product.price,
+      tagline: product.tagline,
+      description: product.description,
+      materials: product.materials,
+      primaryMaterial: product.primaryMaterial,
+      colorFamily: product.colorFamily,
+      dimensions: product.dimensions,
+      editionNote: product.editionNote,
+      cover: product.imageUrl,
+      galleryImages: product.galleryImages,
+      sizes: product.sizes,
+      displayModelUrl: product.displayModelUrl,
+      lodDisplayModelUrl: product.lodDisplayModelUrl,
+      modelRepresentation: product.modelRepresentation,
+      sellerAssetMetadata: product.sellerAssetMetadata,
+      featuredIn3D: product.featuredIn3D,
+      isNewArrival: product.isNewArrival,
+      status: product.status,
+      vendorAssetId: product.vendorAssetId,
+      variants: product.variants.map((v) => ({
+        id: v.uuid ?? v.id,
+        name: v.name,
+        swatchHex: v.swatchHex,
+        threeTintHex: v.threeTintHex,
+        priceDelta: v.priceDelta,
+        inStock: v.inStock,
+        stockQuantity: v.stockQuantity,
+        sku: v.sku,
+        lowStockThreshold: v.lowStockThreshold,
+      })),
+    };
+    const res = await this.apiClient.patch<ProductResponse>(
+      `/product/${encodeURIComponent(product.uuid ?? product.id)}`,
+      req,
+    );
+    if (res?.data) {
+      return this.upsertProduct(this.normalizeRemoteProduct(res.data));
+    }
+    throw new Error('Failed to update product');
   }
 
   async deleteProductRemote(productId: string): Promise<boolean> {
     const existing = this.productByIdMap.get(productId);
-    const removed = this.deleteProduct(productId);
     if (this.apiClient.canUseRemoteApi && existing) {
-      try {
-        await this.apiClient.delete<ApiEnvelope<unknown>>(
-          `/product/${encodeURIComponent(existing.uuid ?? existing.id)}`,
-        );
-      } catch {
-        // Ignore if only local
-      }
+      await this.apiClient.delete<ApiEnvelope<unknown>>(
+        `/product/${encodeURIComponent(existing.uuid ?? existing.id)}`,
+      );
     }
-    return removed;
+    return this.deleteProduct(productId);
   }
 
   private rebuildIndexes(): void {

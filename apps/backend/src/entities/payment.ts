@@ -2,6 +2,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
@@ -24,6 +25,10 @@ export enum PaymentGateway {
 }
 
 @Entity({ name: 'payment' })
+@Index(['user', 'customerOrder', 'idempotencyKey'], {
+  unique: true,
+  where: '"idempotency_key" IS NOT NULL',
+})
 export class Payment {
   @PrimaryGeneratedColumn('uuid', { name: 'id' })
   id: string;
@@ -40,7 +45,7 @@ export class Payment {
   @Column({ name: 'reference', unique: true })
   reference: string;
 
-  @Column({ name: 'idempotency_key', type: 'varchar', unique: true, nullable: true })
+  @Column({ name: 'idempotency_key', type: 'varchar', nullable: true })
   idempotencyKey: string | null;
 
   @ManyToOne(() => User, (user) => user.payments, { onDelete: 'RESTRICT' })

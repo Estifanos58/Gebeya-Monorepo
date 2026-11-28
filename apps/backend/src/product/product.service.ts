@@ -479,6 +479,7 @@ export class ProductService {
           keptVariantIds.add(savedVariant.id);
 
           const unitPrice = Number(product.price) + Number(vDto.priceDelta ?? 0);
+          let variantTotalStock = 0;
           for (const size of activeSizes) {
             const existingSku = await txSkuRepo.findOne({
               where: {
@@ -490,10 +491,10 @@ export class ProductService {
             if (existingSku) {
               existingSku.color = vDto.name;
               existingSku.price = unitPrice;
-              existingSku.quantity = stockQty;
-              existingSku.lowStockThreshold = vDto.lowStockThreshold ?? 3;
-              existingSku.isActive = inStock;
+              existingSku.lowStockThreshold = vDto.lowStockThreshold ?? existingSku.lowStockThreshold ?? 3;
+              existingSku.isActive = existingSku.quantity > 0;
               await txSkuRepo.save(existingSku);
+              variantTotalStock += existingSku.quantity;
             } else {
               const sizeCode = size.replace(/[^a-z0-9]/gi, '').toUpperCase() || 'STD';
               await txSkuRepo.save(
@@ -510,8 +511,12 @@ export class ProductService {
                   isActive: inStock,
                 }),
               );
+              variantTotalStock += stockQty;
             }
           }
+          savedVariant.stockQuantity = variantTotalStock;
+          savedVariant.inStock = variantTotalStock > 0;
+          await txVariantRepo.save(savedVariant);
         }
 
         // Safely deactivate SKUs for any removed variants without breaking historical orders
@@ -617,8 +622,19 @@ export class ProductService {
       await txSkuRepo.save(sku);
 
       if (sku.variant) {
-        sku.variant.stockQuantity = newQty;
-        sku.variant.inStock = newQty > 0;
+        const variantSkus =
+          typeof txSkuRepo.find === 'function'
+            ? await txSkuRepo.find({ where: { variant: { id: sku.variant.id } } })
+            : [];
+        const totalVariantQty =
+          variantSkus.length > 0
+            ? variantSkus.reduce(
+                (sum, s) => sum + (s.id === sku.id ? newQty : s.quantity),
+                0,
+              )
+            : newQty;
+        sku.variant.stockQuantity = totalVariantQty;
+        sku.variant.inStock = totalVariantQty > 0;
         await txVariantRepo.save(sku.variant);
       }
 

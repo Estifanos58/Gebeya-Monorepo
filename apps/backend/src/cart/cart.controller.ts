@@ -13,7 +13,7 @@ import { Request } from 'express';
 import { CreateCartDto } from './dto/create-cart.dto';
 import { CartService } from './cart.service';
 
-import { IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { IsArray, IsInt, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 class AddToCartFlexibleDto {
@@ -39,6 +39,13 @@ class AddToCartFlexibleDto {
   quantity: number;
 }
 
+class MergeCartDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => AddToCartFlexibleDto)
+  items: AddToCartFlexibleDto[];
+}
+
 @ApiTags('Cart')
 @ApiBearerAuth()
 @Controller('cart')
@@ -55,6 +62,12 @@ export class CartController {
   @ApiOperation({ summary: 'Add SKU item to cart (by productSkuId or productId+variantId+size)' })
   async addItem(@Body() dto: AddToCartFlexibleDto, @Req() req: Request) {
     return this.cartService.addItem(req.userId!, dto, dto.quantity);
+  }
+
+  @Post('merge')
+  @ApiOperation({ summary: 'Merge guest cart items into authenticated user cart' })
+  async mergeCart(@Body() dto: MergeCartDto, @Req() req: Request) {
+    return this.cartService.mergeItems(req.userId!, dto.items);
   }
 
   @Patch('update')

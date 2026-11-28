@@ -131,17 +131,32 @@ export class VendorStudioController {
     if (!file || !file.originalname.toLowerCase().endsWith('.glb')) {
       throw new BadRequestException('A valid .glb file is required');
     }
+
+    const serverValidation = this.studioService.validateGlbBuffer(file.buffer);
+    const uploadsBase = path.resolve(
+      process.env.UPLOADS_DIR ?? path.join(process.cwd(), 'uploads'),
+    );
     const safeName = `${randomUUID()}.glb`;
-    const modelsDir = path.resolve(process.cwd(), 'uploads', 'models');
+    const modelsDir = path.join(uploadsBase, 'models');
     fs.mkdirSync(modelsDir, { recursive: true });
     fs.writeFileSync(path.join(modelsDir, safeName), file.buffer);
 
-    let parsedReport: Record<string, unknown> | undefined;
+    let parsedReport: Record<string, unknown> = serverValidation;
     if (body.validationReport) {
       try {
-        parsedReport = JSON.parse(body.validationReport) as Record<string, unknown>;
+        const clientReport = JSON.parse(body.validationReport) as Record<string, unknown>;
+        parsedReport = {
+          ...clientReport,
+          serverVerified: true,
+          metrics: {
+            ...(typeof clientReport.metrics === 'object' && clientReport.metrics
+              ? (clientReport.metrics as Record<string, unknown>)
+              : {}),
+            ...(serverValidation.metrics as Record<string, unknown>),
+          },
+        };
       } catch {
-        parsedReport = undefined;
+        parsedReport = serverValidation;
       }
     }
 

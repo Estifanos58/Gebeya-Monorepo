@@ -148,6 +148,9 @@ export interface UpdateVendorStoreRequest {
   tagline?: string;
   description?: string;
   origin?: string;
+  founded?: string;
+  phone?: string;
+  categories?: string[];
   primaryColor?: string;
   secondaryColor?: string;
   logoUrl?: string;

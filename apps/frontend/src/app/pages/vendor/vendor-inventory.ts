@@ -17,6 +17,8 @@ interface VariantStockRow {
   product: Product;
   variantId: string;
   variantName: string;
+  skuId?: string;
+  size?: string;
   swatchHex: string;
   sku: string;
   quantity: number;
@@ -124,8 +126,8 @@ type StockFilter = 'all' | 'low' | 'out';
               </tr>
             </thead>
             <tbody class="divide-y divide-[#171513]/8">
-              @for (row of filteredRows(); track row.product.id + ':' + row.variantId) {
-                <tr [attr.data-testid]="'inv-row-' + row.variantId" class="hover:bg-[#F4F1EC]/50">
+              @for (row of filteredRows(); track row.product.id + ':' + (row.skuId ?? row.variantId)) {
+                <tr [attr.data-testid]="'inv-row-' + (row.skuId ?? row.variantId)" class="hover:bg-[#F4F1EC]/50">
                   <td class="px-5 py-3.5">
                     <div class="flex items-center gap-3">
                       <span
@@ -134,7 +136,9 @@ type StockFilter = 'all' | 'low' | 'out';
                       ></span>
                       <div>
                         <p class="font-medium text-[#171513]">{{ row.product.name }}</p>
-                        <p class="text-[11px] text-[#686259]">{{ row.variantName }}</p>
+                        <p class="text-[11px] text-[#686259]">
+                          {{ row.variantName }}{{ row.size ? ' · Size ' + row.size : '' }}
+                        </p>
                       </div>
                     </div>
                   </td>
@@ -372,6 +376,34 @@ export class VendorInventoryPage {
     const rows: VariantStockRow[] = [];
     for (const product of products) {
       for (const variant of product.variants) {
+        const variantSkus = (product.skus ?? []).filter(
+          (s) => s.variantId === variant.id || s.variantId === variant.uuid,
+        );
+        if (variantSkus.length > 0) {
+          for (const skuItem of variantSkus) {
+            const stock = this.inventoryApi.getVariantStock(product, variant.id, skuItem.size);
+            const threshold = stock.lowStockThreshold ?? skuItem.lowStockThreshold ?? 3;
+            const status: 'healthy' | 'low' | 'out' = !stock.inStock
+              ? 'out'
+              : stock.lowStock
+                ? 'low'
+                : 'healthy';
+            rows.push({
+              product,
+              variantId: variant.id,
+              variantName: variant.name,
+              skuId: skuItem.id,
+              size: skuItem.size,
+              swatchHex: variant.swatchHex,
+              sku: skuItem.skuCode ?? variant.sku ?? buildSku(product.slug, variant.name),
+              quantity: stock.availableQuantity,
+              lowStockThreshold: threshold,
+              status,
+            });
+          }
+          continue;
+        }
+
         const stock = this.inventoryApi.getVariantStock(product, variant.id);
         const threshold = stock.lowStockThreshold ?? variant.lowStockThreshold ?? 3;
         const status: 'healthy' | 'low' | 'out' = !stock.inStock
@@ -434,6 +466,8 @@ export class VendorInventoryPage {
       vendorId: vendor.id,
       product: row.product,
       variantId: row.variantId,
+      skuId: row.skuId,
+      size: row.size,
       newQuantity: nextQty,
       reason: delta > 0 ? 'restock' : 'manual_adjustment',
       note: delta > 0 ? 'Quick +1 studio restock' : 'Quick -1 stock count update',
@@ -460,6 +494,8 @@ export class VendorInventoryPage {
       vendorId: vendor.id,
       product: target.product,
       variantId: target.variantId,
+      skuId: target.skuId,
+      size: target.size,
       newQuantity: raw.newQuantity,
       lowStockThreshold: raw.lowStockThreshold,
       reason: raw.reason,

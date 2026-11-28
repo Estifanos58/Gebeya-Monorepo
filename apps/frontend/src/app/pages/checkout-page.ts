@@ -1,7 +1,7 @@
-import { ChangeDetectionStrategy, Component, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, inject, OnInit, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MockOrder } from '../models/marketplace';
 import { SavedAddress } from '../models/platform';
 import { AuthStore } from '../services/auth-store';
@@ -68,7 +68,34 @@ import { PreferencesService } from '../services/preferences';
                   {{ prefs.formatPrice(receipt.total) }} ({{ receipt.itemCount }})
                 </dd>
               </div>
+              <div>
+                <dt class="uppercase tracking-[0.14em] text-[#686259]">Payment Status</dt>
+                <dd class="mt-1 font-semibold uppercase text-[#171513]">
+                  {{ receipt.paymentStatus }}
+                </dd>
+              </div>
+              @if (receipt.contactInfo) {
+                <div>
+                  <dt class="uppercase tracking-[0.14em] text-[#686259]">Contact</dt>
+                  <dd class="mt-1 font-medium text-[#171513]">{{ receipt.contactInfo }}</dd>
+                </div>
+              }
             </dl>
+
+            @if (receipt.paymentUrl && receipt.paymentStatus === 'pending') {
+              <div class="mt-5 rounded-2xl border border-[#B08948]/40 bg-[#F4F1EC] p-4 flex flex-wrap items-center justify-between gap-3">
+                <p class="text-xs text-[#524C44]">
+                  Complete your payment via the Chapa gateway to confirm settlement.
+                </p>
+                <a
+                  [href]="receipt.paymentUrl"
+                  class="inline-flex items-center gap-2 rounded-xl bg-[#B08948] px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[#FAF8F5] hover:bg-[#947034]"
+                >
+                  <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">payments</mat-icon>
+                  <span>Complete Payment</span>
+                </a>
+              </div>
+            }
 
             <div class="mt-7 flex flex-wrap gap-3">
               <a
@@ -126,6 +153,15 @@ import { PreferencesService } from '../services/preferences';
                   {{ prefs.t('localSessionOnlyHint') }}
                 </p>
               </div>
+
+              @if (cart.checkoutError(); as err) {
+                <div
+                  role="alert"
+                  class="rounded-2xl border border-[#8C2F2F]/30 bg-[#8C2F2F]/8 px-4 py-3 text-xs text-[#722323]"
+                >
+                  {{ err }}
+                </div>
+              }
 
               @if (cart.stockNotice(); as notice) {
                 <div
@@ -219,6 +255,19 @@ import { PreferencesService } from '../services/preferences';
               </div>
 
               <div>
+                <label for="phone" class="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#686259]">
+                  Contact Phone
+                </label>
+                <input
+                  id="phone"
+                  type="tel"
+                  formControlName="phone"
+                  placeholder="+251 911 000 000"
+                  class="mt-1.5 h-11 w-full rounded-xl border border-[#171513]/15 bg-[#F4F1EC] px-3.5 text-sm text-[#171513] focus:border-[#B08948] focus:bg-[#FAF8F5]"
+                />
+              </div>
+
+              <div>
                 <label for="notes" class="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#686259]">
                   {{ prefs.t('courierNotesLabel') }}
                 </label>
@@ -305,7 +354,8 @@ import { PreferencesService } from '../services/preferences';
     </main>
   `,
 })
-export class CheckoutPage {
+export class CheckoutPage implements OnInit {
+  private readonly route = inject(ActivatedRoute);
   protected readonly cart = inject(CartStore);
   protected readonly prefs = inject(PreferencesService);
   protected readonly auth = inject(AuthStore);
@@ -339,6 +389,13 @@ export class CheckoutPage {
         validators: [Validators.required],
       },
     ),
+    phone: new FormControl<string>(
+      this.initialAddress?.phone || this.initialUser?.phone || '',
+      {
+        nonNullable: true,
+        validators: [Validators.required],
+      },
+    ),
     deliveryNotes: new FormControl<string>('', { nonNullable: true }),
   });
 
@@ -354,8 +411,20 @@ export class CheckoutPage {
         address: addr
           ? `${addr.streetAddress}, ${addr.subCity}`
           : this.checkoutForm.controls.address.value,
+        phone: addr?.phone || user.phone || this.checkoutForm.controls.phone.value,
       });
     });
+  }
+
+  ngOnInit(): void {
+    const txRef = this.route.snapshot.queryParamMap.get('tx_ref');
+    if (txRef) {
+      void this.cart.verifyPayment(txRef).then((payment) => {
+        if (payment && this.cart.lastOrder()) {
+          this.confirmedOrder.set(this.cart.lastOrder());
+        }
+      });
+    }
   }
 
   protected applySavedAddress(addr: SavedAddress): void {
@@ -363,6 +432,7 @@ export class CheckoutPage {
       fullName: addr.recipient,
       city: addr.city,
       address: `${addr.streetAddress}, ${addr.subCity}`,
+      phone: addr.phone,
     });
   }
 
@@ -374,6 +444,8 @@ export class CheckoutPage {
       email: raw.email,
       city: raw.city,
       address: raw.address,
+      phone: raw.phone,
+      contactInfo: raw.phone,
       deliveryNotes: raw.deliveryNotes,
     });
     if (res.order) {

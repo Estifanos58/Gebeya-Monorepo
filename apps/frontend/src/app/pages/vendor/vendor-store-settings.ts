@@ -7,6 +7,7 @@ import {
   SHOWROOM_TEMPLATE_LABELS,
   ShowroomTemplateId,
 } from '../../models/marketplace';
+import { extractHttpErrorMessage } from '../../services/api-client.service';
 import { AuthStore } from '../../services/auth-store';
 import { CatalogRepository } from '../../services/catalog';
 import { ShowroomStore } from '../../services/showroom-store';
@@ -387,27 +388,31 @@ export class VendorStoreSettingsPage implements OnInit {
     reader.readAsDataURL(file);
   }
 
-  protected saveStore(): void {
+  protected async saveStore(): Promise<void> {
     const current = this.vendor();
     if (!current || this.storeForm.invalid || this.selectedCategories().length === 0) return;
     const raw = this.storeForm.getRawValue();
-    this.catalog.upsertVendor({
-      ...current,
-      name: raw.name.trim(),
-      origin: raw.origin.trim(),
-      founded: raw.founded.trim() || current.founded,
-      tagline: raw.tagline.trim(),
-      description: raw.description.trim(),
-      phone: raw.phone.trim(),
-      leadTimeDays: Math.max(1, Number(raw.leadTimeDays) || 3),
-      returnPolicy: raw.returnPolicy.trim(),
-      primaryColor: raw.primaryColor,
-      secondaryColor: raw.secondaryColor,
-      showroomTemplate: raw.showroomTemplate,
-      logoUrl: raw.logoUrl.trim() || current.logoUrl,
-      bannerUrl: raw.bannerUrl.trim() || current.bannerUrl,
-      categories: [...this.selectedCategories()],
-    });
-    this.showroom.notify('Storefront branding published live across Gebeya.');
+    try {
+      await this.catalog.upsertVendorRemote({
+        ...current,
+        name: raw.name.trim(),
+        origin: raw.origin.trim(),
+        founded: raw.founded.trim() || current.founded,
+        tagline: raw.tagline.trim(),
+        description: raw.description.trim(),
+        phone: raw.phone.trim(),
+        leadTimeDays: Math.max(1, Number(raw.leadTimeDays) || 3),
+        returnPolicy: raw.returnPolicy.trim(),
+        primaryColor: raw.primaryColor,
+        secondaryColor: raw.secondaryColor,
+        showroomTemplate: raw.showroomTemplate,
+        logoUrl: raw.logoUrl.trim() || current.logoUrl,
+        bannerUrl: raw.bannerUrl.trim() || current.bannerUrl,
+        categories: [...this.selectedCategories()],
+      });
+      this.showroom.notify('Storefront branding published live across Gebeya.');
+    } catch (err) {
+      this.showroom.notify(extractHttpErrorMessage(err));
+    }
   }
 }

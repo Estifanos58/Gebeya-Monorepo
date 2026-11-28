@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Cart, CartItem, ProductSkus, User } from '@/entities';
+import { Cart, CartItem, ProductSkus, ProductStatus, User } from '@/entities';
 
 @Injectable()
 export class CartService {
@@ -88,17 +88,18 @@ export class CartService {
     if (typeof productSkuIdOrLookup === 'string') {
       sku = await this.skuRepo.findOne({
         where: { id: productSkuIdOrLookup },
-        relations: ['product', 'variant'],
+        relations: ['product', 'product.store', 'variant'],
       });
     } else if (productSkuIdOrLookup.productSkuId) {
       sku = await this.skuRepo.findOne({
         where: { id: productSkuIdOrLookup.productSkuId },
-        relations: ['product', 'variant'],
+        relations: ['product', 'product.store', 'variant'],
       });
     } else if (productSkuIdOrLookup.productId) {
       const qb = this.skuRepo
         .createQueryBuilder('sku')
         .leftJoinAndSelect('sku.product', 'product')
+        .leftJoinAndSelect('product.store', 'store')
         .leftJoinAndSelect('sku.variant', 'variant')
         .where('(product.id::text = :pid OR product.externalId = :pid OR product.slug = :pid)', {
           pid: productSkuIdOrLookup.productId,
@@ -116,6 +117,15 @@ export class CartService {
 
     if (!sku || !sku.isActive) {
       throw new NotFoundException('Product SKU not found or inactive');
+    }
+
+    if (
+      !sku.product ||
+      sku.product.status !== ProductStatus.PUBLISHED ||
+      !sku.product.store ||
+      sku.product.store.banned
+    ) {
+      throw new BadRequestException('This product is not available for purchase');
     }
 
     const available = sku.quantity - sku.reservedQuantity;
@@ -166,7 +176,12 @@ export class CartService {
 
     const cart = await this.cartRepo.findOne({
       where: { user: { id: userId } },
-      relations: ['cartItems', 'cartItems.productSku'],
+      relations: [
+        'cartItems',
+        'cartItems.productSku',
+        'cartItems.productSku.product',
+        'cartItems.productSku.product.store',
+      ],
     });
     if (!cart) throw new NotFoundException('Cart not found');
 
@@ -180,6 +195,15 @@ export class CartService {
       return this.getCart(userId);
     }
 
+    if (
+      !item.productSku.isActive ||
+      !item.productSku.product ||
+      item.productSku.product.status !== ProductStatus.PUBLISHED ||
+      item.productSku.product.store?.banned
+    ) {
+      throw new BadRequestException('This product is no longer available');
+    }
+
     const available = item.productSku.quantity - item.productSku.reservedQuantity;
     if (available < quantity) {
       throw new BadRequestException(`Only ${available} units available`);
@@ -190,14 +214,36 @@ export class CartService {
     return this.getCart(userId);
   }
 
+  async mergeItems(
+    userId: string,
+    items: Array<{
+      productSkuId?: string;
+      productId?: string;
+      variantId?: string;
+      size?: string;
+      quantity: number;
+    }>,
+  ) {
+    for (const entry of items) {
+      try {
+        await this.addItem(userId, entry, entry.quantity);
+      } catch {
+        // Skip unavailable or out-of-stock guest items during merge
+      }
+    }
+    return this.getCart(userId);
+  }
+
   async removeItem(userId: string, itemId: string) {
     const cart = await this.cartRepo.findOne({
       where: { user: { id: userId } },
-      relations: ['cartItems'],
+      relations: ['cartItems', 'cartItems.productSku'],
     });
     if (!cart) throw new NotFoundException('Cart not found');
 
-    const item = (cart.cartItems ?? []).find((i) => i.id === itemId);
+    const item = (cart.cartItems ?? []).find(
+      (i) => i.id === itemId || i.productSku?.id === itemId,
+    );
     if (!item) throw new NotFoundException('Cart item not found');
 
     await this.cartItemRepo.remove(item);

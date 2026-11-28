@@ -22,10 +22,12 @@ import {
   WearableGarment,
   WornGarmentEntry,
 } from '../models/try-on';
+import { ApiClientService } from './api-client.service';
 import { AuthStore } from './auth-store';
 import { CartStore } from './cart-store';
 import { CatalogRepository } from './catalog';
 import { ModelPhotoCatalogService } from './model-photo-catalog';
+import { ApiEnvelope } from '../models/api-contracts';
 
 const SAVED_LOOKS_PREFIX = 'gebeya3d_saved_looks_v1';
 const ACTIVE_OUTFIT_PREFIX = 'gebeya3d_active_outfit_v1';
@@ -63,6 +65,7 @@ export class TryOnStore {
   private readonly cart = inject(CartStore);
   private readonly auth = inject(AuthStore);
   private readonly modelPhotos = inject(ModelPhotoCatalogService);
+  private readonly apiClient = inject(ApiClientService);
 
   private activeScope = 'guest';
 
@@ -270,18 +273,38 @@ export class TryOnStore {
       this.applyDefaultLook();
     }
 
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      void this.syncSavedLooksFromBackend();
+    }
+
     effect(() => {
       const nextScope = this.auth.currentUser()?.id ?? 'guest';
       if (nextScope === this.activeScope) return;
       untracked(() => {
         this.activeScope = nextScope;
         this.hydrateSavedLooks(nextScope);
+        if (nextScope !== 'guest' && this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+          void this.syncSavedLooksFromBackend();
+        }
         const restoredNext = this.hydrateActiveOutfit(nextScope);
         if (!restoredNext) {
           this.applyDefaultLook();
         }
       });
     });
+  }
+
+  async syncSavedLooksFromBackend(): Promise<void> {
+    if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken()) return;
+    try {
+      const res = await this.apiClient.get<ApiEnvelope<SavedOutfitLook[]>>('/engagement/outfits');
+      if (Array.isArray(res?.data)) {
+        this.savedLooks.set(res.data);
+        this.persistSavedLooks();
+      }
+    } catch {
+      // Ignore if unauthenticated
+    }
   }
 
   getWearableForProductId(productId: string): WearableGarment | undefined {
@@ -661,6 +684,23 @@ export class TryOnStore {
 
     this.savedLooks.update((list) => [look, ...list].slice(0, 12));
     this.persistSavedLooks();
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      void this.apiClient
+        .post<ApiEnvelope<SavedOutfitLook>>('/engagement/outfits', {
+          name: look.name,
+          wornGarments: look.wornGarments,
+          shoeSizeSystem: this.shoeSizeSystem(),
+        })
+        .then((res) => {
+          if (res?.data) {
+            this.savedLooks.update((list) =>
+              list.map((l) => (l.id === look.id ? res.data : l)),
+            );
+            this.persistSavedLooks();
+          }
+        })
+        .catch(() => undefined);
+    }
     return look;
   }
 
@@ -708,6 +748,11 @@ export class TryOnStore {
   deleteSavedLook(lookId: string): void {
     this.savedLooks.update((list) => list.filter((l) => l.id !== lookId));
     this.persistSavedLooks();
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      void this.apiClient
+        .delete(`/engagement/outfits/${encodeURIComponent(lookId)}`)
+        .catch(() => undefined);
+    }
   }
 
   addGarmentToCart(

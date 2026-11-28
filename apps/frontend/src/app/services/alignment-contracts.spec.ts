@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { AuthStore, MIN_PASSWORD_LENGTH, splitFullName } from './auth-store';
+import { LocalMockInventoryGateway } from './marketplace-api';
 import { Product, resolveProductSku } from '../models/marketplace';
 
 describe('Frontend–Backend Contract Alignment', () => {
@@ -165,5 +166,83 @@ describe('Frontend–Backend Contract Alignment', () => {
 
     expect(resolveProductSku(product, 'var-ivory', 'M')?.id).toBe('sku-uuid-m');
     expect(resolveProductSku(product, 'var-ivory', 'XL')?.id).toBe('sku-uuid-s');
+  });
+
+  it('uses SKU-level stock as authoritative when product.skus is present', () => {
+    const inventory = TestBed.inject(LocalMockInventoryGateway);
+    const product = {
+      id: 'prod-sku-auth',
+      slug: 'coat-sku',
+      name: 'Coat SKU',
+      vendorId: 'vendor-1',
+      categorySlug: 'fashion',
+      price: 480,
+      currency: 'USD',
+      tagline: '',
+      description: '',
+      materials: '',
+      primaryMaterial: 'cotton-linen',
+      colorFamily: 'ivory-sand',
+      dimensions: '',
+      editionNote: '',
+      imageUrl: '/img.jpg',
+      fallbackTone: '#000',
+      proceduralType: 'overcoat-mannequin',
+      featuredIn3D: true,
+      isNewArrival: true,
+      isFeaturedInAtrium: true,
+      sizes: ['S', 'M'],
+      variants: [
+        {
+          id: 'var-ivory',
+          name: 'Raw Ivory',
+          swatchHex: '#EAE3D2',
+          threeTintHex: '#EAE3D2',
+          priceDelta: 0,
+          inStock: true,
+          stockQuantity: 99,
+        },
+      ],
+      skus: [
+        {
+          id: 'sku-s',
+          size: 'S',
+          color: 'Raw Ivory',
+          price: 480,
+          quantity: 2,
+          reservedQuantity: 0,
+          availableQuantity: 2,
+          lowStockThreshold: 3,
+          isActive: true,
+          variantId: 'var-ivory',
+        },
+        {
+          id: 'sku-m',
+          size: 'M',
+          color: 'Raw Ivory',
+          price: 480,
+          quantity: 0,
+          reservedQuantity: 0,
+          availableQuantity: 0,
+          lowStockThreshold: 3,
+          isActive: false,
+          variantId: 'var-ivory',
+        },
+      ],
+    } as Product;
+
+    const stockS = inventory.getVariantStock(product, 'var-ivory', 'S');
+    expect(stockS.inStock).toBe(true);
+    expect(stockS.availableQuantity).toBe(2);
+    expect(stockS.lowStock).toBe(true);
+
+    const stockM = inventory.getVariantStock(product, 'var-ivory', 'M');
+    expect(stockM.inStock).toBe(false);
+    expect(stockM.availableQuantity).toBe(0);
+
+    // Targeting specific SKU override does not overwrite other size
+    inventory.setVariantStock(product.id, 'var-ivory', 7, 'sku-m');
+    expect(inventory.getVariantStock(product, 'var-ivory', 'M').availableQuantity).toBe(7);
+    expect(inventory.getVariantStock(product, 'var-ivory', 'S').availableQuantity).toBe(2);
   });
 });

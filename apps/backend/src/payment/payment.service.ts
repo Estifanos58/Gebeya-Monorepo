@@ -63,8 +63,12 @@ export class PaymentService {
 
     if (payload.idempotencyKey) {
       const existing = await this.paymentRepo.findOne({
-        where: { idempotencyKey: payload.idempotencyKey },
-        relations: ['customerOrder'],
+        where: {
+          idempotencyKey: payload.idempotencyKey,
+          user: { id: user.id },
+          customerOrder: { id: order.id },
+        },
+        relations: ['customerOrder', 'user'],
       });
       if (existing) {
         return {
@@ -288,5 +292,38 @@ export class PaymentService {
       message: 'Payment status retrieved',
       data: mapPayment(payment),
     };
+  }
+
+  async getMockCheckoutDetails(txRef: string) {
+    const payment = await this.paymentRepo.findOne({
+      where: { reference: txRef },
+      relations: ['customerOrder'],
+    });
+    if (!payment) {
+      throw new NotFoundException(`Payment "${txRef}" not found`);
+    }
+    return mapPayment(payment);
+  }
+
+  async completeMockCheckout(
+    txRef: string,
+    status: 'success' | 'failed' | 'timeout' = 'success',
+  ) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new ForbiddenException('Mock checkout is disabled in production');
+    }
+    const payment = await this.paymentRepo.findOne({
+      where: { reference: txRef },
+      relations: ['customerOrder'],
+    });
+    if (!payment) {
+      throw new NotFoundException(`Payment "${txRef}" not found`);
+    }
+    return this.handleWebhook({
+      tx_ref: txRef,
+      status,
+      amount: Number(payment.amount),
+      currency: payment.currency,
+    });
   }
 }

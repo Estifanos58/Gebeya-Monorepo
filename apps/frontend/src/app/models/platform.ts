@@ -185,6 +185,7 @@ export interface VendorOrderSlice {
   customerId: string;
   customerName: string;
   customerEmail: string;
+  contactInfo?: string;
   city: string;
   address: string;
   deliveryNotes?: string;
@@ -194,6 +195,8 @@ export interface VendorOrderSlice {
   subtotal: number;
   status: OrderFulfillmentStatus;
   trackingNumber?: string;
+  assignedDeliveryUserId?: string;
+  assignedDeliveryUserName?: string;
   updatedAt: string;
   timeline: OrderTimelineEntry[];
 }

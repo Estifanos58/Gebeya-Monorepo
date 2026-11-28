@@ -115,6 +115,19 @@ export class UpdateVendorStoreDto {
 
   @IsOptional()
   @IsString()
+  founded?: string;
+
+  @IsOptional()
+  @IsString()
+  phone?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  categories?: string[];
+
+  @IsOptional()
+  @IsString()
   primaryColor?: string;
 
   @IsOptional()

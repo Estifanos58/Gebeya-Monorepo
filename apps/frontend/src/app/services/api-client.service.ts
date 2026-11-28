@@ -32,8 +32,15 @@ export class ApiClientService {
   get baseUrl(): string | null {
     if (this.isBrowser) {
       const win = window as unknown as { __GEBEYA_API_URL__?: string };
-      if (win.__GEBEYA_API_URL__) {
-        return win.__GEBEYA_API_URL__.replace(/\/+$/, '');
+      if (win.__GEBEYA_API_URL__ && win.__GEBEYA_API_URL__.trim()) {
+        return win.__GEBEYA_API_URL__.trim().replace(/\/+$/, '');
+      }
+      const meta = document
+        .querySelector('meta[name="gebeya-api-url"]')
+        ?.getAttribute('content')
+        ?.trim();
+      if (meta) {
+        return meta.replace(/\/+$/, '');
       }
     }
     return this.config.apiBaseUrl ? this.config.apiBaseUrl.replace(/\/+$/, '') : null;

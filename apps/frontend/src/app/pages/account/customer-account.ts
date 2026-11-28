@@ -778,6 +778,7 @@ export class CustomerAccountPage {
     effect(() => {
       const user = this.auth.currentUser();
       if (!user) return;
+      void this.studio.syncCustomerOrdersFromBackend();
       if (!this.profileForm.dirty) {
         this.profileForm.patchValue({
           name: user.name,

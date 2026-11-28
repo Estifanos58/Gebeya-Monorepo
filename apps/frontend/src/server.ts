@@ -37,13 +37,40 @@ app.use(
 
 /**
  * Handle all other requests by rendering the Angular application.
+ * Inject runtime `GEBEYA_API_URL` / `API_URL` into HTML when configured for deployment.
  */
 app.use((req, res, next) => {
+  const configuredApiUrl =
+    process.env['GEBEYA_API_URL'] ||
+    process.env['PUBLIC_API_URL'] ||
+    process.env['API_URL'] ||
+    '';
+
   angularApp
     .handle(req)
-    .then((response) =>
-      response ? writeResponseToNodeResponse(response, res) : next(),
-    )
+    .then(async (response) => {
+      if (!response) return next();
+      if (
+        configuredApiUrl &&
+        response.headers.get('content-type')?.includes('text/html')
+      ) {
+        const html = await response.text();
+        const escaped = configuredApiUrl.replace(/"/g, '&quot;');
+        const injected = html.replace(
+          '</head>',
+          `<script>window.__GEBEYA_API_URL__="${escaped}";</script></head>`,
+        );
+        const headers = new Headers(response.headers);
+        headers.delete('content-length');
+        const patched = new Response(injected, {
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+        });
+        return writeResponseToNodeResponse(patched, res);
+      }
+      return writeResponseToNodeResponse(response, res);
+    })
     .catch(next);
 });
 

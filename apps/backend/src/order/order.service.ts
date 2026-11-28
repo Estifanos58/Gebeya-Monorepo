@@ -17,6 +17,7 @@ import {
   OrderFulfillmentStatus,
   OrderItem,
   ProductSkus,
+  ProductStatus,
   ProductVariant,
   Store,
   User,
@@ -120,7 +121,12 @@ export class OrderService {
         }
         const product = sku.product;
         const store = product?.store;
-        if (!product || !store || store.banned) {
+        if (
+          !product ||
+          (product.status && product.status !== ProductStatus.PUBLISHED) ||
+          !store ||
+          store.banned
+        ) {
           throw new BadRequestException(`Product "${product?.name ?? 'Unknown'}" is unavailable`);
         }
 
@@ -144,8 +150,19 @@ export class OrderService {
         await txSkuRepo.save(sku);
 
         if (sku.variant) {
-          sku.variant.stockQuantity = newQty;
-          sku.variant.inStock = newQty > 0;
+          const variantSkus =
+            typeof txSkuRepo.find === 'function'
+              ? await txSkuRepo.find({ where: { variant: { id: sku.variant.id } } })
+              : [];
+          const totalVariantQty =
+            variantSkus.length > 0
+              ? variantSkus.reduce(
+                  (sum, s) => sum + (s.id === sku.id ? newQty : s.quantity),
+                  0,
+                )
+              : newQty;
+          sku.variant.stockQuantity = totalVariantQty;
+          sku.variant.inStock = totalVariantQty > 0;
           await txVariantRepo.save(sku.variant);
         }
 
@@ -200,6 +217,7 @@ export class OrderService {
           user,
           recipient,
           email: customerEmail,
+          contactInfo: resolvedContact,
           city,
           address: input.deliveryAddress.trim(),
           deliveryNotes: input.deliveryNotes?.trim() ?? null,
@@ -231,6 +249,7 @@ export class OrderService {
             customerExternalId: user.externalId ?? user.id,
             customerName: recipient,
             customerEmail,
+            contactInfo: resolvedContact,
             city,
             address: input.deliveryAddress.trim(),
             deliveryNotes: input.deliveryNotes?.trim() ?? null,
@@ -342,14 +361,34 @@ export class OrderService {
 
     const slices = await this.vendorOrderRepo.find({
       where: status ? { store: { id: store.id }, status } : { store: { id: store.id } },
-      relations: ['store', 'customer', 'items'],
+      relations: ['store', 'customer', 'items', 'assignedDeliveryUser'],
       order: { placedAt: 'DESC' },
     });
 
     return { data: slices.map(mapVendorOrderSlice) };
   }
 
-  async getDeliveryShipments(status?: OrderFulfillmentStatus) {
+  async getDeliveryPersonnel() {
+    const users = await this.dataSource.getRepository(User).find({
+      where: { role: UserRole.DELIVERY, isActive: true, banned: false },
+      order: { firstName: 'ASC' },
+    });
+    return {
+      data: users.map((u) => ({
+        id: u.externalId ?? u.id,
+        uuid: u.id,
+        name: u.displayName ?? `${u.firstName} ${u.lastName}`.trim(),
+        email: u.email,
+        phone: u.phoneNumber ?? '',
+      })),
+    };
+  }
+
+  async getDeliveryShipments(
+    userId: string,
+    role: UserRole,
+    status?: OrderFulfillmentStatus,
+  ) {
     const targetStatuses = status
       ? [status]
       : [
@@ -357,15 +396,82 @@ export class OrderService {
           OrderFulfillmentStatus.SHIPPED,
           OrderFulfillmentStatus.DELIVERED,
         ];
-    const slices = await this.vendorOrderRepo
+    const qb = this.vendorOrderRepo
       .createQueryBuilder('vo')
       .leftJoinAndSelect('vo.store', 'store')
       .leftJoinAndSelect('vo.customer', 'customer')
       .leftJoinAndSelect('vo.items', 'items')
-      .where('vo.status IN (:...statuses)', { statuses: targetStatuses })
-      .orderBy('vo.placedAt', 'DESC')
-      .getMany();
+      .leftJoinAndSelect('vo.assignedDeliveryUser', 'assignedDeliveryUser')
+      .where('vo.status IN (:...statuses)', { statuses: targetStatuses });
+
+    if (role !== UserRole.ADMIN) {
+      qb.andWhere('assignedDeliveryUser.id = :userId', { userId });
+    }
+
+    const slices = await qb.orderBy('vo.placedAt', 'DESC').getMany();
     return { data: slices.map(mapVendorOrderSlice) };
+  }
+
+  async assignDeliveryUser(
+    sliceId: string,
+    callerUserId: string,
+    callerRole: UserRole,
+    deliveryUserId: string,
+  ) {
+    const updated = await this.dataSource.transaction(async (manager) => {
+      const txVoRepo = manager.getRepository(VendorOrder);
+      const txUserRepo = manager.getRepository(User);
+
+      const slice = await txVoRepo.findOne({
+        where: isUuid(sliceId) ? [{ id: sliceId }] : [{ externalId: sliceId }],
+        relations: ['store', 'store.user', 'items', 'customer', 'assignedDeliveryUser'],
+      });
+      if (!slice) throw new NotFoundException('Vendor order slice not found');
+
+      if (callerRole !== UserRole.ADMIN && slice.store?.user?.id !== callerUserId) {
+        throw new ForbiddenException('You do not own this vendor order');
+      }
+
+      if (
+        slice.status === OrderFulfillmentStatus.CANCELLED ||
+        slice.status === OrderFulfillmentStatus.DELIVERED
+      ) {
+        throw new BadRequestException(
+          `Cannot assign delivery personnel to a ${slice.status} order`,
+        );
+      }
+
+      const deliveryUser = await txUserRepo.findOne({
+        where: isUuid(deliveryUserId)
+          ? [{ id: deliveryUserId }]
+          : [{ externalId: deliveryUserId }, { email: deliveryUserId.toLowerCase() }],
+      });
+      if (!deliveryUser || deliveryUser.role !== UserRole.DELIVERY) {
+        throw new BadRequestException('Valid delivery personnel account is required');
+      }
+      if (!deliveryUser.isActive || deliveryUser.banned) {
+        throw new BadRequestException('Selected delivery user is inactive or suspended');
+      }
+
+      slice.assignedDeliveryUser = deliveryUser;
+      const assigneeName =
+        deliveryUser.displayName ??
+        `${deliveryUser.firstName} ${deliveryUser.lastName}`.trim();
+      const timeline = Array.isArray(slice.timeline) ? [...slice.timeline] : [];
+      timeline.push({
+        status: slice.status,
+        at: new Date().toISOString(),
+        note: `Assigned to delivery courier: ${assigneeName}.`,
+      });
+      slice.timeline = timeline;
+
+      return txVoRepo.save(slice);
+    });
+
+    return {
+      message: 'Delivery personnel assigned',
+      data: mapVendorOrderSlice(updated),
+    };
   }
 
   async updateVendorOrderStatus(
@@ -378,11 +484,41 @@ export class OrderService {
       note?: string;
     },
   ) {
+    const ALLOWED_TRANSITIONS: Record<
+      OrderFulfillmentStatus,
+      OrderFulfillmentStatus[]
+    > = {
+      [OrderFulfillmentStatus.PENDING]: [
+        OrderFulfillmentStatus.CONFIRMED,
+        OrderFulfillmentStatus.CANCELLED,
+      ],
+      [OrderFulfillmentStatus.CONFIRMED]: [
+        OrderFulfillmentStatus.PACKED,
+        OrderFulfillmentStatus.CANCELLED,
+      ],
+      [OrderFulfillmentStatus.PACKED]: [
+        OrderFulfillmentStatus.SHIPPED,
+        OrderFulfillmentStatus.CANCELLED,
+      ],
+      [OrderFulfillmentStatus.SHIPPED]: [OrderFulfillmentStatus.DELIVERED],
+      [OrderFulfillmentStatus.DELIVERED]: [],
+      [OrderFulfillmentStatus.CANCELLED]: [],
+    };
+
     const updated = await this.dataSource.transaction(async (manager) => {
       const txVoRepo = manager.getRepository(VendorOrder);
       const slice = await txVoRepo.findOne({
         where: isUuid(sliceId) ? [{ id: sliceId }] : [{ externalId: sliceId }],
-        relations: ['store', 'store.user', 'items', 'items.productSku', 'customer'],
+        relations: [
+          'store',
+          'store.user',
+          'items',
+          'items.productSku',
+          'items.productSku.variant',
+          'items.product',
+          'customer',
+          'assignedDeliveryUser',
+        ],
       });
       if (!slice) throw new NotFoundException('Vendor order slice not found');
 
@@ -394,18 +530,25 @@ export class OrderService {
         throw new ForbiddenException('You do not own this vendor order');
       }
 
-      if (
-        role === UserRole.DELIVERY &&
-        payload.status !== OrderFulfillmentStatus.SHIPPED &&
-        payload.status !== OrderFulfillmentStatus.DELIVERED
-      ) {
-        throw new ForbiddenException(
-          'Delivery personnel may only update orders to shipped or delivered',
-        );
+      if (role === UserRole.DELIVERY) {
+        if (!slice.assignedDeliveryUser || slice.assignedDeliveryUser.id !== userId) {
+          throw new ForbiddenException('You are not assigned to this shipment');
+        }
+        if (
+          payload.status !== OrderFulfillmentStatus.SHIPPED &&
+          payload.status !== OrderFulfillmentStatus.DELIVERED
+        ) {
+          throw new ForbiddenException(
+            'Delivery personnel may only update orders to shipped or delivered',
+          );
+        }
       }
 
-      if (slice.status === OrderFulfillmentStatus.CANCELLED) {
-        throw new BadRequestException('Cancelled orders cannot be updated');
+      const allowed = ALLOWED_TRANSITIONS[slice.status] ?? [];
+      if (!allowed.includes(payload.status)) {
+        throw new BadRequestException(
+          `Invalid status transition from "${slice.status}" to "${payload.status}"`,
+        );
       }
 
       slice.status = payload.status;
@@ -423,13 +566,58 @@ export class OrderService {
       // Restore stock on cancellation
       if (payload.status === OrderFulfillmentStatus.CANCELLED) {
         const txSkuRepo = manager.getRepository(ProductSkus);
+        const txVariantRepo = manager.getRepository(ProductVariant);
+        const txInvLogRepo = manager.getRepository(InventoryLog);
         for (const item of slice.items ?? []) {
           if (!item.productSku) continue;
-          const sku = await txSkuRepo.findOne({ where: { id: item.productSku.id } });
+          const sku = await txSkuRepo.findOne({
+            where: { id: item.productSku.id },
+            relations: ['variant', 'product'],
+          });
           if (sku) {
-            sku.quantity += item.quantity;
+            const prevQty = sku.quantity;
+            const newQty = prevQty + item.quantity;
+            sku.quantity = newQty;
             sku.isActive = true;
             await txSkuRepo.save(sku);
+
+            if (sku.variant && txVariantRepo) {
+              const variantSkus =
+                typeof txSkuRepo.find === 'function'
+                  ? await txSkuRepo.find({ where: { variant: { id: sku.variant.id } } })
+                  : [];
+              const totalVariantQty =
+                variantSkus.length > 0
+                  ? variantSkus.reduce(
+                      (sum, s) => sum + (s.id === sku.id ? newQty : s.quantity),
+                      0,
+                    )
+                  : newQty;
+              sku.variant.stockQuantity = totalVariantQty;
+              sku.variant.inStock = totalVariantQty > 0;
+              await txVariantRepo.save(sku.variant);
+            }
+
+            if (txInvLogRepo && slice.store) {
+              await txInvLogRepo.save(
+                txInvLogRepo.create({
+                  store: slice.store,
+                  product: sku.product ?? item.product,
+                  variant: sku.variant ?? null,
+                  productSku: sku,
+                  productName: item.productName,
+                  variantName: item.variantName ?? sku.color,
+                  skuCode: sku.skuCode ?? sku.id,
+                  previousQty: prevQty,
+                  delta: item.quantity,
+                  newQty,
+                  reason: InventoryAdjustmentReason.RETURN,
+                  note: `Order ${slice.orderNumber} cancelled`,
+                  actorUserId: userId,
+                  isSimulatedDemo: false,
+                }),
+              );
+            }
           }
         }
       }
