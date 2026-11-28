@@ -32,19 +32,28 @@ export class CreateUserDto {
   @IsNotEmpty()
   password: string;
 
-  @ApiProperty({ example: 'Selamawit' })
+  @ApiPropertyOptional({
+    example: 'Selamawit Bekele',
+    description: 'Full name (used if firstName/lastName are not supplied)',
+  })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  firstName: string;
+  name?: string;
 
-  @ApiProperty({ example: 'Bekele' })
+  @ApiPropertyOptional({ example: 'Selamawit' })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  lastName: string;
+  firstName?: string;
+
+  @ApiPropertyOptional({ example: 'Bekele' })
+  @IsOptional()
+  @IsString()
+  lastName?: string;
 
   @ApiPropertyOptional({
     example: SignupAccountRole.CUSTOMER,
-    description: 'Self-registration role (customer or vendor only; admin/delivery cannot be self-assigned)',
+    description:
+      'Self-registration role (customer or vendor only; admin/delivery cannot be self-assigned)',
     enum: SignupAccountRole,
     default: SignupAccountRole.CUSTOMER,
   })
@@ -56,6 +65,11 @@ export class CreateUserDto {
   @IsOptional()
   @IsString()
   phoneNumber?: string | null;
+
+  @ApiPropertyOptional({ example: '+251 911 482 190', description: 'Alias for phoneNumber' })
+  @IsOptional()
+  @IsString()
+  phone?: string | null;
 
   @ApiPropertyOptional({ example: 'Bole Medhanialem Road, Addis Ababa' })
   @IsOptional()

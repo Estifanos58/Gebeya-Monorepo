@@ -116,6 +116,7 @@ export interface Vendor {
 
 export interface ProductVariant {
   id: string;
+  uuid?: string;
   name: string;
   swatchHex: string;
   threeTintHex: string;
@@ -127,6 +128,22 @@ export interface ProductVariant {
   sku?: string;
   /** Optional low-stock alert threshold (defaults to 3) */
   lowStockThreshold?: number;
+}
+
+export interface ProductSku {
+  id: string;
+  externalId?: string;
+  skuCode?: string;
+  size: string;
+  color: string;
+  price: number;
+  prevPrice?: number;
+  quantity: number;
+  reservedQuantity: number;
+  availableQuantity: number;
+  lowStockThreshold: number;
+  isActive: boolean;
+  variantId?: string;
 }
 
 export type ProductColorFamily =
@@ -301,10 +318,14 @@ export interface ProductSizeChart {
 
 export interface Product {
   id: string;
+  uuid?: string;
   slug: string;
   name: string;
   vendorId: string;
+  vendorUuid?: string;
+  vendorName?: string;
   categorySlug: CategorySlug;
+  categoryId?: string;
   price: number;
   currency: 'USD';
   tagline: string;
@@ -356,14 +377,34 @@ export interface Product {
   isFeaturedInAtrium: boolean;
   sizes: string[];
   variants: ProductVariant[];
+  /** Normalized backend SKU records for (product, variant, size) inventory */
+  skus?: ProductSku[];
   /** Publication lifecycle managed in Vendor Studio (defaults to 'published' when omitted) */
   status?: 'published' | 'draft' | 'archived';
   /** Optional multi-image gallery URLs uploaded or linked by the vendor */
   galleryImages?: string[];
   /** Optional ISO timestamp of last vendor edit */
   updatedAt?: string;
+  createdAt?: string;
+  isSimulatedDemo?: boolean;
   /** Optional link to a vendor-uploaded 3D GLB asset record */
   vendorAssetId?: string;
+}
+
+/**
+ * Resolves a (product, variantId, size) selection to a backend ProductSku record
+ * when hydrated from the API.
+ */
+export function resolveProductSku(
+  product: Product | undefined,
+  variantId: string,
+  size: string,
+): ProductSku | undefined {
+  if (!product?.skus || product.skus.length === 0) return undefined;
+  return (
+    product.skus.find((s) => s.variantId === variantId && s.size === size) ??
+    product.skus.find((s) => s.variantId === variantId)
+  );
 }
 
 export interface AssetRegisterEntry {
@@ -397,7 +438,9 @@ export interface ShowroomDisplaySlot {
 }
 
 export interface CartItem {
+  id?: string;
   key: string;
+  productSkuId?: string;
   productId: string;
   variantId: string;
   size: string;
@@ -425,6 +468,8 @@ export interface CheckoutShippingDetails {
   email: string;
   city: string;
   address: string;
+  phone?: string;
+  contactInfo?: string;
   deliveryNotes?: string;
 }
 

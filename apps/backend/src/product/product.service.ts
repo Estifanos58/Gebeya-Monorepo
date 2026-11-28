@@ -219,14 +219,28 @@ export class ProductService {
           dimensions: dto.dimensions ?? null,
           editionNote: dto.editionNote ?? null,
           cover: dto.cover,
+          fallbackTone: dto.fallbackTone ?? null,
           galleryImages: dto.galleryImages ?? [],
           sizes,
+          sizeChart: dto.sizeChart ?? null,
           displayModelUrl: dto.displayModelUrl ?? null,
           lodDisplayModelUrl: dto.lodDisplayModelUrl ?? null,
           wearableModelUrl: dto.wearableModelUrl ?? null,
           lodWearableModelUrl: dto.lodWearableModelUrl ?? null,
+          wearableGarmentId: dto.wearableGarmentId ?? null,
           modelRepresentation: dto.modelRepresentation ?? 'illustrative',
+          sellerAssetMetadata: dto.sellerAssetMetadata ?? null,
+          modelScale: dto.modelScale ?? null,
+          targetDimensionsM: dto.targetDimensionsM ?? null,
+          modelPivot: dto.modelPivot ?? null,
+          modelRotationY: dto.modelRotationY ?? null,
+          proceduralType: dto.proceduralType ?? null,
+          proceduralStudioModel: dto.proceduralStudioModel ?? null,
+          featuredIn3D: Boolean(dto.featuredIn3D),
+          isNewArrival: Boolean(dto.isNewArrival),
+          isFeaturedInAtrium: Boolean(dto.isFeaturedInAtrium),
           status: dto.status ?? ProductStatus.PUBLISHED,
+          vendorAssetId: dto.vendorAssetId ?? null,
           store,
           category,
         }),
@@ -323,16 +337,42 @@ export class ProductService {
       if (dto.tagline !== undefined) product.tagline = dto.tagline;
       if (dto.description !== undefined) product.description = dto.description;
       if (dto.materials !== undefined) product.materials = dto.materials;
+      if (dto.primaryMaterial !== undefined) product.primaryMaterial = dto.primaryMaterial;
+      if (dto.colorFamily !== undefined) product.colorFamily = dto.colorFamily;
       if (dto.dimensions !== undefined) product.dimensions = dto.dimensions;
+      if (dto.editionNote !== undefined) product.editionNote = dto.editionNote;
       if (dto.cover !== undefined) product.cover = dto.cover;
+      if (dto.fallbackTone !== undefined) product.fallbackTone = dto.fallbackTone;
       if (dto.price !== undefined) product.price = dto.price;
       if (dto.galleryImages !== undefined) product.galleryImages = dto.galleryImages;
       if (dto.sizes !== undefined) product.sizes = dto.sizes;
+      if (dto.sizeChart !== undefined) product.sizeChart = dto.sizeChart;
       if (dto.status !== undefined) product.status = dto.status;
       if (dto.displayModelUrl !== undefined) product.displayModelUrl = dto.displayModelUrl;
       if (dto.lodDisplayModelUrl !== undefined) {
         product.lodDisplayModelUrl = dto.lodDisplayModelUrl;
       }
+      if (dto.wearableModelUrl !== undefined) product.wearableModelUrl = dto.wearableModelUrl;
+      if (dto.lodWearableModelUrl !== undefined) {
+        product.lodWearableModelUrl = dto.lodWearableModelUrl;
+      }
+      if (dto.wearableGarmentId !== undefined) product.wearableGarmentId = dto.wearableGarmentId;
+      if (dto.modelRepresentation !== undefined) {
+        product.modelRepresentation = dto.modelRepresentation;
+      }
+      if (dto.sellerAssetMetadata !== undefined) {
+        product.sellerAssetMetadata = dto.sellerAssetMetadata;
+      }
+      if (dto.modelScale !== undefined) product.modelScale = dto.modelScale;
+      if (dto.targetDimensionsM !== undefined) product.targetDimensionsM = dto.targetDimensionsM;
+      if (dto.modelPivot !== undefined) product.modelPivot = dto.modelPivot;
+      if (dto.modelRotationY !== undefined) product.modelRotationY = dto.modelRotationY;
+      if (dto.featuredIn3D !== undefined) product.featuredIn3D = dto.featuredIn3D;
+      if (dto.isNewArrival !== undefined) product.isNewArrival = dto.isNewArrival;
+      if (dto.isFeaturedInAtrium !== undefined) {
+        product.isFeaturedInAtrium = dto.isFeaturedInAtrium;
+      }
+      if (dto.vendorAssetId !== undefined) product.vendorAssetId = dto.vendorAssetId;
 
       if (dto.categoryId) {
         const category = await txCategoryRepo.findOne({
@@ -342,6 +382,120 @@ export class ProductService {
         });
         if (!category) throw new NotFoundException('Category not found');
         product.category = category;
+      }
+
+      if (dto.variants && dto.variants.length > 0) {
+        const txVariantRepo = manager.getRepository(ProductVariant);
+        const existingVariants = await txVariantRepo.find({
+          where: { product: { id: product.id } },
+        });
+        const existingByKey = new Map<string, ProductVariant>();
+        for (const ev of existingVariants) {
+          existingByKey.set(ev.id, ev);
+          if (ev.externalId) existingByKey.set(ev.externalId, ev);
+        }
+
+        const keptVariantIds = new Set<string>();
+        const activeSizes =
+          product.sizes && product.sizes.length > 0 ? product.sizes : ['Standard'];
+
+        for (let idx = 0; idx < dto.variants.length; idx++) {
+          const vDto = dto.variants[idx];
+          const matched = vDto.id ? existingByKey.get(vDto.id) : undefined;
+          if (vDto.id && !matched) {
+            throw new ForbiddenException(
+              `Variant "${vDto.id}" does not belong to product "${product.id}"`,
+            );
+          }
+
+          const stockQty = vDto.stockQuantity ?? 8;
+          const inStock = vDto.inStock ?? stockQty > 0;
+          const skuPrefix =
+            vDto.sku ??
+            `GBY-${product.slug.replace(/[^a-z0-9]/gi, '').slice(0, 6).toUpperCase()}-${vDto.name
+              .replace(/[^a-z0-9]/gi, '')
+              .slice(0, 4)
+              .toUpperCase()}`;
+
+          const savedVariant = matched
+            ? await txVariantRepo.save(
+                Object.assign(matched, {
+                  name: vDto.name,
+                  swatchHex: vDto.swatchHex,
+                  threeTintHex: vDto.threeTintHex,
+                  priceDelta: vDto.priceDelta ?? 0,
+                  inStock,
+                  stockQuantity: stockQty,
+                  skuCode: skuPrefix,
+                  lowStockThreshold: vDto.lowStockThreshold ?? 3,
+                  sortOrder: idx,
+                }),
+              )
+            : await txVariantRepo.save(
+                txVariantRepo.create({
+                  product,
+                  name: vDto.name,
+                  swatchHex: vDto.swatchHex,
+                  threeTintHex: vDto.threeTintHex,
+                  priceDelta: vDto.priceDelta ?? 0,
+                  inStock,
+                  stockQuantity: stockQty,
+                  skuCode: skuPrefix,
+                  lowStockThreshold: vDto.lowStockThreshold ?? 3,
+                  sortOrder: idx,
+                }),
+              );
+
+          keptVariantIds.add(savedVariant.id);
+
+          const unitPrice = Number(product.price) + Number(vDto.priceDelta ?? 0);
+          for (const size of activeSizes) {
+            const existingSku = await txSkuRepo.findOne({
+              where: {
+                product: { id: product.id },
+                variant: { id: savedVariant.id },
+                size,
+              },
+            });
+            if (existingSku) {
+              existingSku.color = vDto.name;
+              existingSku.price = unitPrice;
+              existingSku.quantity = stockQty;
+              existingSku.lowStockThreshold = vDto.lowStockThreshold ?? 3;
+              existingSku.isActive = inStock;
+              await txSkuRepo.save(existingSku);
+            } else {
+              const sizeCode = size.replace(/[^a-z0-9]/gi, '').toUpperCase() || 'STD';
+              await txSkuRepo.save(
+                txSkuRepo.create({
+                  product,
+                  variant: savedVariant,
+                  size,
+                  color: vDto.name,
+                  price: unitPrice,
+                  quantity: stockQty,
+                  reservedQuantity: 0,
+                  skuCode: `${skuPrefix}-${sizeCode}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`,
+                  lowStockThreshold: vDto.lowStockThreshold ?? 3,
+                  isActive: inStock,
+                }),
+              );
+            }
+          }
+        }
+
+        // Safely deactivate SKUs for any removed variants without breaking historical orders
+        for (const ev of existingVariants) {
+          if (!keptVariantIds.has(ev.id)) {
+            await txSkuRepo.update(
+              { product: { id: product.id }, variant: { id: ev.id } },
+              { isActive: false, quantity: 0 },
+            );
+            ev.inStock = false;
+            ev.stockQuantity = 0;
+            await txVariantRepo.save(ev);
+          }
+        }
       }
 
       if (dto.skus && dto.skus.length > 0) {

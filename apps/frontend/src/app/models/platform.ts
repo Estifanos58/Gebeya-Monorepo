@@ -1,10 +1,12 @@
 import { AssetKind, GlbValidationReport } from './asset-management';
 import { CategorySlug, ShowroomTemplateId } from './marketplace';
 
-export type AccountRole = 'customer' | 'vendor';
+export type AccountRole = 'customer' | 'vendor' | 'admin' | 'delivery';
+export type SignupRole = 'customer' | 'vendor';
 
 export interface SavedAddress {
   id: string;
+  uuid?: string;
   label: string;
   recipient: string;
   phone: string;
@@ -17,13 +19,21 @@ export interface SavedAddress {
 
 export interface AuthUser {
   id: string;
+  uuid?: string;
   name: string;
+  firstName?: string;
+  lastName?: string;
   email: string;
   phone: string;
   role: AccountRole;
   /** Linked approved vendor ID when role === 'vendor' and store is live */
   vendorId?: string;
+  vendorUuid?: string;
   avatarInitials: string;
+  isEmailVerified?: boolean;
+  isActive?: boolean;
+  banned?: boolean;
+  isSimulatedDemo?: boolean;
   joinedAt: string;
   savedAddresses: SavedAddress[];
 }
@@ -32,10 +42,15 @@ export interface StoredCredentialUser extends AuthUser {
   password: string;
 }
 
-export type VendorApplicationStatus = 'pending_review' | 'approved' | 'changes_requested';
+export type VendorApplicationStatus =
+  | 'pending_review'
+  | 'approved'
+  | 'changes_requested'
+  | 'rejected';
 
 export interface VendorApplication {
   id: string;
+  uuid?: string;
   userId: string;
   storeName: string;
   storeSlug: string;
@@ -55,16 +70,20 @@ export interface VendorApplication {
   bannerUrl: string;
   showroomTemplate: ShowroomTemplateId;
   status: VendorApplicationStatus;
+  reviewNotes?: string;
   submittedAt: string;
   reviewedAt?: string;
   vendorId?: string;
+  isSimulatedDemo?: boolean;
 }
 
 export interface Vendor3dAsset {
   id: string;
+  uuid?: string;
   vendorId: string;
   name: string;
   filename: string;
+  storageKey?: string;
   assetUrl: string;
   kind: AssetKind;
   byteLength: number;
@@ -178,7 +197,16 @@ export interface VendorOrderSlice {
   timeline: OrderTimelineEntry[];
 }
 
+export type CustomerOrderPaymentStatus =
+  | 'pending'
+  | 'paid'
+  | 'failed'
+  | 'refunded'
+  | 'simulated_no_charge';
+
 export interface CustomerOrderRecord {
+  id?: string;
+  uuid?: string;
   orderNumber: string;
   customerId: string;
   placedAt: string;
@@ -191,11 +219,13 @@ export interface CustomerOrderRecord {
   subtotal: number;
   shippingFee: number;
   total: number;
+  currency?: string;
   itemCount: number;
   vendorCount: number;
   isSimulated: boolean;
-  paymentStatus: 'simulated_no_charge';
+  paymentStatus: CustomerOrderPaymentStatus;
   sliceIds: string[];
+  vendorOrders?: VendorOrderSlice[];
 }
 
 export type VendorNotificationType = 'order' | 'low_stock' | 'asset' | 'store';

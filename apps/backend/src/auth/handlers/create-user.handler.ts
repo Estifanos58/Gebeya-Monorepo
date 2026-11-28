@@ -141,9 +141,11 @@ export class CreateUserHandler implements ICommandHandler<CreateUserCommand> {
         { userId: savedUser.id },
       );
 
+      const sanitized = mapAuthUser(savedUser);
       return {
         message: 'User created successfully',
-        data: mapAuthUser(savedUser),
+        user: sanitized,
+        data: sanitized,
         accessToken,
       };
     } catch (error) {

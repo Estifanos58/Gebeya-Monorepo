@@ -5,6 +5,7 @@ import {
   AccountRole,
   AuthUser,
   SavedAddress,
+  SignupRole,
   StoredCredentialUser,
   VendorApplication,
 } from '../models/platform';
@@ -18,12 +19,24 @@ export interface AuthResult {
   user?: AuthUser;
 }
 
+export const MIN_PASSWORD_LENGTH = 8;
+
 export interface SignupPayload {
   name: string;
   email: string;
   password: string;
   phone: string;
-  role: AccountRole;
+  role: SignupRole;
+  firstName?: string;
+  lastName?: string;
+  phoneNumber?: string;
+}
+
+export function splitFullName(name: string): { firstName: string; lastName: string } {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return { firstName: '', lastName: '' };
+  if (parts.length === 1) return { firstName: parts[0], lastName: '' };
+  return { firstName: parts[0], lastName: parts.slice(1).join(' ') };
 }
 
 export interface AuthApiGateway {
@@ -64,6 +77,10 @@ const SEEDED_USERS: StoredCredentialUser[] = [
     phone: '+251 911 482 190',
     role: 'customer',
     avatarInitials: 'SB',
+    isEmailVerified: true,
+    isActive: true,
+    banned: false,
+    isSimulatedDemo: true,
     joinedAt: '2025-09-14T09:30:00Z',
     savedAddresses: [
       {
@@ -99,6 +116,10 @@ const SEEDED_USERS: StoredCredentialUser[] = [
     role: 'vendor',
     vendorId: 'vendor-addis-atelier',
     avatarInitials: 'AA',
+    isEmailVerified: true,
+    isActive: true,
+    banned: false,
+    isSimulatedDemo: true,
     joinedAt: '2025-01-12T08:00:00Z',
     savedAddresses: [
       {
@@ -122,6 +143,10 @@ const SEEDED_USERS: StoredCredentialUser[] = [
     phone: '+251 912 339 704',
     role: 'vendor',
     avatarInitials: 'MT',
+    isEmailVerified: true,
+    isActive: true,
+    banned: false,
+    isSimulatedDemo: true,
     joinedAt: '2026-04-02T11:15:00Z',
     savedAddresses: [
       {
@@ -337,10 +362,10 @@ export class AuthStore {
         error: 'Please provide a valid email address.',
       };
     }
-    if (payload.password.length < 6) {
+    if (payload.password.length < MIN_PASSWORD_LENGTH) {
       return {
         ok: false,
-        error: 'Password must be at least 6 characters long.',
+        error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`,
       };
     }
     if (this.users().some((u) => u.email.toLowerCase() === normalizedEmail)) {
@@ -349,14 +374,21 @@ export class AuthStore {
         error: 'An account with this email already exists. Please sign in instead.',
       };
     }
+    const nameParts = splitFullName(trimmedName);
     const newUser: StoredCredentialUser = {
       id: `user-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       name: trimmedName,
+      firstName: payload.firstName?.trim() || nameParts.firstName,
+      lastName: payload.lastName?.trim() || nameParts.lastName,
       email: normalizedEmail,
       password: payload.password,
-      phone: payload.phone.trim() || '+251 911 000 000',
+      phone: (payload.phoneNumber ?? payload.phone).trim() || '+251 911 000 000',
       role: payload.role,
       avatarInitials: makeInitials(trimmedName),
+      isEmailVerified: false,
+      isActive: true,
+      banned: false,
+      isSimulatedDemo: false,
       joinedAt: new Date().toISOString(),
       savedAddresses: [],
     };
@@ -364,6 +396,30 @@ export class AuthStore {
     this.currentUserId.set(newUser.id);
     this.persist();
     return { ok: true, user: stripPassword(newUser) };
+  }
+
+  verifyEmailOtp(otp: number): AuthResult {
+    const current = this.currentUser();
+    if (!current) return { ok: false, error: 'Not signed in.' };
+    if (!Number.isInteger(otp) || otp < 100000 || otp > 999999) {
+      return { ok: false, error: 'Please enter a valid 6-digit verification code.' };
+    }
+    let updated: StoredCredentialUser | null = null;
+    this.users.update((list) =>
+      list.map((u) => {
+        if (u.id !== current.id) return u;
+        updated = { ...u, isEmailVerified: true };
+        return updated;
+      }),
+    );
+    this.persist();
+    return updated ? { ok: true, user: stripPassword(updated) } : { ok: false };
+  }
+
+  resendVerificationOtp(): { ok: boolean; demoOtp?: number } {
+    const current = this.currentUser();
+    if (!current) return { ok: false };
+    return { ok: true, demoOtp: 123456 };
   }
 
   requestPasswordReset(email: string): { ok: boolean; error?: string; resetCode?: string } {
@@ -384,14 +440,14 @@ export class AuthStore {
     return { ok: true, resetCode };
   }
 
-  completePasswordReset(email: string, newPassword: string, verificationCode?: string): AuthResult {
+  completePasswordReset(email: string, newPassword: string, resetToken?: string): AuthResult {
     const normalized = email.trim().toLowerCase();
-    if (newPassword.length < 6) {
-      return { ok: false, error: 'New password must be at least 6 characters long.' };
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      return { ok: false, error: `New password must be at least ${MIN_PASSWORD_LENGTH} characters long.` };
     }
 
     const pending = this.pendingResetCodes.get(normalized);
-    if (verificationCode !== undefined) {
+    if (resetToken !== undefined) {
       if (!pending) {
         return { ok: false, error: 'Please request a verification code first.' };
       }
@@ -399,7 +455,7 @@ export class AuthStore {
         this.pendingResetCodes.delete(normalized);
         return { ok: false, error: 'Verification code expired. Please request a new code.' };
       }
-      if (verificationCode.trim().toUpperCase() !== pending.code) {
+      if (resetToken.trim().toUpperCase() !== pending.code) {
         return { ok: false, error: 'Verification code does not match.' };
       }
     }
@@ -423,8 +479,8 @@ export class AuthStore {
   changePassword(currentPassword: string, newPassword: string): AuthResult {
     const current = this.currentUser();
     if (!current) return { ok: false, error: 'Not signed in.' };
-    if (newPassword.length < 6) {
-      return { ok: false, error: 'New password must be at least 6 characters long.' };
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      return { ok: false, error: `New password must be at least ${MIN_PASSWORD_LENGTH} characters long.` };
     }
     const fullRecord = this.users().find((u) => u.id === current.id);
     if (!fullRecord || fullRecord.password !== currentPassword) {
@@ -447,26 +503,27 @@ export class AuthStore {
     this.persist();
   }
 
-  updateProfile(patch: { name: string; email: string; phone: string }): AuthResult {
+  updateProfile(patch: {
+    name: string;
+    phone: string;
+    firstName?: string;
+    lastName?: string;
+  }): AuthResult {
     const current = this.currentUser();
     if (!current) return { ok: false, error: 'Not signed in.' };
-    const normalizedEmail = patch.email.trim().toLowerCase();
-    const duplicate = this.users().some(
-      (u) => u.id !== current.id && u.email.toLowerCase() === normalizedEmail,
-    );
-    if (duplicate) {
-      return { ok: false, error: 'Another account already uses this email address.' };
-    }
+    const trimmedName = patch.name.trim();
+    const parts = splitFullName(trimmedName);
     let updated: StoredCredentialUser | null = null;
     this.users.update((list) =>
       list.map((u) => {
         if (u.id !== current.id) return u;
         updated = {
           ...u,
-          name: patch.name.trim(),
-          email: normalizedEmail,
+          name: trimmedName,
+          firstName: patch.firstName?.trim() || parts.firstName,
+          lastName: patch.lastName?.trim() || parts.lastName,
           phone: patch.phone.trim(),
-          avatarInitials: makeInitials(patch.name),
+          avatarInitials: makeInitials(trimmedName),
         };
         return updated;
       }),

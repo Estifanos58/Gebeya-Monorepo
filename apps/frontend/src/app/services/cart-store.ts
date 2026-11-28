@@ -6,6 +6,7 @@ import {
   HydratedCartItem,
   MockOrder,
   MockUser,
+  resolveProductSku,
   Vendor,
 } from '../models/marketplace';
 import { AuthStore } from './auth-store';
@@ -138,6 +139,7 @@ export class CartStore {
     const maxAllowed = Math.min(10, stock.availableQuantity);
     const requested = Math.max(1, Math.floor(quantity));
     const key = `${productId}::${variantId}::${size}`;
+    const resolvedSkuId = resolveProductSku(product, variantId, size)?.id;
     this.lastOrder.set(null);
     this.stockNotice.set(null);
 
@@ -147,7 +149,17 @@ export class CartStore {
       if (index === -1) {
         const nextQty = Math.min(maxAllowed, requested);
         clamped = nextQty < requested;
-        return [...list, { key, productId, variantId, size, quantity: nextQty }];
+        return [
+          ...list,
+          {
+            key,
+            productSkuId: resolvedSkuId,
+            productId,
+            variantId,
+            size,
+            quantity: nextQty,
+          },
+        ];
       }
       const combined = list[index].quantity + requested;
       const nextQty = Math.min(maxAllowed, combined);
@@ -155,6 +167,7 @@ export class CartStore {
       const next = [...list];
       next[index] = {
         ...next[index],
+        productSkuId: next[index].productSkuId ?? resolvedSkuId,
         quantity: nextQty,
       };
       return next;

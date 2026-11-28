@@ -156,13 +156,14 @@ type AccountTab = 'profile' | 'orders' | 'wishlist' | 'addresses';
 
                 <div>
                   <label for="prof-email" class="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#686259]">
-                    Email Address
+                    Email Address (account identifier)
                   </label>
                   <input
                     id="prof-email"
                     type="email"
                     formControlName="email"
-                    class="mt-1.5 h-11 w-full rounded-xl border border-[#171513]/15 bg-[#F4F1EC] px-3.5 text-sm text-[#171513]"
+                    readonly
+                    class="mt-1.5 h-11 w-full rounded-xl border border-[#171513]/10 bg-[#EDE9E2] px-3.5 text-sm text-[#686259] cursor-not-allowed"
                   />
                 </div>
 
@@ -259,7 +260,7 @@ type AccountTab = 'profile' | 'orders' | 'wishlist' | 'addresses';
                   </div>
                   <div>
                     <label for="new-pwd" class="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#686259]">
-                      New Password (min 6 chars)
+                      New Password (min 8 chars)
                     </label>
                     <input
                       id="new-pwd"
@@ -277,6 +278,49 @@ type AccountTab = 'profile' | 'orders' | 'wishlist' | 'addresses';
                     <span>Update Password</span>
                   </button>
                 </form>
+
+                @if (user.isEmailVerified === false) {
+                  <form
+                    [formGroup]="otpForm"
+                    (ngSubmit)="submitVerifyOtp()"
+                    data-testid="account-otp-form"
+                    class="rounded-3xl border border-[#B08948]/30 bg-[#FAF8F5] p-6 space-y-3"
+                  >
+                    <div>
+                      <h3 class="font-display text-xl font-medium text-[#171513]">Verify Email</h3>
+                      <p class="mt-1 text-xs text-[#686259]">
+                        Enter the 6-digit verification OTP sent to {{ user.email }}.
+                      </p>
+                    </div>
+                    @if (otpError(); as err) {
+                      <div role="alert" class="rounded-xl border border-[#8C2F2F]/30 bg-[#8C2F2F]/8 px-3 py-2 text-xs text-[#722323]">
+                        {{ err }}
+                      </div>
+                    }
+                    @if (otpFeedback(); as okMsg) {
+                      <div role="status" class="rounded-xl border border-[#1F5E3B]/25 bg-[#1F5E3B]/8 px-3 py-2 text-xs text-[#194D30]">
+                        {{ okMsg }}
+                      </div>
+                    }
+                    <div class="flex gap-2">
+                      <input
+                        type="text"
+                        inputmode="numeric"
+                        maxlength="6"
+                        formControlName="otp"
+                        placeholder="6-digit OTP"
+                        class="h-10 flex-1 rounded-xl border border-[#171513]/15 bg-[#F4F1EC] px-3 text-sm font-mono"
+                      />
+                      <button
+                        type="submit"
+                        [disabled]="otpForm.invalid"
+                        class="rounded-xl bg-[#171513] px-4 text-xs font-semibold uppercase tracking-[0.1em] text-[#FAF8F5] disabled:opacity-45 cursor-pointer"
+                      >
+                        Verify
+                      </button>
+                    </div>
+                  </form>
+                }
               </aside>
             </div>
           }
@@ -689,9 +733,18 @@ export class CustomerAccountPage {
     }),
     newPassword: new FormControl<string>('', {
       nonNullable: true,
-      validators: [Validators.required, Validators.minLength(6)],
+      validators: [Validators.required, Validators.minLength(8)],
     }),
   });
+
+  protected readonly otpForm = new FormGroup({
+    otp: new FormControl<string>('', {
+      nonNullable: true,
+      validators: [Validators.required, Validators.pattern(/^\d{6}$/)],
+    }),
+  });
+  protected readonly otpFeedback = signal<string | null>(null);
+  protected readonly otpError = signal<string | null>(null);
 
   protected readonly addressForm = new FormGroup({
     label: new FormControl<string>('Home', {
@@ -747,12 +800,28 @@ export class CustomerAccountPage {
 
   protected saveProfile(): void {
     if (this.profileForm.invalid) return;
-    const res = this.auth.updateProfile(this.profileForm.getRawValue());
+    const raw = this.profileForm.getRawValue();
+    const res = this.auth.updateProfile({ name: raw.name, phone: raw.phone });
     if (res.ok) {
       this.profileForm.markAsPristine();
       this.profileFeedback.set('Profile updated successfully.');
       this.showroom.notify('Account profile saved.');
     }
+  }
+
+  protected submitVerifyOtp(): void {
+    if (this.otpForm.invalid) return;
+    this.otpError.set(null);
+    this.otpFeedback.set(null);
+    const code = Number.parseInt(this.otpForm.controls.otp.value, 10);
+    const res = this.auth.verifyEmailOtp(code);
+    if (!res.ok) {
+      this.otpError.set(res.error ?? 'Could not verify OTP.');
+      return;
+    }
+    this.otpForm.reset();
+    this.otpFeedback.set('Email verified.');
+    this.showroom.notify('Email verified.');
   }
 
   protected submitPasswordChange(): void {

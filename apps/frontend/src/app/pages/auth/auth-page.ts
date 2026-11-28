@@ -4,7 +4,7 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
-import { AccountRole } from '../../models/platform';
+import { AccountRole, SignupRole } from '../../models/platform';
 import { AuthStore, DEMO_CUSTOMER_EMAIL, DEMO_PENDING_VENDOR_EMAIL, DEMO_VENDOR_EMAIL } from '../../services/auth-store';
 import { ShowroomStore } from '../../services/showroom-store';
 
@@ -338,7 +338,7 @@ type AuthMode = 'login' | 'signup' | 'forgot';
                   </div>
                   <div>
                     <label for="signup-password" class="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#686259]">
-                      Password (min 6 chars)
+                      Password (min 8 chars)
                     </label>
                     <div class="relative mt-1.5">
                       <input
@@ -431,7 +431,7 @@ type AuthMode = 'login' | 'signup' | 'forgot';
                     </div>
                     <div>
                       <label for="new-password" class="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#686259]">
-                        New Password (min 6 chars)
+                        New Password (min 8 chars)
                       </label>
                       <input
                         id="new-password"
@@ -506,7 +506,7 @@ export class AuthPage {
   });
 
   protected readonly signupForm = new FormGroup({
-    role: new FormControl<AccountRole>(
+    role: new FormControl<SignupRole>(
       this.route.snapshot.queryParamMap.get('role') === 'vendor' ? 'vendor' : 'customer',
       { nonNullable: true },
     ),
@@ -524,7 +524,7 @@ export class AuthPage {
     }),
     password: new FormControl<string>('', {
       nonNullable: true,
-      validators: [Validators.required, Validators.minLength(6)],
+      validators: [Validators.required, Validators.minLength(8)],
     }),
   });
 
@@ -542,11 +542,11 @@ export class AuthPage {
     }),
     newPassword: new FormControl<string>('', {
       nonNullable: true,
-      validators: [Validators.required, Validators.minLength(6)],
+      validators: [Validators.required, Validators.minLength(8)],
     }),
   });
 
-  protected selectSignupRole(role: AccountRole): void {
+  protected selectSignupRole(role: SignupRole): void {
     this.signupForm.controls.role.setValue(role);
   }
 

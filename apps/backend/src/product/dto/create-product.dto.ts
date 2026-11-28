@@ -7,6 +7,7 @@ import {
   IsInt,
   IsNotEmpty,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   Min,
@@ -69,7 +70,9 @@ export class CreateProductDto {
   @IsString()
   slug?: string;
 
-  @ApiPropertyOptional({ description: 'Store UUID or externalId (optional if vendor owns a single store)' })
+  @ApiPropertyOptional({
+    description: 'Store UUID or externalId (optional if vendor owns a single store)',
+  })
   @IsOptional()
   @IsString()
   storeId?: string;
@@ -130,6 +133,11 @@ export class CreateProductDto {
   @IsNotEmpty()
   cover: string;
 
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  fallbackTone?: string;
+
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()
   @IsArray()
@@ -141,6 +149,11 @@ export class CreateProductDto {
   @IsArray()
   @IsString({ each: true })
   sizes?: string[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsObject()
+  sizeChart?: Record<string, unknown>;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -162,15 +175,75 @@ export class CreateProductDto {
   @IsString()
   lodWearableModelUrl?: string;
 
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  wearableGarmentId?: string;
+
   @ApiPropertyOptional({ default: 'illustrative' })
   @IsOptional()
   @IsString()
   modelRepresentation?: string;
 
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsObject()
+  sellerAssetMetadata?: Record<string, unknown>;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  modelScale?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsObject()
+  targetDimensionsM?: { x: number; y: number; z: number };
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsObject()
+  modelPivot?: { x: number; y: number; z: number };
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  modelRotationY?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  proceduralType?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  proceduralStudioModel?: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  featuredIn3D?: boolean;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  isNewArrival?: boolean;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  isFeaturedInAtrium?: boolean;
+
   @ApiPropertyOptional({ enum: ProductStatus, default: ProductStatus.PUBLISHED })
   @IsOptional()
   @IsEnum(ProductStatus)
   status?: ProductStatus = ProductStatus.PUBLISHED;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  vendorAssetId?: string;
 
   @ApiPropertyOptional({ type: [CreateProductVariantDto] })
   @IsOptional()

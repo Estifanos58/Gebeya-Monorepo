@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -12,12 +13,14 @@ import {
   Query,
   Req,
   Res,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Request, Response } from 'express';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
+import { IsInt, IsNotEmpty, IsString, Max, Min, MinLength } from 'class-validator';
 import { CreateUserDto } from './dto/create-user.dto';
 import { loginDto } from './dto/login-user.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
@@ -33,6 +36,8 @@ import { RefreshTokenCommand } from './commands/refresh-token.command';
 import { Public } from '@/decorator/public.decorator';
 import { Credentials, SavedAddress, User, UserRole } from '@/entities';
 import { clearAuthCookies } from '@/utils/generateToken';
+import { comparePassword, hashedPassword } from '@/utils/hashedPassword';
+import { generateOtp } from '@/utils/generateOtp';
 import { mapAuthUser, mapSavedAddress } from '@/common/mappers/marketplace.mapper';
 import { isUuid } from '@/utils/deterministic-uuid';
 
@@ -44,12 +49,51 @@ declare module 'express' {
   }
 }
 
+class VerifyOtpDto {
+  @IsInt()
+  @Min(100000)
+  @Max(999999)
+  otp: number;
+}
+
+class ChangePasswordDto {
+  @IsString()
+  @IsNotEmpty()
+  currentPassword: string;
+
+  @IsString()
+  @MinLength(8)
+  @IsNotEmpty()
+  newPassword: string;
+}
+
+function splitName(dto: CreateUserDto): { firstName: string; lastName: string } {
+  if (dto.firstName?.trim()) {
+    return {
+      firstName: dto.firstName.trim(),
+      lastName: dto.lastName?.trim() ?? '',
+    };
+  }
+  const parts = (dto.name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) {
+    throw new BadRequestException('Either name or firstName is required');
+  }
+  if (parts.length === 1) {
+    return { firstName: parts[0], lastName: '' };
+  }
+  return {
+    firstName: parts[0],
+    lastName: parts.slice(1).join(' '),
+  };
+}
+
 @ApiTags('Auth & Account')
 @Controller('auth')
 export class AuthController {
   constructor(
     private readonly commandBus: CommandBus,
     private readonly queryBus: QueryBus,
+    private readonly dataSource: DataSource,
     @InjectRepository(User) private readonly userRepo: Repository<User>,
     @InjectRepository(Credentials) private readonly credRepo: Repository<Credentials>,
     @InjectRepository(SavedAddress) private readonly addressRepo: Repository<SavedAddress>,
@@ -64,14 +108,17 @@ export class AuthController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
+    const { firstName, lastName } = splitName(createUserDto);
+    const phoneNumber = createUserDto.phoneNumber ?? createUserDto.phone ?? null;
+
     const result = await this.commandBus.execute(
       new CreateUserCommand(
         createUserDto.email,
         createUserDto.password,
-        createUserDto.firstName,
-        createUserDto.lastName,
+        firstName,
+        lastName,
         (createUserDto.role as unknown as UserRole) ?? UserRole.CUSTOMER,
-        createUserDto.phoneNumber,
+        phoneNumber,
         createUserDto.address,
         createUserDto.profilePicture,
         createUserDto.age,
@@ -111,18 +158,45 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Verify email OTP for the authenticated user' })
   async verifyOtp(
-    @Body() body: { otp: number },
+    @Body() body: VerifyOtpDto,
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    const { otp } = body;
-    if (!otp || typeof otp !== 'number' || otp.toString().length !== 6) {
-      return res.status(400).json({ message: 'Invalid OTP' });
-    }
     const otpValid = await this.commandBus.execute(
-      new VerifyOtpCommand(req.user, otp),
+      new VerifyOtpCommand(req.user, body.otp),
     );
     return res.status(200).json(otpValid);
+  }
+
+  @Post('resend-otp')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Generate a fresh email verification OTP' })
+  async resendOtp(@Req() req: Request) {
+    const cred = await this.credRepo.findOne({
+      where: { user: { id: req.userId } },
+    });
+    if (!cred) throw new NotFoundException('Credentials not found');
+    cred.otp = generateOtp();
+    cred.otpExpires_at = new Date(Date.now() + 10 * 60 * 1000);
+    await this.credRepo.save(cred);
+    return { message: 'Verification OTP regenerated' };
+  }
+
+  @Post('change-password')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Change password for the authenticated user' })
+  async changePassword(@Req() req: Request, @Body() body: ChangePasswordDto) {
+    const cred = await this.credRepo.findOne({
+      where: { user: { id: req.userId } },
+    });
+    if (!cred) throw new NotFoundException('Credentials not found');
+    const valid = await comparePassword(body.currentPassword, cred.password);
+    if (!valid) {
+      throw new UnauthorizedException('Current password is incorrect');
+    }
+    cred.password = await hashedPassword(body.newPassword);
+    await this.credRepo.save(cred);
+    return { message: 'Password updated successfully' };
   }
 
   @Public()
@@ -180,7 +254,7 @@ export class AuthController {
 
   @Patch('me')
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Update authenticated user profile' })
+  @ApiOperation({ summary: 'Update authenticated user profile (email cannot be changed here)' })
   async updateMe(@Req() req: Request, @Body() dto: UpdateProfileDto) {
     const user = await this.userRepo.findOne({
       where: { id: req.userId },
@@ -212,25 +286,36 @@ export class AuthController {
 
   @Post('addresses')
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Create a saved delivery address' })
+  @ApiOperation({ summary: 'Create a saved delivery address (first address auto-defaults)' })
   async createAddress(@Req() req: Request, @Body() dto: CreateSavedAddressDto) {
-    const user = await this.userRepo.findOneByOrFail({ id: req.userId });
-    if (dto.isDefault) {
-      await this.addressRepo.update({ user: { id: user.id } }, { isDefault: false });
-    }
-    const created = await this.addressRepo.save(
-      this.addressRepo.create({
-        user,
-        label: dto.label,
-        recipient: dto.recipient,
-        phone: dto.phone,
-        city: dto.city,
-        subCity: dto.subCity,
-        streetAddress: dto.streetAddress,
-        postalCode: dto.postalCode ?? null,
-        isDefault: Boolean(dto.isDefault),
-      }),
-    );
+    const created = await this.dataSource.transaction(async (manager) => {
+      const txUserRepo = manager.getRepository(User);
+      const txAddrRepo = manager.getRepository(SavedAddress);
+      const user = await txUserRepo.findOneByOrFail({ id: req.userId });
+
+      const existingCount = await txAddrRepo.count({
+        where: { user: { id: user.id } },
+      });
+      const makeDefault = Boolean(dto.isDefault) || existingCount === 0;
+
+      if (makeDefault && existingCount > 0) {
+        await txAddrRepo.update({ user: { id: user.id } }, { isDefault: false });
+      }
+
+      return txAddrRepo.save(
+        txAddrRepo.create({
+          user,
+          label: dto.label.trim(),
+          recipient: dto.recipient.trim(),
+          phone: dto.phone.trim(),
+          city: dto.city.trim(),
+          subCity: dto.subCity.trim(),
+          streetAddress: dto.streetAddress.trim(),
+          postalCode: dto.postalCode?.trim() ?? null,
+          isDefault: makeDefault,
+        }),
+      );
+    });
     return { message: 'Address saved', data: mapSavedAddress(created) };
   }
 
@@ -242,41 +327,63 @@ export class AuthController {
     @Param('id') id: string,
     @Body() dto: UpdateSavedAddressDto,
   ) {
-    const addr = await this.addressRepo.findOne({
-      where: isUuid(id)
-        ? { id, user: { id: req.userId } }
-        : { externalId: id, user: { id: req.userId } },
-    });
-    if (!addr) throw new NotFoundException('Address not found');
+    const saved = await this.dataSource.transaction(async (manager) => {
+      const txAddrRepo = manager.getRepository(SavedAddress);
+      const addr = await txAddrRepo.findOne({
+        where: isUuid(id)
+          ? { id, user: { id: req.userId } }
+          : { externalId: id, user: { id: req.userId } },
+      });
+      if (!addr) throw new NotFoundException('Address not found');
 
-    if (dto.isDefault) {
-      await this.addressRepo.update({ user: { id: req.userId } }, { isDefault: false });
-    }
-    Object.assign(addr, {
-      ...(dto.label !== undefined ? { label: dto.label } : {}),
-      ...(dto.recipient !== undefined ? { recipient: dto.recipient } : {}),
-      ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
-      ...(dto.city !== undefined ? { city: dto.city } : {}),
-      ...(dto.subCity !== undefined ? { subCity: dto.subCity } : {}),
-      ...(dto.streetAddress !== undefined ? { streetAddress: dto.streetAddress } : {}),
-      ...(dto.postalCode !== undefined ? { postalCode: dto.postalCode } : {}),
-      ...(dto.isDefault !== undefined ? { isDefault: dto.isDefault } : {}),
+      if (dto.isDefault) {
+        await txAddrRepo.update({ user: { id: req.userId } }, { isDefault: false });
+      }
+      Object.assign(addr, {
+        ...(dto.label !== undefined ? { label: dto.label.trim() } : {}),
+        ...(dto.recipient !== undefined ? { recipient: dto.recipient.trim() } : {}),
+        ...(dto.phone !== undefined ? { phone: dto.phone.trim() } : {}),
+        ...(dto.city !== undefined ? { city: dto.city.trim() } : {}),
+        ...(dto.subCity !== undefined ? { subCity: dto.subCity.trim() } : {}),
+        ...(dto.streetAddress !== undefined
+          ? { streetAddress: dto.streetAddress.trim() }
+          : {}),
+        ...(dto.postalCode !== undefined ? { postalCode: dto.postalCode } : {}),
+        ...(dto.isDefault !== undefined ? { isDefault: dto.isDefault } : {}),
+      });
+      return txAddrRepo.save(addr);
     });
-    const saved = await this.addressRepo.save(addr);
     return { message: 'Address updated', data: mapSavedAddress(saved) };
   }
 
   @Delete('addresses/:id')
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Delete a saved delivery address' })
+  @ApiOperation({ summary: 'Delete a saved delivery address (promotes remaining default if needed)' })
   async deleteAddress(@Req() req: Request, @Param('id') id: string) {
-    const addr = await this.addressRepo.findOne({
-      where: isUuid(id)
-        ? { id, user: { id: req.userId } }
-        : { externalId: id, user: { id: req.userId } },
+    await this.dataSource.transaction(async (manager) => {
+      const txAddrRepo = manager.getRepository(SavedAddress);
+      const addr = await txAddrRepo.findOne({
+        where: isUuid(id)
+          ? { id, user: { id: req.userId } }
+          : { externalId: id, user: { id: req.userId } },
+      });
+      if (!addr) throw new NotFoundException('Address not found');
+
+      const wasDefault = addr.isDefault;
+      await txAddrRepo.remove(addr);
+
+      if (wasDefault) {
+        const remaining = await txAddrRepo.find({
+          where: { user: { id: req.userId } },
+          order: { createdAt: 'ASC' },
+          take: 1,
+        });
+        if (remaining.length > 0 && !remaining[0].isDefault) {
+          remaining[0].isDefault = true;
+          await txAddrRepo.save(remaining[0]);
+        }
+      }
     });
-    if (!addr) throw new NotFoundException('Address not found');
-    await this.addressRepo.remove(addr);
     return { message: 'Address deleted' };
   }
 }

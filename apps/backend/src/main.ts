@@ -4,8 +4,33 @@ import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import * as cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
 
+function resolveAllowedOrigins(): string[] {
+  const raw = [process.env.CORS_ORIGINS, process.env.FRONTEND_URL]
+    .filter((v): v is string => Boolean(v && v.trim().length > 0))
+    .join(',');
+
+  const parsed = raw
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  if (parsed.length > 0) {
+    return Array.from(new Set(parsed));
+  }
+
+  return ['http://localhost:4200', 'http://localhost:3000'];
+}
+
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { rawBody: true });
+
+  const allowedOrigins = resolveAllowedOrigins();
+  app.enableCors({
+    origin: allowedOrigins,
+    credentials: true,
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
+  });
 
   const options = new DocumentBuilder()
     .setTitle('Gebeya Multi-Vendor Marketplace API')

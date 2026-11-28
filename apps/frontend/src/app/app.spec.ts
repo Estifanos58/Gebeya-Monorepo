@@ -1898,7 +1898,6 @@ describe('Gebeya 3D Marketplace — Performance, Assets & UX Suite', () => {
     // 3. Profile update
     const updated = auth.updateProfile({
       name: 'Selamawit B. Tadesse',
-      email: auth.currentUser()!.email,
       phone: '+251 911 999 000',
     });
     expect(updated.ok).toBe(true);

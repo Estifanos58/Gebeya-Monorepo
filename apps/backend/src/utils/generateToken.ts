@@ -55,17 +55,24 @@ export const storeTokenInCookie = (
   isRefresh: boolean,
 ): void => {
   const tokenName = isRefresh ? 'refreshToken' : 'accessToken';
+  const isProd = process.env.NODE_ENV === 'production';
   res.cookie(tokenName, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
+    secure: isProd,
+    sameSite: isProd ? 'none' : 'lax',
     maxAge: isRefresh ? 15 * 24 * 60 * 60 * 1000 : 60 * 60 * 1000,
   });
 };
 
 export const clearAuthCookies = (res: Response): void => {
-  res.clearCookie('accessToken');
-  res.clearCookie('refreshToken');
+  const isProd = process.env.NODE_ENV === 'production';
+  const opts = {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: (isProd ? 'none' : 'lax') as 'none' | 'lax',
+  };
+  res.clearCookie('accessToken', opts);
+  res.clearCookie('refreshToken', opts);
 };
 
 export const verifyToken = (token: string, isRefresh = false): JwtPayload => {

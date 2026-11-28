@@ -6,6 +6,7 @@ import { Credentials, User } from '@/entities';
 import { Repository } from 'typeorm';
 import { ActivityLogService } from '@/log/activityLog.service';
 import { logAndThrowInternalServerError } from '@/utils/InternalServerError';
+import { mapAuthUser } from '@/common/mappers/marketplace.mapper';
 
 @CommandHandler(VerifyOtpCommand)
 export class VerifyOtpHandler implements ICommandHandler<VerifyOtpCommand> {
@@ -18,18 +19,17 @@ export class VerifyOtpHandler implements ICommandHandler<VerifyOtpCommand> {
 
   async execute(command: VerifyOtpCommand): Promise<any> {
     const { user, otp: userOtp } = command;
-
     let currentUser: User | null = null;
 
     try {
-      const creadentials = await this.credential.findOne({
+      const credentials = await this.credential.findOne({
         where: { user: { id: user.id } },
-        relations: ['user'],
+        relations: ['user', 'user.store', 'user.savedAddresses'],
       });
 
-      if (!creadentials) {
+      if (!credentials) {
         this.activityLogService.error(
-          `Creadential Not Found For User with email: ${user.email}`,
+          `Credentials not found for user: ${user.email}`,
           'Auth/VerifyOtp',
           user.email,
           user.role,
@@ -41,49 +41,48 @@ export class VerifyOtpHandler implements ICommandHandler<VerifyOtpCommand> {
         );
       }
 
-      currentUser = creadentials.user;
-      // Check if the OTP matches the user's stored OTP
-      if (creadentials.otp !== userOtp) {
+      currentUser = credentials.user;
+
+      if (!credentials.otp || credentials.otp !== userOtp) {
         throw new HttpException(
           { message: 'Invalid OTP' },
           HttpStatus.BAD_REQUEST,
         );
       }
 
-      // Check if the OTP has expired
-      if (new Date() > creadentials.otpExpires_at!) {
+      if (!credentials.otpExpires_at || new Date() > credentials.otpExpires_at) {
         throw new HttpException(
-          { message: 'Otp Expired' },
+          { message: 'OTP has expired' },
           HttpStatus.BAD_REQUEST,
         );
       }
 
-      // If OTP is valid, update user's email verification status
-      user.isEmailVerified = true;
-      creadentials.otp = null; // Clear the OTP after successful verification
-      creadentials.otpExpires_at = null; // Clear the OTP expiration time
+      currentUser.isEmailVerified = true;
+      credentials.otp = null;
+      credentials.otpExpires_at = null;
 
-      // Here you would typically save the updated user to the database
       await Promise.all([
-        this.userRepo.save(user),
-        this.credential.save(creadentials),
+        this.userRepo.save(currentUser),
+        this.credential.save(credentials),
       ]);
-
-      const { ...userWithoutSensitiveData } = user;
 
       return {
         message: 'OTP verified successfully',
-        data: userWithoutSensitiveData,
+        data: mapAuthUser(currentUser),
+        user: mapAuthUser(currentUser),
       };
     } catch (error) {
-      // Log the error and throw an internal server error
       logAndThrowInternalServerError(
         error,
         'VerifyOtpHandler',
         'Auth/VerifyOtp',
         this.activityLogService,
-        { userId: currentUser?.id, role: currentUser?.role, email: currentUser?.email }, // Actor info can be adjusted as needed
-      )
+        {
+          userId: currentUser?.id,
+          role: currentUser?.role,
+          email: currentUser?.email,
+        },
+      );
     }
   }
 }
