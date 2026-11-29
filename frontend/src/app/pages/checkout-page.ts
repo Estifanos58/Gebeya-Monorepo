@@ -71,19 +71,49 @@ import { PreferencesService } from '../services/preferences';
             </div>
           </div>
         } @else if (confirmedOrder(); as receipt) {
-          <!-- Confirmation Receipt -->
-          <div class="mx-auto mt-10 max-w-2xl rounded-3xl border border-[#B08948]/40 bg-[#FAF8F5] p-8 sm:p-10 shadow-sm">
-            <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#171513] text-[#E4C992]">
-              <mat-icon class="!text-[28px] !w-[28px] !h-[28px] !leading-[28px]">check_circle</mat-icon>
+          <!-- Confirmation / Payment Status Receipt -->
+          <div
+            class="mx-auto mt-10 max-w-2xl rounded-3xl border bg-[#FAF8F5] p-8 sm:p-10 shadow-sm"
+            [class.border-[#8C2F2F]/40]="receipt.paymentStatus === 'failed'"
+            [class.border-[#B08948]/40]="receipt.paymentStatus !== 'failed'"
+          >
+            <div
+              class="flex h-14 w-14 items-center justify-center rounded-2xl"
+              [class.bg-[#8C2F2F]]="receipt.paymentStatus === 'failed'"
+              [class.text-[#FAF8F5]]="receipt.paymentStatus === 'failed'"
+              [class.bg-[#171513]]="receipt.paymentStatus !== 'failed'"
+              [class.text-[#E4C992]]="receipt.paymentStatus !== 'failed'"
+            >
+              <mat-icon class="!text-[28px] !w-[28px] !h-[28px] !leading-[28px]">
+                {{ receipt.paymentStatus === 'failed' ? 'error_outline' : receipt.paymentStatus === 'pending' ? 'schedule' : 'check_circle' }}
+              </mat-icon>
             </div>
-            <p class="mt-5 text-[11px] font-semibold uppercase tracking-[0.22em] text-[#B08948]">
-              {{ prefs.t('simulatedOrderConfirmed') }} · {{ receipt.orderNumber }}
+            <p
+              class="mt-5 text-[11px] font-semibold uppercase tracking-[0.22em]"
+              [class.text-[#8C2F2F]]="receipt.paymentStatus === 'failed'"
+              [class.text-[#B08948]]="receipt.paymentStatus !== 'failed'"
+            >
+              {{
+                receipt.paymentStatus === 'failed'
+                  ? 'Payment Failed'
+                  : receipt.paymentStatus === 'pending'
+                    ? 'Order Placed · Payment Pending'
+                    : prefs.t('simulatedOrderConfirmed')
+              }} · {{ receipt.orderNumber }}
             </p>
             <h2 class="mt-1 font-display text-3xl sm:text-4xl font-medium text-[#171513]">
-              {{ prefs.t('thankYou') }}, {{ receipt.recipient }}
+              @if (receipt.paymentStatus === 'failed') {
+                Payment could not be completed, {{ receipt.recipient }}
+              } @else {
+                {{ prefs.t('thankYou') }}, {{ receipt.recipient }}
+              }
             </h2>
             <p class="mt-2 text-sm leading-relaxed text-[#524C44]">
-              {{ prefs.t('demoCheckoutNoticeBody') }}
+              @if (receipt.paymentStatus === 'failed') {
+                Your order {{ receipt.orderNumber }} is saved. Retry payment below without creating a duplicate order.
+              } @else {
+                {{ prefs.t('demoCheckoutNoticeBody') }}
+              }
             </p>
 
             <dl class="mt-6 grid grid-cols-2 gap-4 rounded-2xl bg-[#F4F1EC] p-5 text-xs">
@@ -119,19 +149,45 @@ import { PreferencesService } from '../services/preferences';
               }
             </dl>
 
-            @if (receipt.paymentUrl && receipt.paymentStatus === 'pending') {
-              <div class="mt-5 rounded-2xl border border-[#B08948]/40 bg-[#F4F1EC] p-4 flex flex-wrap items-center justify-between gap-3">
+            @if (receipt.paymentStatus === 'pending' || receipt.paymentStatus === 'failed') {
+              <div
+                class="mt-5 rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3"
+                [class.border-[#8C2F2F]/35]="receipt.paymentStatus === 'failed'"
+                [class.bg-[#8C2F2F]/6]="receipt.paymentStatus === 'failed'"
+                [class.border-[#B08948]/40]="receipt.paymentStatus === 'pending'"
+                [class.bg-[#F4F1EC]]="receipt.paymentStatus === 'pending'"
+              >
                 <p class="text-xs text-[#524C44]">
-                  Complete your payment via the Chapa gateway to confirm settlement.
+                  @if (receipt.paymentStatus === 'failed') {
+                    The previous payment attempt failed. Start a fresh payment session for this order.
+                  } @else if (receipt.paymentUrl) {
+                    Complete your payment via the Chapa gateway to confirm settlement.
+                  } @else {
+                    Payment gateway initialization did not complete. Retry initializing payment for this order.
+                  }
                 </p>
-                <a
-                  [href]="receipt.paymentUrl"
-                  class="inline-flex items-center gap-2 rounded-xl bg-[#B08948] px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[#FAF8F5] hover:bg-[#947034]"
-                >
-                  <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">payments</mat-icon>
-                  <span>Complete Payment</span>
-                </a>
+                @if (receipt.paymentStatus === 'pending' && receipt.paymentUrl) {
+                  <a
+                    [href]="receipt.paymentUrl"
+                    class="inline-flex items-center gap-2 rounded-xl bg-[#B08948] px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[#FAF8F5] hover:bg-[#947034]"
+                  >
+                    <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">payments</mat-icon>
+                    <span>Complete Payment</span>
+                  </a>
+                } @else {
+                  <button
+                    type="button"
+                    (click)="retryPayment(receipt)"
+                    class="inline-flex items-center gap-2 rounded-xl bg-[#171513] px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[#FAF8F5] hover:bg-[#2E2A26] cursor-pointer"
+                  >
+                    <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px] text-[#E4C992]">refresh</mat-icon>
+                    <span>Retry Payment</span>
+                  </button>
+                }
               </div>
+            }
+            @if (cart.checkoutError(); as payErr) {
+              <p role="alert" class="mt-3 text-xs text-[#8C2F2F]">{{ payErr }}</p>
             }
 
             <div class="mt-7 flex flex-wrap gap-3">
@@ -508,6 +564,18 @@ export class CheckoutPage implements OnInit {
     });
     if (res.order) {
       this.confirmedOrder.set(res.order);
+    }
+  }
+
+  protected async retryPayment(receipt: MockOrder): Promise<void> {
+    const orderKey = receipt.uuid ?? receipt.orderNumber;
+    const res = await this.cart.retryOrderPayment(orderKey);
+    const updated = this.cart.lastOrder();
+    if (updated) {
+      this.confirmedOrder.set(updated);
+    }
+    if (res.paymentUrl && typeof window !== 'undefined') {
+      window.location.href = res.paymentUrl;
     }
   }
 }

@@ -386,6 +386,26 @@ type AccountTab = 'profile' | 'orders' | 'wishlist' | 'addresses';
                         <p class="mt-0.5 font-display text-2xl font-medium tabular-nums text-[#171513]">
                           {{ prefs.formatPrice(entry.order.total) }}
                         </p>
+                        @if (entry.order.paymentStatus) {
+                          <p
+                            class="mt-1 text-[10px] font-semibold uppercase tracking-[0.14em]"
+                            [class.text-[#1F5E3B]]="entry.order.paymentStatus === 'paid'"
+                            [class.text-[#8C2F2F]]="entry.order.paymentStatus === 'failed'"
+                            [class.text-[#947034]]="entry.order.paymentStatus === 'pending'"
+                          >
+                            Payment: {{ entry.order.paymentStatus }}
+                          </p>
+                        }
+                        @if (!entry.order.isSimulated && (entry.order.paymentStatus === 'pending' || entry.order.paymentStatus === 'failed')) {
+                          <button
+                            type="button"
+                            (click)="retryOrderPayment(entry.order.uuid ?? entry.order.orderNumber)"
+                            class="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-[#171513] px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#FAF8F5] hover:bg-[#2E2A26] cursor-pointer"
+                          >
+                            <mat-icon class="!text-[14px] !w-[14px] !h-[14px] !leading-[14px] text-[#E4C992]">payments</mat-icon>
+                            <span>{{ entry.order.paymentStatus === 'failed' ? 'Retry Payment' : 'Complete Payment' }}</span>
+                          </button>
+                        }
                       </div>
                     </div>
 
@@ -939,10 +959,23 @@ export class CustomerAccountPage {
     }
   }
 
-  protected quickAddToBag(productId: string, variantId: string, size: string): void {
-    const added = this.cart.addItem(productId, variantId, size, 1);
+  protected async quickAddToBag(productId: string, variantId: string, size: string): Promise<void> {
+    const added = await this.cart.addItemAsync(productId, variantId, size, 1);
     if (added) {
       this.showroom.notify('Added wishlist piece to your shopping bag.');
+    } else if (this.cart.stockNotice()) {
+      this.showroom.notify(this.cart.stockNotice()!);
+    }
+  }
+
+  protected async retryOrderPayment(orderKey: string): Promise<void> {
+    const res = await this.cart.retryOrderPayment(orderKey);
+    if (res.error) {
+      this.showroom.notify(res.error);
+      return;
+    }
+    if (res.paymentUrl && typeof window !== 'undefined') {
+      window.location.href = res.paymentUrl;
     }
   }
 

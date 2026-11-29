@@ -1211,11 +1211,15 @@ export class ProductDetailPage {
     this.sizeGuideOpen.set(true);
   }
 
-  protected addToCart(): void {
+  protected async addToCart(): Promise<void> {
     const p = this.product();
     const v = this.activeVariant();
     if (!p || !v || !this.variantStock().inStock) return;
-    this.cart.addItem(p.id, v.id, this.selectedSize(), this.quantity());
-    this.showroom.showToast(`Added ${p.name} (${v.name}) to bag`);
+    const added = await this.cart.addItemAsync(p.id, v.id, this.selectedSize(), this.quantity());
+    if (added) {
+      this.showroom.showToast(`Added ${p.name} (${v.name}) to bag`);
+    } else if (this.cart.stockNotice()) {
+      this.showroom.showToast(this.cart.stockNotice()!);
+    }
   }
 }

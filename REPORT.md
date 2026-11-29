@@ -1,318 +1,249 @@
-# Gebeya — Frontend / Backend Integration Audit Report
+# Gebeya — Second-Pass Frontend/Backend Integration Audit
 
-> **Audit Scope:** Read-only review of `frontend/` (Angular 21) and `backend/` (NestJS 11 + TypeORM + PostgreSQL).  
-> **Note on Repository Layout:** Both applications reside at the repository root (`frontend/` and `backend/`). All file paths, symbols, endpoints, and line numbers below were directly verified in the current source tree.
-
----
-
-## Executive Summary
-
-### 1. Fully Integrated Features
-- **Public Catalog Read (Categories, Stores, Published Products):** `GET /categories`, `GET /vendors`, and `GET /product` are fetched by `CatalogRepository.refreshFromBackend()` (`frontend/src/app/services/catalog.ts:98-124`), including `/uploads/` asset URL resolution (`ApiClientService.resolveAssetUrl`).
-- **Core Authentication:** `POST /auth/login`, `POST /auth/signup`, `POST /auth/refresh-token` (single-flight interceptor), `GET /auth/me`, `PATCH /auth/me`, and `POST /auth/change-password` are wired end-to-end (`AuthStore` + `AuthController`).
-- **Shopping Cart & Guest Merge:** `GET /cart`, `POST /cart/add`, `POST /cart/merge`, `PATCH /cart/update`, `DELETE /cart/:id`, and `DELETE /cart/delete` are integrated in `CartStore` (`frontend/src/app/services/cart-store.ts`).
-- **Multi-Vendor Order Creation & Customer Order History Read:** `POST /order` and `GET /order` are integrated in `CartStore.placeOrderAsync()` and `VendorStudioStore.syncCustomerOrdersFromBackend()`.
-- **Vendor Storefront Settings:** `PATCH /vendors/my-store` is wired via `CatalogRepository.upsertVendorRemote()` in `VendorStoreSettingsPage` (`frontend/src/app/pages/vendor/vendor-store-settings.ts:396`).
-- **Vendor 3D Asset Upload & Deletion:** `GET /vendor-studio/assets-3d`, `POST /vendor-studio/assets-3d/upload`, and `DELETE /vendor-studio/assets-3d/:id` are wired in `VendorStudioStore` (`frontend/src/app/services/vendor-studio-store.ts:999-1023, 1145-1151`).
-- **Vendor Inventory Adjustments & Audit Logs:** `POST /product/:id/inventory/adjust` and `GET /vendor-studio/inventory-logs` are wired in `VendorStudioStore.adjustVariantStock()` (`frontend/src/app/services/vendor-studio-store.ts:889-918`).
-- **Vendor Delivery Courier Assignment:** `GET /order/delivery/personnel` and `PATCH /order/vendor/:sliceId/assign-delivery` are wired in `VendorOrdersPage` (`frontend/src/app/pages/vendor/vendor-orders.ts:326-342`).
-- **3D Try-On Saved Outfits:** `GET /engagement/outfits`, `POST /engagement/outfits`, and `DELETE /engagement/outfits/:id` are wired in `TryOnStore` (`frontend/src/app/services/tryon-store.ts:297-308, 687-703, 751-755`).
-
-### 2. Partially Integrated Features
-- **Checkout & Chapa Payment Return Flow:** Order creation and payment initialization work, but the post-payment redirect back to `/checkout?tx_ref=...` loses order context on full-page reload and shows an empty bag instead of a receipt.
-- **Vendor Product Management (Create, Edit, Publish, Duplicate, Delete, Draft/Archived Sync):** `CatalogRepository` has remote methods, but `VendorProductEditorPage` and `VendorProductsPage` call local-only methods; draft/archived products are never fetched from the backend.
-- **3D Asset-to-Product Attachment:** Uploading a `.glb` persists to the backend, but attaching it to a product only updates local state.
-- **Vendor Orders & Studio Sync:** Status updates notify success optimistically before backend validation, allow invalid transitions in the UI dropdown, and `VendorStudioStore` does not re-sync when a user logs in after app startup.
-- **Saved Addresses & Account Sign-Out:** Creating/updating addresses hits the backend (with silent local fallback), while setting default / deleting addresses in `CustomerAccountPage` and signing out in `VendorDashboardShell` call local-only synchronous methods.
-- **Email OTP & Password Reset:** `POST /auth/resend-otp` is unused; password reset email lookup on the backend is case-sensitive.
-- **Wishlist & Recently Viewed:** `toggleWishlist` and `recordViewed` sync to backend, while `removeFromWishlist` (used in `CustomerAccountPage`) and guest-to-user login merges are local-only.
-- **Product Reviews & Q&A:** `loadProductEngagement` is never called on `ProductDetailPage`, unauthenticated submissions silently persist locally, `verifiedPurchase` is optimistically forged locally, and vendors have no UI to answer questions.
-- **Vendor Onboarding:** Submitting an application calls the backend (with silent fallback), while `approveDemo()` is local-only and reverts on reload.
-- **Vendor Notifications:** `toggleNotificationRead` can toggle a notification back to unread locally, while the backend only supports marking as read.
-- **3D Try-On Studio:** `GET /engagement/wearables` is unused, and footwear size formatting (`EU 42 (wide)`) breaks backend SKU matching on `/cart/add`.
-
-### 3. Missing Integrations (Backend Exists, No Frontend UI)
-- **Admin Console:** All 9 endpoints in `AdminController` (`GET /admin/vendor-applications`, `POST /admin/vendor-applications/:id/review`, `GET /admin/users`, `POST /admin/user/ban/:userId`, `POST /admin/user/unban/:userId`, `GET /admin/store`, `POST /admin/store/ban/:storeId`, `POST /admin/store/unban/:storeId`, `GET /admin/activities`).
-- **Delivery Courier Portal:** `GET /orders/delivery/shipments`, `DELIVERY` role handling in `AccountRole` / route guards, and courier status updates (`shipped` / `delivered`).
-- **Vendor Live Analytics:** `GET /vendor-studio/analytics` and `GET /vendor-studio/analytics/trends`.
-- **Category Admin CRUD:** `POST /categories` and `PATCH /categories/:id`.
-- **Single Order Detail View:** `GET /orders/:idOrNumber`.
-- **Legacy Comment Module:** `POST/PATCH/DELETE /comment/...` (`CommentController`).
+**Audit Date:** 2026-11-29  
+**Scope:** Fresh, read-only end-to-end audit of `frontend/` (Angular 21) and `backend/` (NestJS 11 + TypeORM + PostgreSQL) following Pass 1 remediation.
 
 ---
 
-## Detailed Findings by Feature & Priority
+## 1. Executive Summary
 
-### A. Checkout & Payments
+Pass 1 closed the foundational integration gaps: JWT authentication with refresh/logout/password-reset/OTP, role-based access (`customer`, `vendor`, `admin`, `delivery`), persistent cart/order/Chapa payment endpoints, atomic SKU inventory deduction/restoration, multipart 3D `.glb` upload, engagement APIs (reviews, Q&A, wishlist, recently viewed, wearables, outfits), and dedicated Admin and Delivery portals.
 
-#### [Critical] ✅ Completed — Payment Return Redirect Loses Order Receipt & Shows Empty Bag
-- **Feature:** Chapa / Mock-Checkout Payment Return Flow
-- **Evidence:**
-  - `frontend/src/app/pages/checkout-page.ts:419-428` (`CheckoutPage.ngOnInit`)
-  - `frontend/src/app/pages/checkout-page.ts:126` (`@else if (cart.totalCount() === 0)`)
-  - `frontend/src/app/services/cart-store.ts:51, 452-471` (`lastOrder`, `verifyPayment`)
-  - `backend/src/payment/payment.controller.ts:105, 134-136` (302 redirect to `${frontendUrl}/checkout?tx_ref=...&status=...`)
-- **Problem:** When the user completes payment on Chapa or the backend's `/payment/mock-checkout/:txRef` page, the browser is redirected back to `/checkout?tx_ref=...&status=success` via a full-page navigation. On reload, `CartStore.lastOrder()` is an in-memory signal initialized to `null`, and the cart was already cleared on order creation (`totalCount() === 0`). In `CheckoutPage.ngOnInit()`, `if (payment && this.cart.lastOrder())` evaluates to `false`, so `confirmedOrder` remains `null` and the user sees "Your bag is empty" instead of their paid order confirmation.
-- **Expected behavior:** Returning to `/checkout?tx_ref=...` should verify the payment, fetch the associated order (using `payment.customerOrderId` or `payment.orderNumber` via `GET /order/:idOrNumber`), and render the confirmation receipt with updated `paymentStatus: 'paid'`.
-- **Recommended fix:**
-  1. In `CartStore.verifyPayment(txRef)`, use `payment.customerOrderId ?? payment.orderNumber` from `PaymentRecord` to fetch `GET /order/:idOrNumber` if `lastOrder()` is `null`, and populate `lastOrder` / return the order.
-  2. In `CheckoutPage.ngOnInit()`, show a loading/verifying state while `tx_ref` is being verified, then set `confirmedOrder` from the fetched order.
-
-#### [Medium] ✅ Completed — Chapa Initialization Does Not Pass `return_url`
-- **Feature:** Chapa Gateway Redirect Configuration
-- **Evidence:**
-  - `backend/src/payment/payment.service.ts:94-110` (`initializePayment`)
-- **Problem:** When `CHAPA_SECRET_KEY` is configured, `PaymentService.initializePayment()` sends `callback_url` (webhook) to Chapa, but omits `return_url`. Without `return_url`, Chapa will not automatically redirect the shopper back to `/checkout?tx_ref=${txRef}` after payment.
-- **Expected behavior:** Chapa should redirect the user back to `${FRONTEND_URL}/checkout?tx_ref=${txRef}` upon completion.
-- **Recommended fix:** Include `return_url: `${(process.env.FRONTEND_URL ?? 'http://localhost:4200').replace(/\/+$/, '')}/checkout?tx_ref=${encodeURIComponent(txRef)}`` in the Chapa initialization payload in `PaymentService.initializePayment()`.
+However, tracing complete end-to-end workflows in this second pass revealed **confirmed remaining and newly discovered integration gaps**:
+- **Critical:** Payment initialization failure after `POST /order` leaves an orphaned `pending` order with deducted stock and an empty cart; `CheckoutPage` displays an "Order Confirmed" receipt even when `paymentStatus === 'failed'`; and `CustomerAccountPage` provides no **Retry Payment** or **Cancel Order** action.
+- **High:** `VendorOverviewPage` and `VendorAnalyticsPage` still render synthetic client-side curves, hardcoded deltas, and fabricated traffic/conversion metrics instead of consuming `/vendor-studio/analytics` and `/vendor-studio/analytics/trends` as the primary source of truth.
+- **High:** 3D asset-to-product relationships are broken across reloads: `Vendor3dAsset.linkedProductIds` is never updated in PostgreSQL when products are created, updated, or attached; `VendorProductEditorPage` discards the uploaded asset's ID and never sets `vendorAssetId`; and `delete3dAsset` unlinks `.glb` files from disk without updating or guarding linked products.
+- **High / Medium:** Multiple mutation paths (`CartStore` item mutations, `VendorInventoryPage` stock adjustments, `TryOnStore` saved outfits) execute backend calls fire-and-forget and show optimistic success toasts before server confirmation.
+- **Medium / Low:** `CommentController` remains unused by the frontend; `AdminConsolePage` category editor omits `shortLabel`, `description`, and `accentHex`; and `WearableGarment` rows are only seeded/static rather than dynamically linked when vendors create wearable products.
 
 ---
 
-### B. Vendor Studio — Products & 3D Assets
+## 2. Confirmed Remaining & Newly Discovered Issues
 
-#### [Critical] ✅ Completed — Vendor Product Editor Saves Locally Only (Never Calls Backend API)
-- **Feature:** Create & Edit Product in Vendor Studio
-- **Evidence:**
-  - `frontend/src/app/pages/vendor/vendor-product-editor.ts:909` (`this.catalog.upsertProduct(product)`)
-  - `frontend/src/app/services/catalog.ts:177-272` (`CatalogRepository.createOrUpdateProductRemote`)
-- **Problem:** `VendorProductEditorPage.saveProduct()` calls `this.catalog.upsertProduct(product)`, which only writes to the in-memory `customProducts` map and `localStorage` (`gebeya3d_catalog_overlay_v1`). It never calls `this.catalog.createOrUpdateProductRemote(product, !existing)` (`POST /product` / `PATCH /product/:id`). Products created or edited in Vendor Studio are lost on other devices/sessions and cannot be checked out on the backend.
-- **Expected behavior:** Saving a new or edited product should persist to `POST /product` or `PATCH /product/:id`, handle validation/HTTP errors visibly, and only navigate away on success.
-- **Recommended fix:** Make `saveProduct()` `async`, call `await this.catalog.createOrUpdateProductRemote(product, !existing)`, show a loading state, and display `extractHttpErrorMessage(err)` in `validationMessage` on failure. Also note that uploaded gallery images in `onGalleryFilesSelected` (`vendor-product-editor.ts:768-784`) use `FileReader.readAsDataURL` (base64 data URLs); ensure backend/DTO limits or an image upload endpoint are considered if large images are used.
+### Critical Priority
 
-#### [Critical] ✅ Completed — Vendor Product Actions (Publish, Unpublish, Duplicate, Delete) Are Local-Only
-- **Feature:** Vendor Product List Management
+#### C1. Orphaned Orders, Missing Retry Payment, and Misleading Receipt on Payment Failure
+- **Feature:** Checkout & Chapa Payment Failure Handling
 - **Evidence:**
-  - `frontend/src/app/pages/vendor/vendor-products.ts:297-318` (`togglePublish`, `duplicate`, `confirmDelete`)
-  - `frontend/src/app/services/catalog.ts:274-282, 414-451` (`deleteProductRemote`, `setProductStatus`, `duplicateProduct`)
-  - `backend/src/product/product.controller.ts:88-98, 112-118` (`PATCH /product/:id/status`, `DELETE /product/:id`)
-- **Problem:** `VendorProductsPage` calls local-only `CatalogRepository` methods:
-  - `togglePublish()` calls `setProductStatus()` instead of `PATCH /product/:id/status`.
-  - `duplicate()` calls `duplicateProduct()` locally instead of `POST /product`.
-  - `confirmDelete()` calls `deleteProduct()` instead of `deleteProductRemote()` (`DELETE /product/:id`), even though `deleteProductRemote()` already exists in `CatalogRepository`.
-- **Expected behavior:** Every status toggle, duplication, and deletion must persist to the backend and surface errors if the request fails.
-- **Recommended fix:** Add `setProductStatusRemote(productId, status)` (`PATCH /product/:id/status`) and `duplicateProductRemote(productId)` (`POST /product`) to `CatalogRepository`, and update `VendorProductsPage` to `await` those remote methods plus `deleteProductRemote()`.
-
-#### [Critical] ✅ Completed — 3D Asset-to-Product Attachment Is Local-Only
-- **Feature:** Attach Validated 3D GLB Asset to Product
-- **Evidence:**
-  - `frontend/src/app/services/vendor-studio-store.ts:1112-1143` (`attachAssetToProduct`)
-  - `frontend/src/app/pages/vendor/vendor-3d-assets.ts:471-480` (`attachToSelectedProduct`)
-- **Problem:** `VendorStudioStore.attachAssetToProduct()` updates the product via `this.catalog.upsertProduct(...)` (local overlay only) and updates `uploadedAssets` in memory/localStorage. It never calls `PATCH /product/:id` (`CatalogRepository.createOrUpdateProductRemote`) to persist `displayModelUrl`, `lodDisplayModelUrl`, `featuredIn3D`, `modelRepresentation`, `vendorAssetId`, and `sellerAssetMetadata` to the backend.
-- **Expected behavior:** Attaching a 3D asset to a product should persist via `PATCH /product/:id` so all shoppers see the attached 3D model.
-- **Recommended fix:** Make `attachAssetToProduct()` `async`, call `await this.catalog.createOrUpdateProductRemote(updatedProduct, false)`, and surface any error in `Vendor3dAssetsPage`.
-
-#### [High] ✅ Completed — Draft and Archived Vendor Products Are Never Fetched from Backend
-- **Feature:** Vendor Catalog Sync Across Statuses
-- **Evidence:**
-  - `frontend/src/app/services/catalog.ts:105` (`GET /product` with `{ limit: 100 }`, no `status`)
-  - `backend/src/product/product.service.ts:69-83` (`ProductService.findAll` defaults to `status = PUBLISHED`)
-  - `frontend/src/app/pages/vendor/vendor-products.ts:258-262` (`getVendorProductsAllStatuses`)
-- **Problem:** `CatalogRepository.refreshFromBackend()` only requests `GET /product?limit=100` without `status`. The backend `ProductService.findAll()` strictly filters `product.status = 'published'` unless `query.status` is explicitly passed as `draft` or `archived` by the owning vendor. Consequently, any `draft` or `archived` products saved in PostgreSQL are invisible in Vendor Studio after reload.
-- **Expected behavior:** Authenticated vendors should load their `draft` and `archived` products alongside `published` ones.
-- **Recommended fix:** Add a `refreshVendorProductsFromBackend(vendorId)` method in `CatalogRepository` that queries `GET /product` with `vendorId` and `status=draft` / `status=archived` (when authenticated as a vendor) and merges them into `allProductsByVendorIdMap` without exposing them in `publishedProducts`.
+  - Frontend checkout flow: `frontend/src/app/services/cart-store.ts` (`placeOrderAsync` L358-L450, `verifyPayment` L452-L520)
+  - Checkout UI: `frontend/src/app/pages/checkout-page.ts` (L73-L162, L458-L486)
+  - Customer Order History UI: `frontend/src/app/pages/account/customer-account.ts` (L353-L455)
+  - Backend: `backend/src/order/order.service.ts` (creates `CustomerOrder` + `VendorOrder`, deducts SKU stock, deletes cart items) and `backend/src/payment/payment.service.ts` (`initializeChapa`, `verifyPayment`)
+- **Actual Behavior:**
+  1. In `CartStore.placeOrderAsync` (L402-L413), `POST /order` executes first—creating the `CustomerOrder` (`paymentStatus: 'pending'`), deducting SKU stock, and clearing the backend cart—and **then** calls `POST /payment/chapa/initialize`. If `/payment/chapa/initialize` fails (network error, Chapa API error, or timeout), `placeOrderAsync` catches the error (L443-L446) and returns `{ order: null, error: msg }`. Meanwhile, the order already exists in PostgreSQL, stock was deducted, and the backend cart is already empty, leaving the user stuck on an empty checkout page with no `paymentUrl` or way to pay for the created order.
+  2. When a user fails payment on the gateway (e.g., clicks **Simulate Failure** on `/payment/chapa/mock-checkout` and returns to `/checkout?tx_ref=...&status=failed`), `CheckoutPage.ngOnInit` calls `verifyPayment(txRef)`, which sets `lastOrder.paymentStatus = 'failed'`. However, `checkout-page.ts` (L73-L135) unconditionally renders the confirmation block with a `check_circle` icon and `{{ prefs.t('simulatedOrderConfirmed') }}`—and only renders the "Complete Payment" button when `receipt.paymentStatus === 'pending'` (L122), **not** `'failed'`.
+  3. In `CustomerAccountPage` (`customer-account.ts` L370-L453), order cards do not show `paymentStatus`, do not offer a **Complete / Retry Payment** button for `pending` or `failed` orders, and do not provide a customer **Cancel Order** action.
+- **Expected Behavior:**
+  - If `POST /payment/chapa/initialize` fails, `CheckoutPage` should still surface the created order with a **"Retry Payment Initialization"** action (or re-initialize via `POST /payment/chapa/initialize` with a fresh idempotency key) instead of leaving the user stranded.
+  - When `receipt.paymentStatus === 'failed'`, `CheckoutPage` must render a clear **Payment Failed** state (error icon/banner, failure guidance, and a **Retry Payment** button) rather than an "Order Confirmed" checkmark.
+  - `CustomerAccountPage` Order History should display `paymentStatus` and allow retrying payment for `pending`/`failed` orders (and cancelling unpaid `pending` orders if supported).
+- **Recommended Fix:**
+  1. Add a `retryOrderPayment(orderKey: string)` method in `CartStore` that calls `POST /payment/chapa/initialize` with a retry idempotency key (e.g., `retry-${orderKey}-${Date.now()}`) and redirects/returns the new `paymentUrl`.
+  2. Update `CheckoutPage` to branch on `receipt.paymentStatus` (`'paid'` vs `'pending'` vs `'failed'`) with distinct visual states and a Retry Payment button for `'failed'`/`'pending'`.
+  3. Handle partial failure in `placeOrderAsync`: if `POST /order` succeeded but `chapa/initialize` failed, populate `lastOrder` with `paymentStatus: 'pending'` and `paymentUrl: undefined` so `CheckoutPage` can offer immediate payment retry without losing the order reference.
+  4. Display `paymentStatus` and a Retry Payment button in `CustomerAccountPage` (`orders` tab).
+- **Practical Reproduction Steps:**
+  1. Add an item to cart and submit checkout while Chapa initialization fails (or click **Simulate Failure** in `mock-checkout`).
+  2. Observe `/checkout?tx_ref=...`: the UI displays a green/dark `check_circle` "Order Confirmed" header despite `Payment Status: FAILED`, with no Retry Payment button.
+  3. Navigate to `/account` → **Orders**: the order appears with no payment status badge and no option to retry payment.
 
 ---
 
-### C. Vendor Studio — Orders, Analytics & Notifications
+### High Priority
 
-#### [High] ✅ Completed — Vendor Studio Does Not Sync When Logging In After App Startup
-- **Feature:** Post-Login Vendor Studio Hydration
+#### H1. Vendor Analytics & Overview Still Use Client-Side Synthetic Baselines Instead of Backend Metrics
+- **Feature:** Vendor Studio Overview & Analytics Dashboards
 - **Evidence:**
-  - `frontend/src/app/services/vendor-studio-store.ts:467-475` (`VendorStudioStore` constructor)
-  - `frontend/src/app/pages/vendor/vendor-dashboard-shell.ts:382-439` (`VendorDashboardShell`)
-- **Problem:** `VendorStudioStore` only calls `syncVendorStudioFromBackend()` and `syncCustomerOrdersFromBackend()` inside its `constructor()` if `this.apiClient.accessToken()` is already set at boot time. When a user signs in via `/auth/login` after the app has loaded, `VendorStudioStore` never triggers a sync, leaving orders, inventory logs, notifications, activity, and 3D assets empty until a full browser refresh.
-- **Expected behavior:** Vendor Studio data should automatically sync whenever the authenticated user changes to an approved vendor (or when entering `VendorDashboardShell`).
-- **Recommended fix:** Add an `effect()` in `VendorStudioStore` watching `auth.currentUser()` (or invoke `syncVendorStudioFromBackend()` in `VendorDashboardShell` `ngOnInit`/`effect`).
-
-#### [High] ✅ Completed — Vendor Order Status Updates Notify Optimistically & Allow Invalid Transitions
-- **Feature:** Vendor Order Fulfillment Status Workflow
-- **Evidence:**
-  - `frontend/src/app/pages/vendor/vendor-orders.ts:200-203, 389-401` (`allStatuses`, `applyStatusUpdate`)
-  - `frontend/src/app/services/vendor-studio-store.ts:717-777` (`updateOrderSliceStatus`)
-  - `backend/src/order/order.service.ts:487-506, 547-552` (`ALLOWED_TRANSITIONS`)
-- **Problem:**
-  1. `VendorOrdersPage` renders all 6 statuses in `<select id="ord-status">` regardless of current status, whereas the backend enforces `ALLOWED_TRANSITIONS` (`pending -> confirmed|cancelled`, `confirmed -> packed|cancelled`, `packed -> shipped|cancelled`, `shipped -> delivered`, `delivered/cancelled -> []`).
-  2. `applyStatusUpdate()` calls `updateOrderSliceStatus()` synchronously and immediately displays a success toast (`Order ... updated to ...`), even if the backend `PATCH /order/vendor/:sliceId/status` rejects the transition and rolls back `vendorOrderSlices` in the background. `studioError()` is never displayed on `VendorOrdersPage`.
-- **Expected behavior:** Only valid next statuses should be selectable, and UI feedback should await the backend response and show errors on rejection.
-- **Recommended fix:** Filter `<select id="ord-status">` options using the same `ALLOWED_TRANSITIONS` map, make `updateOrderSliceStatus()` `async` (returning success/error), and display `studioError` in `VendorOrdersPage`.
-
-#### [High] ✅ Completed — Vendor Analytics Uses Mock PRNG Data Instead of Backend Analytics Endpoints
-- **Feature:** Vendor Analytics & Monthly Trends
-- **Evidence:**
-  - `backend/src/vendor-studio/vendor-studio.controller.ts:180-194` (`GET /vendor-studio/analytics`, `GET /vendor-studio/analytics/trends`)
-  - `frontend/src/app/services/vendor-analytics-generator.ts:116-201, 242-278` (`LocalMockVendorAnalyticsGateway`)
-  - `frontend/src/app/services/vendor-studio-store.ts:1226-1428` (`getSalesSeries`, `getPeriodDeltaSummary`, `getConversionFunnel`, `getProductPerformance`)
-  - `frontend/src/app/pages/vendor/vendor-analytics.ts:731-771`
-- **Problem:** The backend provides `GET /vendor-studio/analytics` and `GET /vendor-studio/analytics/trends?months=6|12`, which compute real order-derived revenue, order counts, AOV, and monthly buckets (explicitly separated from simulated demo baselines). The frontend never calls either endpoint; instead, `VendorAnalyticsGenerator` uses `LocalMockVendorAnalyticsGateway` (seeded Mulberry32 PRNG curves) and `VendorStudioStore` computes synthetic traffic/conversion funnels.
-- **Expected behavior:** In `remote-api` mode, `VendorAnalyticsPage` and `VendorOverviewPage` should fetch real metrics from `GET /vendor-studio/analytics` and `GET /vendor-studio/analytics/trends`.
-- **Recommended fix:** Implement a remote gateway for `VENDOR_ANALYTICS_GENERATOR_API` (or async fetch in `VendorStudioStore`) that calls `/vendor-studio/analytics` and `/vendor-studio/analytics/trends`, clearly labeling any client-estimated traffic/funnel metrics as simulated.
-
-#### [Low] ✅ Completed — Vendor Notification "Mark Unread" Action Desyncs from Backend
-- **Feature:** Vendor Notifications Read State
-- **Evidence:**
-  - `frontend/src/app/pages/vendor/vendor-notifications.ts:107-113` (`toggleNotificationRead`)
-  - `frontend/src/app/services/vendor-studio-store.ts:1198-1208`
-  - `backend/src/vendor-studio/vendor-studio.controller.ts:88-92` (`PATCH /vendor-studio/notifications/:id/read`)
-  - `backend/src/vendor-studio/vendor-studio.service.ts:84` (`notif.read = true`)
-- **Problem:** Clicking "Mark Unread" toggles `read: false` locally, but sends `PATCH /vendor-studio/notifications/:id/read` which unconditionally sets `notif.read = true` on the server. On next sync, the notification reverts to read.
-- **Expected behavior:** Either support `{ read: boolean }` on the backend endpoint or only allow marking unread notifications as read in the UI.
-- **Recommended fix:** Accept an optional `{ read?: boolean }` body in `PATCH /vendor-studio/notifications/:id/read` (or disable "Mark Unread" in `VendorNotificationsPage` if unread toggle is not desired).
+  - `frontend/src/app/pages/vendor/vendor-analytics.ts` (L79-L92, L731-L781, L854-L890)
+  - `frontend/src/app/pages/vendor/vendor-overview.ts` (L733-L736, L790-L819, L929-L932)
+  - `frontend/src/app/services/vendor-studio-store.ts` (`getSalesSeries` L1297-L1361, `getPeriodDeltaSummary` L1363-L1410, `getConversionFunnel`, `getProductPerformance`)
+  - `frontend/src/app/services/vendor-analytics-generator.ts` (`getMonthlyTrends` L242-L265)
+  - Backend: `backend/src/vendor-studio/vendor-studio.service.ts` (`getAnalytics` L247-L285, `getMonthlyOrderTrends` L287-L340)
+- **Actual Behavior:**
+  1. `VendorAnalyticsPage` and `VendorOverviewPage` call `this.studio.getSalesSeries(v.id, period)`, `this.studio.getPeriodDeltaSummary(...)`, `this.studio.getConversionFunnel(...)`, `this.studio.getProductPerformance(...)`, and `this.studio.getCategoryRevenueBreakdown(...)`. All of these compute **client-side hardcoded/synthetic baselines** (e.g., `baseTotal = Math.round(4400 * baseFactor)` in `vendor-studio-store.ts` L1311, hardcoded `visitorCurve`, hardcoded delta percentages in `getPeriodDeltaSummary`), rather than using `/vendor-studio/analytics` (`remoteAnalytics`) or `/vendor-studio/analytics/trends` (`remoteMonthlyTrends`).
+  2. `VendorAnalyticsPage` (L84-L86) still displays the notice: *"Historical curves include a deterministic demo baseline blended with your real local session orders."*
+  3. Even in `VendorAnalyticsGenerator.getMonthlyTrends()` (L242-L256), when `remoteMonthlyTrends` is present, it still fabricates `traffic = pt.orders * 22`, `studio3dTraffic = Math.round(traffic * 0.42)`, `returningTraffic = Math.round(traffic * 0.24)`, and `conversionRatePct` client-side because the backend does not track or return storefront visitor/3D-view counts per period.
+- **Expected Behavior:**
+  - Vendor Studio KPIs (revenue, order count, AOV, product performance, category breakdown, period series) in `VendorOverviewPage` and `VendorAnalyticsPage` should be derived from persisted backend orders/analytics (`/vendor-studio/analytics` and `/vendor-studio/analytics/trends`), with any unavailable telemetry (e.g., visitor traffic if not tracked) either tracked via `CustomerActivityEvent` or explicitly omitted/marked unavailable rather than fabricated.
+- **Recommended Fix:**
+  1. Extend `GET /vendor-studio/analytics` (or add a period query `?period=7d|30d|90d`) on the backend to return real aggregated `salesSeries`, `periodDeltas`, `categoryBreakdown`, `productPerformance`, and `activityEvent` counts (e.g. `viewed_3d`, `added_to_bag`, `wishlisted`, `purchased` from `CustomerActivityEvent`).
+  2. Update `VendorOverviewPage` and `VendorAnalyticsPage` to read those backend-computed series/breakdowns when `apiConfig.isRemoteEnabled` is true, and remove the hardcoded `4400 * baseFactor` synthetic fallback in remote mode.
+- **Practical Reproduction Steps:**
+  1. Sign in as a newly approved vendor with 0 real orders and open `/vendor/dashboard/analytics`.
+  2. Observe `Gross Revenue`, `Period Revenue`, `Conversion Funnel`, and `Product Performance` showing thousands of dollars of synthetic revenue and hardcoded delta percentages despite 0 backend orders.
 
 ---
 
-### D. Authentication, Account & Vendor Onboarding
-
-#### [High] ✅ Completed — Vendor Dashboard Shell Sign-Out Is Local-Only (Does Not Revoke Token or Clear Session)
-- **Feature:** Vendor Studio Sign Out
+#### H2. 3D Asset Relationships (`linkedProductIds`, `vendorAssetId`, and Orphaned Deletes) Are Not Synchronized
+- **Feature:** 3D Asset Management & Product 3D Attachment
 - **Evidence:**
-  - `frontend/src/app/pages/vendor/vendor-dashboard-shell.ts:468-471` (`this.auth.signOut()`)
-  - `frontend/src/app/services/auth-store.ts:422-432, 819-822` (`signOutAsync` vs `signOut`)
-- **Problem:** `VendorDashboardShell.signOut()` calls the synchronous local-only `this.auth.signOut()` instead of `await this.auth.signOutAsync()`. As a result, `POST /auth/logout` is never called, the backend refresh token is not revoked, and `gebeya3d_access_token_v1` remains in `localStorage`.
-- **Expected behavior:** Signing out from Vendor Studio should revoke the backend session and clear the stored JWT, matching `CustomerAccountPage.signOut()`.
-- **Recommended fix:** Update `VendorDashboardShell.signOut()` to `async` and call `await this.auth.signOutAsync()`.
-
-#### [High] ✅ Completed — Saved Address "Set Default" and "Delete" Actions in Account Page Are Local-Only
-- **Feature:** Customer Saved Addresses Management
-- **Evidence:**
-  - `frontend/src/app/pages/account/customer-account.ts:539, 554` (`auth.setDefaultAddress(addr.id)`, `auth.deleteAddress(addr.id)`)
-  - `frontend/src/app/services/auth-store.ts:525-577` (`saveAddressAsync`, `setDefaultAddressAsync`, `deleteAddressAsync`)
-- **Problem:**
-  1. `CustomerAccountPage` binds `(click)="auth.setDefaultAddress(addr.id)"` and `(click)="auth.deleteAddress(addr.id)"` (the synchronous local-only methods) instead of `setDefaultAddressAsync` and `deleteAddressAsync`. Changes are never sent to `PATCH /auth/addresses/:id` or `DELETE /auth/addresses/:id` and revert on next `GET /auth/me`.
-  2. `AuthStore.saveAddressAsync()` (`auth-store.ts:550-552`) silently falls back to local `saveAddress()` if the API call fails, and `CustomerAccountPage.submitAddress()` (`customer-account.ts:872-877`) always shows a success toast without checking for errors.
-- **Expected behavior:** Setting default, deleting, creating, and updating addresses should persist to the backend and report errors if the API fails.
-- **Recommended fix:** Call `auth.setDefaultAddressAsync(addr.id)` and `auth.deleteAddressAsync(addr.id)` in `CustomerAccountPage`, and remove silent local fallbacks from `AuthStore` async address methods when in `remote-api` mode.
-
-#### [High] ✅ Completed — Silent Local Fallbacks in `AuthStore` (`signInAsDemoAsync`, `submitVendorApplicationAsync`)
-- **Feature:** Demo Login & Vendor Application Submission
-- **Evidence:**
-  - `frontend/src/app/services/auth-store.ts:381-394` (`signInAsDemoAsync`)
-  - `frontend/src/app/services/auth-store.ts:579-623` (`submitVendorApplicationAsync`)
-  - `frontend/src/app/pages/vendor/vendor-onboarding.ts:627-633` (`approveDemo`)
-- **Problem:**
-  1. `signInAsDemoAsync()` silently falls back to `this.signInAsDemo(preset)` (local mock login with no JWT) if `POST /auth/login` fails. The user appears logged in, but all subsequent API calls run unauthenticated or fail.
-  2. `submitVendorApplicationAsync()` silently falls back to local `submitVendorApplication()` if `POST /vendors/applications` fails (e.g., 409 conflict or validation error).
-  3. `VendorOnboardingPage.approveDemo()` calls `approveCurrentApplicationDemo()`, which is local-only and reverts to `pending_review` on page reload when `hydrateFromBackend()` runs.
-- **Expected behavior:** In `remote-api` mode, failed backend requests should surface the error rather than faking a local session/application.
-- **Recommended fix:** Gate local demo fallbacks strictly behind `apiConfig.mode === 'local-demo'` and display errors in `AuthPage` / `VendorOnboardingPage` when `remote-api` calls fail.
-
-#### [Medium] ✅ Completed — `POST /auth/resend-otp` Not Wired & Password Reset Email Lookup Case-Sensitive
-- **Feature:** Email Verification OTP & Password Reset
-- **Evidence:**
-  - `backend/src/auth/auth.controller.ts:171-183` (`POST /auth/resend-otp`)
-  - `frontend/src/app/services/auth-store.ts:737-741` (`resendVerificationOtp` local-only)
-  - `frontend/src/app/pages/account/customer-account.ts:282-323` (no resend button)
-  - `backend/src/auth/handlers/forgot-password.handler.ts:30` (`where: { email }`)
-  - `backend/src/auth/handlers/reset-password.handler.ts:30` (`where: { email }`)
-- **Problem:**
-  1. `CustomerAccountPage` has an OTP verification form (`otpForm`) but no "Resend OTP" action wired to `POST /auth/resend-otp`.
-  2. `ForgotPasswordHandler` and `ResetPasswordHandler` query `where: { email }` without `.trim().toLowerCase()`, unlike `LoginUserHandler` and `CreateUserHandler`.
-- **Expected behavior:** Users should be able to resend verification OTPs via `POST /auth/resend-otp`, and password reset should normalize email casing consistently.
-- **Recommended fix:** Add `resendVerificationOtpAsync()` calling `POST /auth/resend-otp` in `AuthStore` + a button in `CustomerAccountPage`, and normalize `email.trim().toLowerCase()` in both backend handlers.
+  - `backend/src/product/product.service.ts` (`create` L273, `update` L405)
+  - `backend/src/vendor-studio/vendor-studio.service.ts` (`get3dAssets` L106-L114, `register3dAsset` L116-L155, `delete3dAsset` L214-L245)
+  - `frontend/src/app/pages/vendor/vendor-product-editor.ts` (`onInlineGlbUpload` L813-L827, `saveProduct` L829-L926)
+  - `frontend/src/app/services/vendor-studio-store.ts` (`attachAssetToProduct` L1168-L1205, `deleteUploadedAsset` L1207-L1224)
+  - `frontend/src/app/pages/vendor/vendor-3d-assets.ts` (L66, L413-L417)
+- **Actual Behavior:**
+  1. `Vendor3dAsset.linkedProductIds` is only populated at `register3dAsset` creation time (`payload.linkedProductIds ?? []`). Neither `ProductService.create` / `ProductService.update` nor `VendorStudioService` ever updates `Vendor3dAsset.linkedProductIds` in PostgreSQL when a product sets `vendorAssetId` or when `VendorStudioStore.attachAssetToProduct` runs. On page reload, `GET /vendor-studio/assets-3d` returns `linkedProductIds: []` for backend-persisted uploaded assets.
+  2. In `VendorProductEditorPage.onInlineGlbUpload` (L818-L819), uploading a `.glb` file sets `productForm.controls.modelUrl.setValue(asset.assetUrl)`, **but discards `asset.id` / `asset.uuid`**. Consequently, `saveProduct` (L875-L910) never sets `vendorAssetId` on the created/updated `Product`.
+  3. `VendorStudioService.delete3dAsset` (L214-L245) deletes the `.glb` file from disk (`fs.unlinkSync`) and removes the `Vendor3dAsset` row **without** checking or clearing `Product.vendorAssetId` / `displayModelUrl` on any product still referencing it, leaving those products with broken 404 `/uploads/3d/...glb` URLs.
+  4. `Vendor3dAssetsPage` (L66) still shows stale UI copy (*"Validated uploads persist locally in browser IndexedDB across reloads"*) even when backed by remote server storage.
+- **Expected Behavior:**
+  - Creating/updating a product with `vendorAssetId` (or attaching an asset via `attachAssetToProduct`) should keep `Vendor3dAsset.linkedProductIds` synchronized in PostgreSQL.
+  - `VendorProductEditorPage` should track and submit `vendorAssetId` when an inline-uploaded or studio-selected 3D asset is attached.
+  - Deleting a `Vendor3dAsset` should either block deletion when linked to active products or clear/reset `vendorAssetId` and `displayModelUrl` on affected products.
+- **Recommended Fix:**
+  1. In `ProductService.create` and `ProductService.update`, when `dto.vendorAssetId` is set or changed, update `Vendor3dAsset.linkedProductIds` inside the same database transaction (and remove the product ID from any previously linked `Vendor3dAsset`).
+  2. In `VendorProductEditorPage`, store `selectedVendorAssetId` in `onInlineGlbUpload` (and clear it if a built-in preset is chosen) and include `vendorAssetId` in the `Product` payload.
+  3. In `VendorStudioService.delete3dAsset`, clear `vendorAssetId` / `displayModelUrl` / `lodDisplayModelUrl` on products referencing the deleted asset (or throw `BadRequestException` if still linked).
+  4. Update `Vendor3dAssetsPage` copy to reflect server-backed persistence in remote mode.
+- **Practical Reproduction Steps:**
+  1. Upload a `.glb` in `/vendor/dashboard/assets-3d` and attach it to a product (or upload inline in `/vendor/dashboard/products/new`).
+  2. Hard-refresh the browser: `linkedProductIds` on the asset resets to `[]` (and inline-uploaded products have `vendorAssetId: null`).
+  3. Delete the uploaded asset in `/vendor/dashboard/assets-3d`, then open the linked product page: the 3D viewer requests the deleted `/uploads/3d/...glb` file and fails with 404.
 
 ---
 
-### E. Wishlist, Recently Viewed, Reviews, Q&A & Try-On
-
-#### [High] ✅ Completed — Wishlist Removal in Account Page & Guest-to-User Merge Do Not Sync to Backend
-- **Feature:** Wishlist & Recently Viewed Synchronization
+#### H3. Fire-and-Forget Cart Mutations & Premature "Added to Bag" Confirmation
+- **Feature:** Shopping Cart & Bag Synchronization
 - **Evidence:**
-  - `frontend/src/app/pages/account/customer-account.ts:485` (`activity.removeFromWishlist(item.id)`)
-  - `frontend/src/app/services/user-activity.ts:114-128, 164-187` (`addToWishlist`, `removeFromWishlist`, `clearWishlist`, `handleScopeTransition`)
-- **Problem:**
-  1. `UserActivityStore.toggleWishlist()` calls `POST/DELETE /engagement/wishlist/:productId`, but `removeFromWishlist()` (called by `CustomerAccountPage`) and `addToWishlist()` only mutate local signals/localStorage. Removed items reappear on next backend sync.
-  2. `handleScopeTransition()` merges guest wishlist and recently-viewed items into localStorage when signing in, but never pushes them to the backend or calls `syncFromBackend()`.
-- **Expected behavior:** All wishlist mutations and guest-to-user transitions should synchronize with `/engagement/wishlist` and `/engagement/recently-viewed`.
-- **Recommended fix:** Call `DELETE /engagement/wishlist/:productId` in `removeFromWishlist()`, `POST /engagement/wishlist/:productId` in `addToWishlist()`, and sync guest items + call `syncFromBackend()` inside `handleScopeTransition()`.
-
-#### [High] ✅ Completed — Product Reviews & Q&A Never Load from Backend & Forge `verifiedPurchase` Locally
-- **Feature:** Product Reviews & Q&A
-- **Evidence:**
-  - `frontend/src/app/pages/product-detail.ts:1037-1068, 1116-1143` (`ProductDetailPage`)
-  - `frontend/src/app/services/marketplace-engagement.ts:214-240, 256-362` (`loadProductEngagement`, `addReview`, `addQuestion`, `answerQuestion`)
-  - `backend/src/engagement/engagement.service.ts:87-109` (`verifiedPurchase` server computation)
-- **Problem:**
-  1. `MarketplaceEngagementStore.loadProductEngagement(productId)` is never called by `ProductDetailPage`, so real reviews and Q&A from `GET /engagement/products/:id/reviews` and `/questions` are never fetched.
-  2. `addReview()` sets `verifiedPurchase: Boolean(this.auth.currentUser())` locally, whereas the backend sets `verifiedPurchase` strictly from non-simulated, non-cancelled orders.
-  3. Unauthenticated guests can submit reviews/questions in `ProductDetailPage`, which are saved locally with a fake success toast ("saved for this session") while never reaching the backend; authenticated failures are also silently swallowed (`.catch(() => undefined)`).
-  4. There is no UI in Vendor Studio to answer product questions (`POST /engagement/questions/:questionId/answer`).
-- **Expected behavior:** `ProductDetailPage` should load reviews/Q&A from the backend, require sign-in (or clearly gate submission) for backend persistence, rely on the server for `verifiedPurchase`, and Vendor Studio should expose Q&A answering.
-- **Recommended fix:** Call `this.engagement.loadProductEngagement(p.id)` in `ProductDetailPage` when `product()` changes, await API responses in `addReview`/`addQuestion` with error handling, and add a Q&A management panel in Vendor Studio.
-
-#### [Medium] ✅ Completed — Try-On Footwear Size Formatting Breaks Backend Cart SKU Lookup
-- **Feature:** 3D Model View Studio -> Add to Bag
-- **Evidence:**
-  - `frontend/src/app/services/tryon-store.ts:784-791` (`addGarmentToCart`)
-  - `backend/src/cart/cart.service.ts:112-115` (`qb.andWhere('sku.size = :sz', { sz: productSkuIdOrLookup.size })`)
-- **Problem:** For `footwear` garments, `TryOnStore.addGarmentToCart()` formats `size` as `${formatShoeSizeLabel(rawSize, this.shoeSizeSystem())} (${resolvedWidth})` (e.g., `"EU 42 (wide)"` or `"US 9"`). When `CartStore.addItem()` resolves `resolvedSkuId` via `resolveProductSku()` or falls back to `productId + variantId + size`, the backend `CartService.addItem()` queries `sku.size = :sz` with exact match, which fails with 404 `Product SKU not found or inactive` if the DB SKU stores `"42"` or `"EU 42"`.
-- **Expected behavior:** The `size` passed to `CartStore.addItem()` must match an actual `ProductSku.size` on the product.
-- **Recommended fix:** Pass `rawSize` (matching `product.sizes` / `product.skus`) to `CartStore.addItem()` in `TryOnStore.addGarmentToCart()`, or ensure footwear SKUs use matching size labels.
-
-#### [Low] ✅ Completed — Backend `GET /engagement/wearables` Is Unused
-- **Feature:** 3D Model View Studio Wearable Catalog
-- **Evidence:**
-  - `backend/src/engagement/engagement.controller.ts:164-168` (`GET /engagement/wearables`)
-  - `frontend/src/app/services/tryon-store.ts:76-99` (`buildWearableGarmentCatalog`)
-- **Problem:** The backend exposes `GET /engagement/wearables`, but `TryOnStore` builds the wearable list purely from `buildWearableGarmentCatalog(publishedProducts)` in `frontend/src/app/data/tryon-catalog.ts`.
-- **Expected behavior:** `TryOnStore` should either hydrate curated wearable slots from `/engagement/wearables` or document that `tryon-catalog.ts` is the canonical client mapping.
-- **Recommended fix:** Fetch `/engagement/wearables` in `TryOnStore` in `remote-api` mode and fall back to `buildWearableGarmentCatalog` only in `local-demo` mode.
+  - `frontend/src/app/services/cart-store.ts` (`addItem` L168-L245, `updateQuantity` L247-L318, `removeItem` L319-L341, `clearCart` L342-L357)
+  - `frontend/src/app/pages/product-detail.ts` (`addToCart` L1214-L1220)
+- **Actual Behavior:**
+  - `CartStore.addItem` (L225), `updateQuantity`, `removeItem`, and `clearCart` mutate `rawItems` optimistically and trigger `void this.apiClient.post/patch/delete(...)` without returning a `Promise` or awaiting completion.
+  - `ProductDetailPage.addToCart` (L1218-L1219) calls `this.cart.addItem(...)` and immediately shows `Added ${p.name} (${v.name}) to bag`. If `/cart/add` fails (e.g., 400 insufficient stock, 401 expired session, or 500 server error), `CartStore` rolls back `rawItems` and sets `stockNotice`, **after** the user already received a success toast and may have navigated away.
+- **Expected Behavior:**
+  - Cart mutations in remote mode should provide an `async` path (or awaitable promise) so callers like `ProductDetailPage` only display the success toast after server confirmation, and surface errors cleanly when rejected.
+- **Recommended Fix:**
+  - Add `addItemAsync` (or make `addItem` / `updateQuantity` / `removeItem` return `Promise<boolean>`) and await it in `ProductDetailPage.addToCart()`, `CartPage`, and `CartDrawer` before showing success feedback.
+- **Practical Reproduction Steps:**
+  1. Simulate a 400/500 response on `POST /cart/add` (e.g., stale client stock or network failure).
+  2. Click **Add to Bag** on `/products/:slug`: the toast immediately says `"Added ... to bag"` while the item is silently rolled back from the bag.
 
 ---
 
-### F. Unintegrated Backend Modules & Endpoints
+### Medium Priority
 
-#### [High] ✅ Completed — Admin Console Completely Missing from Frontend
-- **Feature:** Platform Administration (Vendor Approval, User/Store Moderation, Activity Logs)
+#### M1. Vendor Inventory Adjustments Do Not Await Backend Persistence Before Confirming
+- **Feature:** Vendor Inventory Stock Control
 - **Evidence:**
-  - `backend/src/admin/admin.controller.ts:51-238` (`GET /admin/vendor-applications`, `POST /admin/vendor-applications/:id/review`, `GET /admin/users`, `POST /admin/user/ban/:userId`, `POST /admin/user/unban/:userId`, `GET /admin/store`, `POST /admin/store/ban/:storeId`, `POST /admin/store/unban/:storeId`, `GET /admin/activities`)
-  - `frontend/src/app/app.routes.ts` (no `/admin` route)
-- **Problem:** The backend implements a full RBAC-protected (`@Roles([UserRole.ADMIN])`) admin API for approving/rejecting vendor applications and moderating users/stores, but the frontend has no admin routes, guards, or UI. Without an admin UI, vendor onboarding applications submitted to `POST /vendors/applications` remain in `pending_review` indefinitely unless approved via direct API calls.
-- **Expected behavior:** Admin users should be able to sign in and review vendor applications, manage users/stores, and inspect activity logs.
-- **Recommended fix:** Add an `adminGuard` (`role === 'admin'`), `/admin` lazy-loaded route, and an Admin Console page wired to `AdminController` endpoints.
-
-#### [Medium] ✅ Completed — Delivery Courier Portal Completely Missing from Frontend
-- **Feature:** Delivery Personnel Shipment Dashboard
-- **Evidence:**
-  - `backend/src/order/order.controller.ts:112-120, 138-152` (`GET /orders/delivery/shipments`, `PATCH /orders/vendor/:sliceId/status` for `UserRole.DELIVERY`)
-  - `frontend/src/app/models/platform.ts:4` (`AccountRole` includes `'delivery'`)
-  - `frontend/src/app/app.routes.ts` (no `/delivery` route)
-- **Problem:** Vendors can assign delivery couriers via `VendorOrdersPage`, and `AccountRole` includes `'delivery'`, but there is no `/delivery` route, guard, or courier UI for delivery users to view assigned shipments (`GET /orders/delivery/shipments`) or mark them `shipped` / `delivered`.
-- **Expected behavior:** Users with `role === 'delivery'` should have a dedicated portal to view and update assigned shipments.
-- **Recommended fix:** Add a `deliveryGuard`, `/delivery` route, and a Delivery Shipments page wired to `GET /orders/delivery/shipments` and `PATCH /orders/vendor/:sliceId/status`.
-
-#### [Low] ⚠️ Partially Completed — Unused Backend Endpoints: `CommentController`, `CategoryController` Write Routes, `GET /orders/:idOrNumber`
-- **Status Note:** `GET /orders/:idOrNumber` is now wired in `CartStore.verifyPayment()`, and `POST /categories` / `PATCH /categories/:id` are wired in `AdminConsolePage`. `CommentController` (`POST/PATCH/DELETE /comment/...`) remains an unintegrated legacy CQRS module in `backend/` (superseded by `EngagementController` reviews/Q&A).
-- **Feature:** Store/Product Comments, Admin Category CRUD, Single Order Lookup
-- **Evidence:**
-  - `backend/src/comment/comment.controller.ts:13-84` (`POST/PATCH /comment/store/:id`, `DELETE /comment/:commentId`, `POST /comment/product/:productId`)
-  - `backend/src/category/category.controller.ts:97-132` (`POST /categories`, `PATCH /categories/:id`)
-  - `backend/src/order/order.controller.ts:154-165` (`GET /orders/:idOrNumber`)
-- **Problem:**
-  - `CommentController` appears to be a legacy CQRS module overlapping with `EngagementController` reviews, and is completely unused by the frontend.
-  - `POST /categories` and `PATCH /categories/:id` have no Admin UI.
-  - `GET /orders/:idOrNumber` is not yet called by `CheckoutPage` or `CustomerAccountPage`.
-- **Recommended fix:** Wire `GET /orders/:idOrNumber` for the checkout payment-return flow (see Critical finding above); deprecate/remove `CommentController` if `EngagementController` is canonical, or expose category management in the future Admin Console.
+  - `frontend/src/app/pages/vendor/vendor-inventory.ts` (`quickDelta` L461-L476, `submitAdjustment` L488-L506)
+  - `frontend/src/app/services/vendor-studio-store.ts` (`adjustVariantStock` L863-L980)
+- **Actual Behavior:**
+  - `VendorInventoryPage.quickDelta` and `submitAdjustment` call `this.studio.adjustVariantStock(...)` synchronously and immediately call `this.showroom.notify('Updated ...')` / close the modal. Inside `adjustVariantStock`, the `PATCH /products/:id/inventory` request is fired asynchronously without `await`, and errors are only caught/stored in `studioError` rather than reverting optimistic state or preventing the success toast.
+- **Expected Behavior:**
+  - Stock adjustments should await `PATCH /products/:id/inventory` (with loading/disabled state and rollback on failure) before notifying success.
+- **Recommended Fix:**
+  - Convert `adjustVariantStock` to `async` (or expose `adjustVariantStockAsync`), await the API call in `VendorInventoryPage`, roll back local SKU/log state on failure, and display the extracted HTTP error message.
 
 ---
 
-## Verification & Checks Performed
-
-| Check | Command | Result | Notes |
-| --- | --- | --- | --- |
-| Frontend TypeScript Check | `cd frontend; npx tsc -p tsconfig.app.json --noEmit` | **Passed** (exit code 0) | No compile/type errors in `frontend/src` |
-| Backend TypeScript Check | `cd backend; npx tsc --noEmit` | **Passed** (exit code 0) | No compile/type errors in `backend/src` |
-| Frontend Production Build | `cd frontend; npm run build` | **Passed** (exit code 0) | Browser + SSR server bundles built and 8 routes prerendered |
-| Backend Production Build | `cd backend; npm run build` | **Passed** (exit code 0) | `nest build` succeeded |
-| Frontend Unit Tests | `cd frontend; npm test -- --watch=false` | **Passed** (2 files, 39/39 tests) | `alignment-contracts.spec.ts` (6) + `app.spec.ts` (33) |
-| Backend Unit Tests | `cd backend; npm test -- --passWithNoTests` | **Passed** (10 suites, 33/33 tests) | All NestJS unit test suites passed |
-| DB Migrations & Live E2E | — | **Not run** | `backend/.env` is not present (`Test-Path backend/.env` = `False`); no live Postgres or dev servers were started |
+#### M2. Try-On Saved Outfits Fire-and-Forget Sync & Misleading "Saved Locally" Feedback
+- **Feature:** 3D Try-On Studio Outfit Persistence
+- **Evidence:**
+  - `frontend/src/app/services/tryon-store.ts` (`saveCurrentLook` L685-L723, `deleteSavedLook` L766-L774)
+  - `frontend/src/app/components/outfit-look-panel.ts` (`saveLook` L370-L377)
+- **Actual Behavior:**
+  - `TryOnStore.saveCurrentLook` and `deleteSavedLook` update local state and fire `void this.apiClient.post('/engagement/outfits', ...)` / `.delete(...)` with `.catch(() => undefined)`, silently swallowing any backend failure.
+  - `OutfitLookPanel.saveLook` (L375) still toasts `Saved "${saved.name}" locally` even when authenticated against the remote backend.
+  - Note: Active currently-worn garments (`wornGarments` signal) remain `localStorage`-only across devices, while `savedLooks` and `wearables` are backend-backed.
+- **Expected Behavior:**
+  - When authenticated in remote mode, saving/deleting outfits should await the API response, surface errors instead of `.catch(() => undefined)`, and display accurate confirmation copy.
+- **Recommended Fix:**
+  - Add async `saveCurrentLookAsync` and `deleteSavedLookAsync` in `TryOnStore`, await them in `OutfitLookPanel`, and handle failures visibly.
 
 ---
 
-## Recommended Implementation Order for Next Agent
+#### M3. Admin Category Form Omits `shortLabel`, `description`, and `accentHex`
+- **Feature:** Admin Console — Category Management
+- **Evidence:**
+  - `frontend/src/app/pages/admin/admin-console.ts` (`categoryForm` L366-L370, `editCategory` L435-L442, `saveCategory` L449-L466)
+  - `backend/src/category/category.controller.ts` (`UpsertCategoryDto` L13-L62, `create` L97-L118, `update` L120-L132)
+- **Actual Behavior:**
+  - `AdminConsolePage.categoryForm` only exposes `slug`, `name`, and `tagline`. Creating a category defaults `shortLabel` to `name` and leaves `description` and `accentHex` `null`, which weakens category discovery headers and Atrium gateway styling for newly created categories.
+- **Expected Behavior:**
+  - Admin category creation/editing should expose `shortLabel`, `description`, and `accentHex` fields supported by `UpsertCategoryDto`.
+- **Recommended Fix:**
+  - Add `shortLabel`, `description`, and `accentHex` controls to `categoryForm` in `AdminConsolePage`.
 
-1. **Fix Checkout Payment Return (`CheckoutPage` + `CartStore.verifyPayment`)** — Unblocks end-to-end checkout & Chapa/mock-checkout confirmation.
-2. **Wire Vendor Product Editor & Product List Actions (`VendorProductEditorPage`, `VendorProductsPage`, `CatalogRepository`)** — Ensures vendor-created/edited/published/deleted products and attached 3D assets persist to PostgreSQL and sync draft/archived items.
-3. **Fix `VendorStudioStore` Post-Login Sync & Order Status Flow (`VendorDashboardShell`, `VendorOrdersPage`)** — Ensures vendor data loads after login, sign-out revokes tokens, and status transitions match backend rules.
-4. **Fix Account & Engagement Sync Gaps (`CustomerAccountPage`, `AuthStore`, `UserActivityStore`, `ProductDetailPage`, `MarketplaceEngagementStore`)** — Removes silent local fallbacks and syncs addresses, wishlist, reviews, and Q&A with the backend.
-5. **Wire Vendor Analytics (`VendorAnalyticsGenerator` / `VendorAnalyticsPage`)** — Connects `GET /vendor-studio/analytics` and `GET /vendor-studio/analytics/trends`.
-6. **Build Missing Role Portals (`Admin Console` & `Delivery Courier Portal`)** — Unlocks vendor application approval and courier fulfillment workflows.
+---
+
+#### M4. Vendor-Created Wearable Products Do Not Dynamically Register in `wearable_garments`
+- **Feature:** 3D Try-On Studio Wearable Catalog
+- **Evidence:**
+  - `backend/src/database/seeds/seed-demo.ts` (L498-L515)
+  - `backend/src/engagement/engagement.controller.ts` & `engagement.service.ts` (`getWearables`)
+  - `backend/src/product/product.service.ts` (`create`, `update`)
+  - `frontend/src/app/services/tryon-store.ts` (`loadWearablesFromBackend` L303+)
+- **Actual Behavior:**
+  - `wearable_garments` rows are only populated during `seed-demo.ts`. When a vendor creates or updates a product with a `wearableModelUrl` (or attaches a `wearable` 3D asset), no `WearableGarment` record is created/updated in PostgreSQL, so the new piece will not appear in `GET /engagement/wearables` for the Try-On Studio.
+- **Expected Behavior:**
+  - Products with a wearable 3D model (`wearableModelUrl` or linked `AssetKind.WEARABLE` asset) should be exposed in `/engagement/wearables` (either by upserting `WearableGarment` on product create/update or querying wearable products directly).
+- **Recommended Fix:**
+  - Upsert/sync a `WearableGarment` record in `ProductService.create`/`update` whenever `wearableModelUrl` is provided (or when an `AssetKind.WEARABLE` asset is attached).
+
+---
+
+### Low Priority / Unused Backend Functionality
+
+#### L1. `CommentController` Remains Unused by Frontend
+- **Feature:** Product & Store Comments
+- **Evidence:**
+  - `backend/src/comment/comment.controller.ts` (L1-L84)
+  - `frontend/src/app/` (no references to `/comment` or `/comments`)
+- **Actual Behavior:**
+  - `CommentController` exposes `GET/POST/DELETE` comment endpoints for products and stores, while the frontend uses `EngagementController` (`/engagement/reviews` and `/engagement/questions`) on `ProductDetailPage`.
+- **Recommended Fix:**
+  - Either integrate store-level comments on `VendorProfilePage`/`VendorShowroomPage` or deprecate/remove `CommentController` if superseded by `EngagementController`.
+
+---
+
+## 3. Potential Risks (Unverified at Runtime)
+
+1. **No Local `backend/.env` / Live PostgreSQL Connection Verified:**
+   - `Test-Path backend/.env` returned `False` during this audit. Live database migrations (`1764300000000-ModernizeGebeyaMarketplaceSchema.ts` and `1764400000000-AlignmentAndDeliveryAuth.ts`), seed execution (`seed-demo.ts`), Chapa sandbox HTTP calls, and runtime E2E browser flows against PostgreSQL could not be executed in this read-only environment.
+2. **TypeORM `synchronize: false` Requires Manual Migration Run:**
+   - Verified in `backend/src/app.module.ts` (L37) and `backend/src/database/data-source.ts` (L23) that `synchronize: false`. Any deployment without running `migration:run` first will fail on new columns (`contact_info`, `assigned_delivery_user_id`, etc.).
+
+---
+
+## 4. Previous Pass 1 Findings Verified as Resolved
+
+The following Pass 1 findings were independently re-verified across frontend and backend source files:
+- **Authentication & RBAC:** `AuthController` (`/auth/login`, `/auth/register`, `/auth/refresh`, `/auth/logout`, `/auth/me`, `/auth/profile`, `/auth/password`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/verify-otp`, `/auth/resend-otp`) and `AuthStore` are aligned; `RoleGuard` enforces `UserRole` (`customer`, `vendor`, `merchant`, `admin`, `delivery`); `delivery` and `admin` signup self-escalation is blocked in `AuthService`.
+- **Saved Addresses:** `AuthController` (`/auth/addresses`, `PATCH /auth/addresses/:id`, `PATCH /auth/addresses/:id/default`, `DELETE /auth/addresses/:id`) is wired to `AuthStore` and `CustomerAccountPage`.
+- **Cart & Orders Core Flow:** `CartController` (`/cart`, `/cart/add`, `/cart/item/:id`, `/cart/clear`) and `OrderController` (`/order`, `/orders/my`, `/orders/:idOrNumber`, `/orders/vendor/:sliceId/status`, `/orders/delivery/shipments`, `/orders/delivery/personnel`, `/orders/vendor/:sliceId/assign-delivery`) are implemented with transactional SKU stock deduction and cancellation stock restoration.
+- **Vendor Orders Courier Assignment:** `VendorOrdersPage` (`vendor-orders.ts` L342-L363) fetches `/orders/delivery/personnel` and calls `assignDeliveryToSlice` (`PATCH /order/vendor/:sliceId/assign-delivery`), and `DeliveryPortalPage` (`delivery-portal.ts`) loads `/orders/delivery/shipments` and updates status via `PATCH /orders/vendor/:id/status`.
+- **Chapa Payment Initialization & Verification:** `PaymentService.initializeChapa` sends `return_url` pointing to `${frontendUrl}/checkout?tx_ref=...`, `CheckoutPage.ngOnInit` verifies `tx_ref` via `POST /payment/chapa/verify`, and `/payment/chapa/mock-checkout` handles development simulation.
+- **Multipart 3D `.glb` Upload:** `VendorStudioController` (`POST /vendor-studio/assets-3d/upload`) validates binary glTF 2.0 headers via `validateGlbBuffer`, stores files under `uploads/3d/`, and `VendorStudioStore.uploadGlbFile` uploads via `FormData`.
+- **Engagement Endpoints:** Product reviews, Q&A + vendor answers, wishlist sync, and recently viewed sync are wired between `EngagementController` and `MarketplaceEngagementStore` / `UserActivityStore`.
+- **Admin Console:** `AdminConsolePage` is wired to `/admin/vendor-applications`, `/admin/users`, `/admin/store`, `/admin/activities`, and `/categories`.
+
+---
+
+## 5. Tests & Static Checks Performed
+
+| Check | Command | Outcome | Notes |
+|---|---|---|---|
+| Frontend Typecheck | `cd frontend; npx tsc -p tsconfig.app.json --noEmit` | **Passed** (exit code 0) | Verified after second-pass implementation |
+| Frontend Production Build | `cd frontend; npm run build` | **Passed** (exit code 0) | Browser & SSR bundles built cleanly |
+| Frontend Unit Tests | `cd frontend; npm test -- --watch=false` | **Passed** (2 files, 39/39 tests) | `alignment-contracts.spec.ts` (6/6) and `app.spec.ts` (33/33) |
+| Backend Typecheck | `cd backend; npx tsc --noEmit` | **Passed** (exit code 0) | Verified after second-pass implementation |
+| Backend Build | `cd backend; npm run build` | **Passed** (exit code 0) | `nest build` succeeded |
+| Backend Unit Tests | `cd backend; npm test -- --passWithNoTests` | **Passed** (10 suites, 33/33 tests) | All Jest unit & security suites passed |
+| Live DB / Chapa E2E | — | **Not Verified** | `backend/.env` is not present locally; no running PostgreSQL instance |
+
+---
+
+## 6. Second-Pass Implementation Status
+
+| ID | Finding | Status | Summary of Changes |
+|---|---|---|---|
+| **C1** | Checkout & Payment Recovery | ✅ **Completed** | Preserved created order when `chapa/initialize` fails, added `retryOrderPayment()` reusing the existing order, added failed/pending payment UI & retry on `CheckoutPage` and `CustomerAccountPage`, and prevented returning failed idempotent payments or charging cancelled orders in `PaymentService`. |
+| **H1** | Real Backend Vendor Analytics | ✅ **Completed** | Added `activityCounts` to `GET /vendor-studio/analytics`, removed synthetic baselines/hardcoded deltas in `VendorStudioStore` when authenticated in remote mode, removed `pt.orders * 22` traffic fabrication in `VendorAnalyticsGenerator`, and updated `VendorAnalyticsPage` telemetry notice. |
+| **H2** | 3D Asset & Product Relationships | ✅ **Completed** | Synced `Vendor3dAsset.linkedProductIds` in `ProductService.create`/`update`, captured `vendorAssetId` on inline GLB upload in `VendorProductEditorPage`, cleared orphaned product references on `delete3dAsset` + refreshed catalog, and updated `Vendor3dAssetsPage` persistence copy. |
+| **H3** | Awaitable Cart Synchronization | ✅ **Completed** | Added `CartStore.addItemAsync()` and awaited server confirmation in `ProductDetailPage.addToCart()` and `CustomerAccountPage.quickAddToBag()` before showing success toasts. |
+| **M1** | Awaitable Inventory Adjustments | ✅ **Completed** | Added `VendorStudioStore.adjustVariantStockAsync()` with error rollback and awaited it in `VendorInventoryPage` before showing success notifications. |
+| **M2** | Awaitable Try-On Outfit Persistence | ✅ **Completed** | Added `TryOnStore.saveCurrentLookAsync()` with rollback on failure and awaited it in `OutfitLookPanel.saveLook()` with accurate confirmation/error feedback. |
+| **M3** | Admin Category Form Completeness | ✅ **Completed** | Added `shortLabel`, `description`, and `accentHex` controls to `AdminConsolePage`. |
+| **M4** | Dynamic Wearable Registration | ✅ **Completed** | Added `ProductService.syncWearableGarment()` to upsert `WearableGarment` rows on product create/update when `wearableModelUrl` or `wearableGarmentId` is present. |
+| **L1** | `CommentController` Justification | ✅ **Justified** | `EngagementController` (`/engagement/reviews`, `/engagement/questions`) serves product reviews and Q&A on `ProductDetailPage`; `CommentController` (`/comment`) is intentionally preserved for backward API compatibility without duplicating UI. |

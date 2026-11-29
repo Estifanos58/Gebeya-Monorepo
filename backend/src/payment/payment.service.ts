@@ -42,7 +42,7 @@ export class PaymentService {
       where: isUuid(payload.orderId)
         ? [{ id: payload.orderId }, { orderNumber: payload.orderId }]
         : [{ externalId: payload.orderId }, { orderNumber: payload.orderId }],
-      relations: ['user'],
+      relations: ['user', 'vendorOrders'],
     });
 
     if (!order) {
@@ -61,6 +61,14 @@ export class PaymentService {
       throw new BadRequestException('Order is already paid');
     }
 
+    if (
+      Array.isArray(order.vendorOrders) &&
+      order.vendorOrders.length > 0 &&
+      order.vendorOrders.every((vo) => vo.status === 'cancelled')
+    ) {
+      throw new BadRequestException('Cannot initialize payment for a cancelled order');
+    }
+
     if (payload.idempotencyKey) {
       const existing = await this.paymentRepo.findOne({
         where: {
@@ -70,7 +78,11 @@ export class PaymentService {
         },
         relations: ['customerOrder', 'user'],
       });
-      if (existing) {
+      if (
+        existing &&
+        existing.status !== PaymentStatus.FAILED &&
+        existing.status !== PaymentStatus.TIMEOUT
+      ) {
         return {
           message: 'Payment already initialized',
           idempotent: true,

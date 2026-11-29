@@ -16,8 +16,10 @@ import {
   ProductVariant,
   Store,
   UserRole,
+  Vendor3dAsset,
   VendorNotification,
   VendorNotificationType,
+  WearableGarment,
 } from '@/entities';
 import { QueryProductsDto, ProductSortBy } from './dto/query-products.dto';
 import { CreateProductDto } from './dto/create-product.dto';
@@ -46,6 +48,104 @@ export class ProductService {
     @InjectRepository(Store) private readonly storeRepo: Repository<Store>,
     @InjectRepository(Category) private readonly categoryRepo: Repository<Category>,
   ) {}
+
+  private async syncWearableGarment(
+    manager: import('typeorm').EntityManager,
+    product: Product,
+    store: Store,
+    categorySlug: string,
+  ): Promise<void> {
+    if (!product.wearableModelUrl && !product.wearableGarmentId) return;
+    const wearableRepo = manager.getRepository(WearableGarment);
+    if (!wearableRepo || typeof wearableRepo.findOne !== 'function') return;
+
+    const variantRepo = manager.getRepository(ProductVariant);
+    const variants =
+      variantRepo && typeof variantRepo.find === 'function'
+        ? await variantRepo.find({ where: { product: { id: product.id } } })
+        : [];
+    const defaultVariantId =
+      variants[0]?.externalId ?? variants[0]?.id ?? 'standard';
+    const availableSizes =
+      Array.isArray(product.sizes) && product.sizes.length > 0
+        ? product.sizes
+        : ['M'];
+    const garmentSlot =
+      categorySlug === 'footwear'
+        ? 'footwear'
+        : categorySlug === 'accessories'
+          ? 'accessory'
+          : 'outerwear';
+    const externalId = product.wearableGarmentId ?? `wg-${product.slug}`;
+
+    let existing = await wearableRepo.findOne({
+      where: [{ product: { id: product.id } }, { externalId }],
+    });
+    if (!existing) {
+      existing = wearableRepo.create({
+        externalId,
+        product,
+        store,
+        productSlug: product.slug,
+        name: product.name,
+        categorySlug,
+        garmentSlot,
+        defaultVariantId,
+        defaultSize: availableSizes[0],
+        availableSizes,
+        isCurated: false,
+      });
+    } else {
+      existing.productSlug = product.slug;
+      existing.name = product.name;
+      existing.categorySlug = categorySlug;
+      existing.garmentSlot = garmentSlot;
+      existing.defaultVariantId = defaultVariantId;
+      existing.defaultSize = availableSizes[0];
+      existing.availableSizes = availableSizes;
+    }
+    await wearableRepo.save(existing);
+  }
+
+  private async syncVendorAssetLink(
+    manager: import('typeorm').EntityManager,
+    storeId: string,
+    productKey: string,
+    nextAssetId: string | null,
+    prevAssetId: string | null,
+  ): Promise<void> {
+    const assetRepo = manager.getRepository(Vendor3dAsset);
+    if (!assetRepo || typeof assetRepo.findOne !== 'function') return;
+
+    if (prevAssetId && prevAssetId !== nextAssetId) {
+      const prevAsset = await assetRepo.findOne({
+        where: isUuid(prevAssetId)
+          ? { id: prevAssetId, store: { id: storeId } }
+          : { externalId: prevAssetId, store: { id: storeId } },
+      });
+      if (prevAsset) {
+        prevAsset.linkedProductIds = (prevAsset.linkedProductIds ?? []).filter(
+          (id) => id !== productKey,
+        );
+        await assetRepo.save(prevAsset);
+      }
+    }
+
+    if (nextAssetId) {
+      const nextAsset = await assetRepo.findOne({
+        where: isUuid(nextAssetId)
+          ? { id: nextAssetId, store: { id: storeId } }
+          : { externalId: nextAssetId, store: { id: storeId } },
+      });
+      if (nextAsset) {
+        const current = nextAsset.linkedProductIds ?? [];
+        if (!current.includes(productKey)) {
+          nextAsset.linkedProductIds = [...current, productKey];
+          await assetRepo.save(nextAsset);
+        }
+      }
+    }
+  }
 
   async findAll(
     query: QueryProductsDto,
@@ -335,6 +435,25 @@ export class ProductService {
         }
       }
 
+      if (product.vendorAssetId) {
+        await this.syncVendorAssetLink(
+          manager,
+          store.id,
+          product.externalId ?? product.id,
+          product.vendorAssetId,
+          null,
+        );
+      }
+
+      await this.syncWearableGarment(manager, product, store, category.slug);
+
+      await this.syncWearableGarment(
+        manager,
+        product,
+        product.store,
+        product.category?.slug ?? 'fashion',
+      );
+
       return txProductRepo.findOneOrFail({
         where: { id: product.id },
         relations: ['store', 'category', 'variants', 'skus', 'skus.variant'],
@@ -402,6 +521,7 @@ export class ProductService {
       if (dto.isFeaturedInAtrium !== undefined) {
         product.isFeaturedInAtrium = dto.isFeaturedInAtrium;
       }
+      const prevVendorAssetId = product.vendorAssetId;
       if (dto.vendorAssetId !== undefined) product.vendorAssetId = dto.vendorAssetId;
 
       if (dto.categoryId) {
@@ -556,6 +676,23 @@ export class ProductService {
       }
 
       await txProductRepo.save(product);
+      if (dto.vendorAssetId !== undefined && prevVendorAssetId !== product.vendorAssetId) {
+        await this.syncVendorAssetLink(
+          manager,
+          product.store.id,
+          product.externalId ?? product.id,
+          product.vendorAssetId,
+          prevVendorAssetId,
+        );
+      }
+
+      await this.syncWearableGarment(
+        manager,
+        product,
+        product.store,
+        product.category?.slug ?? 'fashion',
+      );
+
       return txProductRepo.findOneOrFail({
         where: { id: product.id },
         relations: ['store', 'category', 'variants', 'skus', 'skus.variant'],

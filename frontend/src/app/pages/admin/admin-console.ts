@@ -294,9 +294,23 @@ interface AdminActivityLog {
                 <label for="cat-name" class="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#686259]">Name</label>
                 <input id="cat-name" type="text" formControlName="name" class="mt-1 h-10 w-full rounded-xl border border-[#171513]/15 bg-[#F4F1EC] px-3 text-xs" />
               </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label for="cat-short" class="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#686259]">Short Label</label>
+                  <input id="cat-short" type="text" formControlName="shortLabel" class="mt-1 h-10 w-full rounded-xl border border-[#171513]/15 bg-[#F4F1EC] px-3 text-xs" />
+                </div>
+                <div>
+                  <label for="cat-accent" class="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#686259]">Accent Hex</label>
+                  <input id="cat-accent" type="color" formControlName="accentHex" class="mt-1 h-10 w-full rounded-xl border border-[#171513]/15 bg-[#F4F1EC] p-1" />
+                </div>
+              </div>
               <div>
                 <label for="cat-tagline" class="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#686259]">Tagline</label>
                 <input id="cat-tagline" type="text" formControlName="tagline" class="mt-1 h-10 w-full rounded-xl border border-[#171513]/15 bg-[#F4F1EC] px-3 text-xs" />
+              </div>
+              <div>
+                <label for="cat-desc" class="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#686259]">Description</label>
+                <textarea id="cat-desc" rows="2" formControlName="description" class="mt-1 w-full rounded-xl border border-[#171513]/15 bg-[#F4F1EC] p-3 text-xs"></textarea>
               </div>
               <div class="flex gap-2">
                 <button
@@ -366,7 +380,10 @@ export class AdminConsolePage implements OnInit {
   protected readonly categoryForm = new FormGroup({
     slug: new FormControl<string>('', { nonNullable: true, validators: [Validators.required] }),
     name: new FormControl<string>('', { nonNullable: true, validators: [Validators.required] }),
+    shortLabel: new FormControl<string>('', { nonNullable: true }),
     tagline: new FormControl<string>('', { nonNullable: true }),
+    description: new FormControl<string>('', { nonNullable: true }),
+    accentHex: new FormControl<string>('#B08948', { nonNullable: true }),
   });
 
   ngOnInit(): void {
@@ -437,13 +454,23 @@ export class AdminConsolePage implements OnInit {
     this.categoryForm.patchValue({
       slug: cat.slug,
       name: cat.name,
+      shortLabel: cat.shortLabel ?? '',
       tagline: cat.tagline,
+      description: cat.description ?? '',
+      accentHex: cat.accentHex || '#B08948',
     });
   }
 
   protected cancelCategoryEdit(): void {
     this.editingCategoryId.set(null);
-    this.categoryForm.reset({ slug: '', name: '', tagline: '' });
+    this.categoryForm.reset({
+      slug: '',
+      name: '',
+      shortLabel: '',
+      tagline: '',
+      description: '',
+      accentHex: '#B08948',
+    });
   }
 
   protected async saveCategory(): Promise<void> {

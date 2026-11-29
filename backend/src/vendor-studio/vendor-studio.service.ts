@@ -12,6 +12,7 @@ import {
   CustomerActivityEvent,
   InventoryLog,
   OrderFulfillmentStatus,
+  Product,
   Store,
   Vendor3dAsset,
   VendorNotification,
@@ -240,15 +241,41 @@ export class VendorStudioService {
       }
     }
 
+    if (this.assetRepo.manager) {
+      const productRepo = this.assetRepo.manager.getRepository(Product);
+      const linked = await productRepo.find({
+        where: { store: { id: store.id } },
+      });
+      for (const p of linked) {
+        const matchesId =
+          p.vendorAssetId === asset.id ||
+          (asset.externalId && p.vendorAssetId === asset.externalId);
+        const matchesUrl = p.displayModelUrl === asset.assetUrl;
+        if (matchesId || matchesUrl) {
+          p.vendorAssetId = null;
+          if (p.displayModelUrl === asset.assetUrl) p.displayModelUrl = null;
+          if (p.lodDisplayModelUrl === asset.assetUrl) p.lodDisplayModelUrl = null;
+          if (p.wearableModelUrl === asset.assetUrl) p.wearableModelUrl = null;
+          if (p.lodWearableModelUrl === asset.assetUrl) p.lodWearableModelUrl = null;
+          await productRepo.save(p);
+        }
+      }
+    }
+
     await this.assetRepo.remove(asset);
     return { message: '3D asset removed' };
   }
 
   async getAnalytics(userId: string) {
     const store = await this.getOwnedStore(userId);
-    const allOrders = await this.vendorOrderRepo.find({
-      where: { store: { id: store.id } },
-    });
+    const [allOrders, activities] = await Promise.all([
+      this.vendorOrderRepo.find({
+        where: { store: { id: store.id } },
+      }),
+      this.activityRepo.find({
+        where: { store: { id: store.id } },
+      }),
+    ]);
 
     const realOrders = allOrders.filter(
       (o) => !o.isSimulated && o.status !== OrderFulfillmentStatus.CANCELLED,
@@ -261,6 +288,13 @@ export class VendorStudioService {
     const simulatedRevenue = Number(
       simulatedOrders.reduce((sum, o) => sum + Number(o.subtotal), 0).toFixed(2),
     );
+
+    const activityCounts = {
+      viewed3d: activities.filter((a) => a.action === 'viewed_3d').length,
+      addedToBag: activities.filter((a) => a.action === 'added_to_bag').length,
+      wishlisted: activities.filter((a) => a.action === 'wishlisted').length,
+      purchased: activities.filter((a) => a.action === 'purchased').length,
+    };
 
     return {
       data: {
@@ -280,6 +314,7 @@ export class VendorStudioService {
           seededRevenueUsd: simulatedRevenue,
           note: 'Demonstration baseline figures are clearly separated from real transaction metrics.',
         },
+        activityCounts,
       },
     };
   }

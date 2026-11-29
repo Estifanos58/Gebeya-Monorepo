@@ -248,28 +248,26 @@ export class VendorAnalyticsGenerator {
           prevRev > 0
             ? Number((((pt.revenue - prevRev) / prevRev) * 100).toFixed(1))
             : 0;
-        const traffic = pt.orders * 22;
-        const studio3dTraffic = Math.round(traffic * 0.42);
-        const returningTraffic = Math.round(traffic * 0.24);
-        const organicTraffic = Math.max(0, traffic - studio3dTraffic - returningTraffic);
-        const conversionRatePct =
-          traffic > 0 ? Number(((pt.orders / traffic) * 100).toFixed(2)) : 0;
         return {
           monthKey: pt.monthKey,
           monthLabel: pt.monthLabel,
           fullLabel: pt.fullLabel,
           revenue: pt.revenue,
           orders: pt.orders,
-          traffic,
-          studio3dTraffic,
-          organicTraffic,
-          returningTraffic,
+          traffic: pt.orders,
+          studio3dTraffic: 0,
+          organicTraffic: pt.orders,
+          returningTraffic: 0,
           avgOrderValue: pt.avgOrderValue,
-          conversionRatePct,
+          conversionRatePct: 0,
           revenueMomPct,
           includesLiveSessionOrders: !pt.isSimulated && pt.orders > 0,
         };
       });
+    }
+
+    if (this.studio.remoteAnalytics()?.vendorId === vendorId) {
+      return [];
     }
 
     const seedOffset = this.scenarioVersion();

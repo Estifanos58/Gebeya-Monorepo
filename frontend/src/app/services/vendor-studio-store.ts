@@ -976,6 +976,72 @@ export class VendorStudioStore {
     return entry;
   }
 
+  async adjustVariantStockAsync(params: {
+    vendorId: string;
+    product: Product;
+    variantId: string;
+    skuId?: string;
+    size?: string;
+    newQuantity: number;
+    reason: InventoryAdjustmentReason;
+    note?: string;
+    lowStockThreshold?: number;
+  }): Promise<InventoryLogEntry | null> {
+    const variant = params.product.variants.find(
+      (v) => v.id === params.variantId || v.uuid === params.variantId,
+    );
+    if (!variant) return null;
+
+    const before = this.inventoryApi.getVariantStock(params.product, variant.id, params.size);
+    const clampedQty = Math.max(0, Math.floor(params.newQuantity));
+    const delta = clampedQty - before.availableQuantity;
+    const targetSku =
+      (params.skuId ? params.product.skus?.find((s) => s.id === params.skuId) : undefined) ??
+      (params.size
+        ? params.product.skus?.find(
+            (s) => (s.variantId === variant.id || s.variantId === variant.uuid) && s.size === params.size,
+          )
+        : undefined) ??
+      params.product.skus?.find((s) => s.variantId === variant.id || s.variantId === variant.uuid) ??
+      params.product.skus?.[0];
+
+    const entry = this.adjustVariantStock({ ...params, newQuantity: clampedQty });
+    if (!entry) return null;
+
+    if (
+      delta !== 0 &&
+      this.apiClient.canUseRemoteApi &&
+      this.apiClient.accessToken() &&
+      targetSku
+    ) {
+      this.studioError.set(null);
+      try {
+        await this.apiClient.post(
+          `/product/${encodeURIComponent(params.product.uuid ?? params.product.id)}/inventory/adjust`,
+          {
+            skuId: targetSku.id,
+            delta,
+            reason: params.reason,
+            note: params.note?.trim() || undefined,
+          },
+        );
+        void this.catalog.refreshFromBackend();
+      } catch (err) {
+        this.inventoryApi.setVariantStock?.(
+          params.product.id,
+          variant.id,
+          before.availableQuantity,
+          targetSku.id,
+        );
+        this.inventoryLogs.update((logs) => logs.filter((l) => l.id !== entry.id));
+        this.studioError.set(extractHttpErrorMessage(err));
+        return null;
+      }
+    }
+
+    return entry;
+  }
+
   getInventoryLogsForVendor(vendorId: string): InventoryLogEntry[] {
     return this.inventoryLogs().filter((l) => l.vendorId === vendorId);
   }
@@ -1221,6 +1287,9 @@ export class VendorStudioStore {
     void this.glbBlobStorage.deleteBlob(assetId);
     this.uploadedAssets.update((list) => list.filter((a) => a.id !== assetId));
     this.persist();
+    if (this.apiClient.canUseRemoteApi) {
+      void this.catalog.refreshFromBackend();
+    }
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -1295,11 +1364,15 @@ export class VendorStudioStore {
   // ──────────────────────────────────────────────────────────────────────────
 
   getSalesSeries(vendorId: string, period: AnalyticsPeriod): SalesDataPoint[] {
-    const vendorOrders = this.getOrdersForVendor(vendorId);
-    const liveRevenue = vendorOrders
-      .filter((o) => o.status !== 'cancelled')
-      .reduce((sum, o) => sum + o.subtotal, 0);
-    const liveOrdersCount = vendorOrders.filter((o) => o.status !== 'cancelled').length;
+    const vendorOrders = this.getOrdersForVendor(vendorId).filter(
+      (o) => o.status !== 'cancelled',
+    );
+    if (this.apiClient.canUseRemoteApi && Boolean(this.apiClient.accessToken())) {
+      return this.buildRemoteSalesSeries(vendorId, vendorOrders, period);
+    }
+
+    const liveRevenue = vendorOrders.reduce((sum, o) => sum + o.subtotal, 0);
+    const liveOrdersCount = vendorOrders.length;
 
     // Deterministic scale factor per vendor so newly onboarded vendors start fresh yet functional
     const baseFactor = vendorId === 'vendor-addis-atelier' ? 1 : 0.38;
@@ -1360,7 +1433,94 @@ export class VendorStudioStore {
     }));
   }
 
+  private buildRemoteSalesSeries(
+    vendorId: string,
+    orders: VendorOrderSlice[],
+    period: AnalyticsPeriod,
+  ): SalesDataPoint[] {
+    const now = Date.now();
+    const dayMs = 24 * 60 * 60 * 1000;
+    const activities = this.getActivityForVendor(vendorId);
+
+    const bucketOrderStats = (
+      bucketCount: number,
+      spanDaysPerBucket: number,
+      labelForIndex: (idx: number) => string,
+    ): SalesDataPoint[] => {
+      const buckets: SalesDataPoint[] = Array.from({ length: bucketCount }, (_, i) => ({
+        label: labelForIndex(i),
+        revenue: 0,
+        orders: 0,
+        visitors: 0,
+      }));
+      const totalSpanMs = bucketCount * spanDaysPerBucket * dayMs;
+      const startMs = now - totalSpanMs;
+
+      for (const order of orders) {
+        const ts = Date.parse(order.placedAtIso || order.updatedAt || '');
+        if (!Number.isFinite(ts) || ts < startMs || ts > now + dayMs) continue;
+        const idx = Math.min(
+          bucketCount - 1,
+          Math.max(0, Math.floor((ts - startMs) / (spanDaysPerBucket * dayMs))),
+        );
+        buckets[idx].revenue = Number((buckets[idx].revenue + order.subtotal).toFixed(2));
+        buckets[idx].orders += 1;
+      }
+
+      for (const act of activities) {
+        const ts = Date.parse(act.timestamp || '');
+        if (!Number.isFinite(ts) || ts < startMs || ts > now + dayMs) continue;
+        const idx = Math.min(
+          bucketCount - 1,
+          Math.max(0, Math.floor((ts - startMs) / (spanDaysPerBucket * dayMs))),
+        );
+        buckets[idx].visitors += 1;
+      }
+      return buckets;
+    };
+
+    if (period === '7d') {
+      const days = ['D-6', 'D-5', 'D-4', 'D-3', 'D-2', 'D-1', 'Today'];
+      return bucketOrderStats(7, 1, (i) => days[i]);
+    }
+    if (period === '30d') {
+      const checkpoints = ['D3', 'D6', 'D9', 'D12', 'D15', 'D18', 'D21', 'D24', 'D27', 'Today'];
+      return bucketOrderStats(10, 3, (i) => checkpoints[i]);
+    }
+    const weeks = ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9', 'W10', 'W11', 'W12'];
+    return bucketOrderStats(12, 7, (i) => weeks[i]);
+  }
+
   getPeriodDeltaSummary(vendorId: string, period: AnalyticsPeriod): PeriodDeltaSummary {
+    if (this.apiClient.canUseRemoteApi && Boolean(this.apiClient.accessToken())) {
+      const days = period === '7d' ? 7 : period === '30d' ? 30 : 90;
+      const dayMs = 24 * 60 * 60 * 1000;
+      const now = Date.now();
+      const curStart = now - days * dayMs;
+      const prevStart = curStart - days * dayMs;
+      const orders = this.getOrdersForVendor(vendorId).filter((o) => o.status !== 'cancelled');
+      const curOrders = orders.filter((o) => {
+        const ts = Date.parse(o.placedAtIso || o.updatedAt || '');
+        return Number.isFinite(ts) && ts >= curStart;
+      });
+      const prevOrders = orders.filter((o) => {
+        const ts = Date.parse(o.placedAtIso || o.updatedAt || '');
+        return Number.isFinite(ts) && ts >= prevStart && ts < curStart;
+      });
+      const pct = (cur: number, prev: number) =>
+        prev > 0 ? Number((((cur - prev) / prev) * 100).toFixed(1)) : 0;
+      const curRev = curOrders.reduce((s, o) => s + o.subtotal, 0);
+      const prevRev = prevOrders.reduce((s, o) => s + o.subtotal, 0);
+      const curAov = curOrders.length > 0 ? curRev / curOrders.length : 0;
+      const prevAov = prevOrders.length > 0 ? prevRev / prevOrders.length : 0;
+      return {
+        revenueDeltaPct: pct(curRev, prevRev),
+        ordersDeltaPct: pct(curOrders.length, prevOrders.length),
+        visitorsDeltaPct: 0,
+        aovDeltaPct: pct(curAov, prevAov),
+      };
+    }
+
     const isFlagship = vendorId === 'vendor-addis-atelier';
     if (period === '7d') {
       return isFlagship
@@ -1415,14 +1575,51 @@ export class VendorStudioStore {
     const perf = this.getProductPerformance(vendorId);
     const product3dViews = perf.reduce((sum, p) => sum + p.views3d, 0);
 
+    const safeRate = (part: number, whole: number): number =>
+      whole > 0 ? Number(((part / whole) * 100).toFixed(1)) : 0;
+
+    if (this.apiClient.canUseRemoteApi && Boolean(this.apiClient.accessToken())) {
+      const activities = this.getActivityForVendor(vendorId);
+      const views3d = activities.filter((a) => a.action === 'viewed_3d').length;
+      const bagAdds = activities.filter((a) => a.action === 'added_to_bag').length;
+      const top = Math.max(visitors, views3d, bagAdds, orders);
+      return [
+        {
+          id: 'visitors',
+          label: 'Storefront Interactions',
+          count: top,
+          ratePct: top > 0 ? 100 : 0,
+          caption: 'Tracked storefront activity events',
+        },
+        {
+          id: 'views_3d',
+          label: '3D Model Inspections',
+          count: views3d,
+          ratePct: safeRate(views3d, top),
+          caption: 'Recorded 3D showcase inspections',
+        },
+        {
+          id: 'bag_adds',
+          label: 'Added to Shopping Bag',
+          count: bagAdds,
+          ratePct: safeRate(bagAdds, top),
+          caption: 'Recorded bag additions',
+        },
+        {
+          id: 'orders',
+          label: 'Completed Orders',
+          count: orders,
+          ratePct: safeRate(orders, top),
+          caption: 'Confirmed checkout slices',
+        },
+      ];
+    }
+
     const inspections3d = Math.min(
       Math.max(1, Math.round(visitors * 0.44)),
       Math.max(Math.round(visitors * 0.36), product3dViews),
     );
     const bagAdds = Math.max(orders * 2, Math.round(inspections3d * 0.24));
-
-    const safeRate = (part: number, whole: number): number =>
-      whole > 0 ? Number(((part / whole) * 100).toFixed(1)) : 0;
 
     return [
       {
@@ -1478,6 +1675,24 @@ export class VendorStudioStore {
           (sum, v) => sum + this.inventoryApi.getVariantStock(prod, v.id).availableQuantity,
           0,
         );
+        if (this.apiClient.canUseRemoteApi && Boolean(this.apiClient.accessToken())) {
+          const views3d = this.getActivityForVendor(vendorId).filter(
+            (a) => a.action === 'viewed_3d' && a.productName === prod.name,
+          ).length;
+          const conversionRate =
+            views3d > 0 ? Number(((fromOrders.units / views3d) * 100).toFixed(1)) : 0;
+          return {
+            productId: prod.id,
+            productName: prod.name,
+            categorySlug: prod.categorySlug,
+            imageUrl: prod.imageUrl,
+            unitsSold: fromOrders.units,
+            revenue: fromOrders.revenue,
+            views3d,
+            conversionRate,
+            stockTotal,
+          };
+        }
         const baselineUnits = vendorId === 'vendor-addis-atelier' ? Math.max(2, 9 - idx) : 0;
         const unitsSold = fromOrders.units + baselineUnits;
         const revenue = fromOrders.revenue + baselineUnits * prod.price;
