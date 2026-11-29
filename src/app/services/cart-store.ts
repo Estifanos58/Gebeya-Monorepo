@@ -166,15 +166,78 @@ export class CartStore {
   }
 
   addItem(productId: string, variantId: string, size: string, quantity = 1): boolean {
+    const prep = this.applyLocalAddItem(productId, variantId, size, quantity);
+    if (!prep.added) return false;
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      void this.syncAddItemRemote(prep.snapshot, prep.payload);
+    }
+    return true;
+  }
+
+  async addItemAsync(
+    productId: string,
+    variantId: string,
+    size: string,
+    quantity = 1,
+  ): Promise<boolean> {
+    const prep = this.applyLocalAddItem(productId, variantId, size, quantity);
+    if (!prep.added) return false;
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      return this.syncAddItemRemote(prep.snapshot, prep.payload);
+    }
+    return true;
+  }
+
+  private async syncAddItemRemote(
+    snapshot: CartItem[],
+    payload: {
+      productSkuId?: string;
+      productId: string;
+      variantId: string;
+      size: string;
+      quantity: number;
+    },
+  ): Promise<boolean> {
+    try {
+      const res = await this.apiClient.post<CartResponse>('/cart/add', payload);
+      if (res?.data?.items) {
+        this.applyRemoteCartItems(res.data.items);
+      }
+      return true;
+    } catch (err) {
+      this.rawItems.set(snapshot);
+      this.persistCart();
+      this.stockNotice.set(extractHttpErrorMessage(err));
+      return false;
+    }
+  }
+
+  private applyLocalAddItem(
+    productId: string,
+    variantId: string,
+    size: string,
+    quantity = 1,
+  ): {
+    added: boolean;
+    snapshot: CartItem[];
+    payload: {
+      productSkuId?: string;
+      productId: string;
+      variantId: string;
+      size: string;
+      quantity: number;
+    };
+  } {
+    const emptyPayload = { productId, variantId, size, quantity };
     const product = this.catalog.getProductById(productId);
     if (!product || (product.status && product.status !== 'published')) {
       this.stockNotice.set('This product is currently unavailable.');
-      return false;
+      return { added: false, snapshot: [], payload: emptyPayload };
     }
     const stock = this.inventoryApi.getVariantStock(product, variantId, size);
     if (!stock.inStock || stock.availableQuantity <= 0) {
       this.stockNotice.set(`${product.name} is currently out of stock.`);
-      return false;
+      return { added: false, snapshot: [], payload: emptyPayload };
     }
 
     const maxAllowed = Math.min(10, stock.availableQuantity);
@@ -221,27 +284,17 @@ export class CartStore {
       );
     }
     this.persistCart();
-    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
-      void this.apiClient
-        .post<CartResponse>('/cart/add', {
-          productSkuId: resolvedSkuId,
-          productId: product.uuid ?? productId,
-          variantId,
-          size,
-          quantity: requested,
-        })
-        .then((res) => {
-          if (res?.data?.items) {
-            this.applyRemoteCartItems(res.data.items);
-          }
-        })
-        .catch((err) => {
-          this.rawItems.set(snapshot);
-          this.persistCart();
-          this.stockNotice.set(extractHttpErrorMessage(err));
-        });
-    }
-    return true;
+    return {
+      added: true,
+      snapshot,
+      payload: {
+        productSkuId: resolvedSkuId,
+        productId: product.uuid ?? productId,
+        variantId,
+        size,
+        quantity: requested,
+      },
+    };
   }
 
   updateQuantity(key: string, delta: number): void {
@@ -402,16 +455,23 @@ export class CartStore {
       const orderRes = await this.apiClient.post<CustomerOrderResponse>('/order', req);
       const record = orderRes.data;
 
-      let paymentUrl: string | undefined;
-      let txRef: string | undefined;
       const orderKey = record.uuid ?? record.orderNumber;
       const userKey = this.auth.currentUser()?.id ?? 'user';
-      const payRes = await this.apiClient.post<PaymentResponse>('/payment/chapa/initialize', {
-        orderId: orderKey,
-        idempotencyKey: `chk-${userKey}-${orderKey}`,
-      });
-      paymentUrl = payRes.data?.paymentUrl;
-      txRef = payRes.data?.reference;
+      let paymentUrl: string | undefined;
+      let txRef: string | undefined;
+      let paymentInitError: string | undefined;
+
+      try {
+        const payRes = await this.apiClient.post<PaymentResponse>('/payment/chapa/initialize', {
+          orderId: orderKey,
+          idempotencyKey: `chk-${userKey}-${orderKey}`,
+        });
+        paymentUrl = payRes.data?.paymentUrl;
+        txRef = payRes.data?.reference;
+      } catch (payErr) {
+        paymentInitError = extractHttpErrorMessage(payErr);
+        this.checkoutError.set(paymentInitError);
+      }
 
       const orderSummary: MockOrder = {
         id: record.id,
@@ -439,13 +499,51 @@ export class CartStore {
       this.rawItems.set([]);
       this.persistCart();
       void this.catalog.refreshFromBackend();
-      return { order: orderSummary, paymentUrl };
+      return { order: orderSummary, paymentUrl, error: paymentInitError };
     } catch (err) {
       const msg = extractHttpErrorMessage(err);
       this.checkoutError.set(msg);
       return { order: null, error: msg };
     } finally {
       this.isSubmittingOrder.set(false);
+    }
+  }
+
+  async retryOrderPayment(
+    orderKey: string,
+  ): Promise<{ paymentUrl?: string; txRef?: string; error?: string }> {
+    if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken()) {
+      return { error: 'Please sign in to retry payment.' };
+    }
+    this.checkoutError.set(null);
+    try {
+      const payRes = await this.apiClient.post<PaymentResponse>('/payment/chapa/initialize', {
+        orderId: orderKey,
+        idempotencyKey: `retry-${orderKey}-${Date.now()}`,
+      });
+      const paymentUrl = payRes.data?.paymentUrl;
+      const txRef = payRes.data?.reference;
+      const cur = this.lastOrder();
+      if (cur && (cur.uuid === orderKey || cur.orderNumber === orderKey || cur.id === orderKey)) {
+        this.lastOrder.set({
+          ...cur,
+          paymentStatus: 'pending',
+          paymentUrl,
+          txRef,
+        });
+      }
+      this.orderHistory.update((list) =>
+        list.map((o) =>
+          o.uuid === orderKey || o.orderNumber === orderKey || o.id === orderKey
+            ? { ...o, paymentStatus: 'pending', paymentUrl, txRef }
+            : o,
+        ),
+      );
+      return { paymentUrl, txRef };
+    } catch (err) {
+      const msg = extractHttpErrorMessage(err);
+      this.checkoutError.set(msg);
+      return { error: msg };
     }
   }
 

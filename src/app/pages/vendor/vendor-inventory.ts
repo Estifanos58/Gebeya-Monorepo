@@ -458,11 +458,11 @@ export class VendorInventoryPage {
     return iso.slice(0, 16).replace('T', ' ');
   }
 
-  protected quickDelta(row: VariantStockRow, delta: number): void {
+  protected async quickDelta(row: VariantStockRow, delta: number): Promise<void> {
     const vendor = this.auth.activeVendor();
     if (!vendor) return;
     const nextQty = Math.max(0, row.quantity + delta);
-    this.studio.adjustVariantStock({
+    const saved = await this.studio.adjustVariantStockAsync({
       vendorId: vendor.id,
       product: row.product,
       variantId: row.variantId,
@@ -472,6 +472,10 @@ export class VendorInventoryPage {
       reason: delta > 0 ? 'restock' : 'manual_adjustment',
       note: delta > 0 ? 'Quick +1 studio restock' : 'Quick -1 stock count update',
     });
+    if (!saved) {
+      this.showroom.notify(this.studio.studioError() ?? 'Could not update inventory.');
+      return;
+    }
     this.showroom.notify(`Updated ${row.sku} stock to ${nextQty}.`);
   }
 
@@ -485,12 +489,12 @@ export class VendorInventoryPage {
     });
   }
 
-  protected submitAdjustment(): void {
+  protected async submitAdjustment(): Promise<void> {
     const target = this.adjustingRow();
     const vendor = this.auth.activeVendor();
     if (!target || !vendor || this.adjustForm.invalid) return;
     const raw = this.adjustForm.getRawValue();
-    this.studio.adjustVariantStock({
+    const saved = await this.studio.adjustVariantStockAsync({
       vendorId: vendor.id,
       product: target.product,
       variantId: target.variantId,
@@ -501,6 +505,10 @@ export class VendorInventoryPage {
       reason: raw.reason,
       note: raw.note,
     });
+    if (!saved) {
+      this.showroom.notify(this.studio.studioError() ?? 'Could not save inventory update.');
+      return;
+    }
     this.adjustingRow.set(null);
     this.showroom.notify(`Saved inventory update for ${target.sku}.`);
   }

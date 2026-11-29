@@ -367,12 +367,16 @@ export class OutfitLookPanel {
     }
   }
 
-  protected saveLook(event: Event): void {
+  protected async saveLook(event: Event): Promise<void> {
     event.preventDefault();
-    const saved = this.tryOn.saveCurrentLook(this.lookNameControl.value);
-    if (saved) {
-      this.lookNameControl.setValue('');
-      this.showroom.showToast(`Saved "${saved.name}" locally`);
+    try {
+      const saved = await this.tryOn.saveCurrentLookAsync(this.lookNameControl.value);
+      if (saved) {
+        this.lookNameControl.setValue('');
+        this.showroom.showToast(`Saved "${saved.name}" to your looks`);
+      }
+    } catch {
+      this.showroom.showToast('Could not save look to your account. Please try again.');
     }
   }
 

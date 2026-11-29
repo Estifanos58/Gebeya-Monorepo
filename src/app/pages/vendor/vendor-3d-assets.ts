@@ -63,7 +63,7 @@ const PREVIEW_TINTS: readonly { name: string; hex: string }[] = [
           <div class="space-y-1">
             <h2 class="font-display text-2xl font-medium text-[#171513]">Upload &amp; Validate .GLB Model</h2>
             <p class="text-xs text-[#686259]">
-              Drag &amp; drop a binary <code>.glb</code> file here or browse. Validated uploads persist locally in browser IndexedDB across reloads.
+              Drag &amp; drop a binary <code>.glb</code> file here or browse. Validated uploads persist to your Vendor Studio library across reloads.
             </p>
           </div>
 

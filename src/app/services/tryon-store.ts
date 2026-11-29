@@ -683,6 +683,24 @@ export class TryOnStore {
   }
 
   saveCurrentLook(customName?: string): SavedOutfitLook | null {
+    const look = this.buildLocalLook(customName);
+    if (!look) return null;
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      void this.persistRemoteLook(look).catch(() => undefined);
+    }
+    return look;
+  }
+
+  async saveCurrentLookAsync(customName?: string): Promise<SavedOutfitLook | null> {
+    const look = this.buildLocalLook(customName);
+    if (!look) return null;
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      return this.persistRemoteLook(look);
+    }
+    return look;
+  }
+
+  private buildLocalLook(customName?: string): SavedOutfitLook | null {
     const slots = this.hydratedWornSlots();
     if (slots.length === 0) return null;
 
@@ -702,24 +720,29 @@ export class TryOnStore {
 
     this.savedLooks.update((list) => [look, ...list].slice(0, 12));
     this.persistSavedLooks();
-    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
-      void this.apiClient
-        .post<ApiEnvelope<SavedOutfitLook>>('/engagement/outfits', {
-          name: look.name,
-          wornGarments: look.wornGarments,
-          shoeSizeSystem: this.shoeSizeSystem(),
-        })
-        .then((res) => {
-          if (res?.data) {
-            this.savedLooks.update((list) =>
-              list.map((l) => (l.id === look.id ? res.data : l)),
-            );
-            this.persistSavedLooks();
-          }
-        })
-        .catch(() => undefined);
-    }
     return look;
+  }
+
+  private async persistRemoteLook(look: SavedOutfitLook): Promise<SavedOutfitLook> {
+    try {
+      const res = await this.apiClient.post<ApiEnvelope<SavedOutfitLook>>('/engagement/outfits', {
+        name: look.name,
+        wornGarments: look.wornGarments,
+        shoeSizeSystem: this.shoeSizeSystem(),
+      });
+      if (res?.data) {
+        this.savedLooks.update((list) =>
+          list.map((l) => (l.id === look.id ? res.data : l)),
+        );
+        this.persistSavedLooks();
+        return res.data;
+      }
+      return look;
+    } catch (err) {
+      this.savedLooks.update((list) => list.filter((l) => l.id !== look.id));
+      this.persistSavedLooks();
+      throw err;
+    }
   }
 
   applySavedLook(lookId: string): boolean {

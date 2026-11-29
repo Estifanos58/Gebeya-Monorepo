@@ -81,8 +81,14 @@ const DONUT_CIRCUMFERENCE = 2 * Math.PI * DONUT_RADIUS;
         <div class="flex items-center gap-2.5 text-[#524C44]">
           <mat-icon class="!text-[17px] !w-[17px] !h-[17px] !leading-[17px] text-[#947034]">insights</mat-icon>
           <span>
-            <strong class="text-[#171513]">{{ prefs.t('simulatedAnalyticsBadge') }}:</strong>
-            Historical curves include a deterministic demo baseline blended with your real local session orders.
+            <strong class="text-[#171513]">
+              {{ studio.remoteAnalytics() ? 'Live Backend Telemetry' : prefs.t('simulatedAnalyticsBadge') }}:
+            </strong>
+            {{
+              studio.remoteAnalytics()
+                ? 'Metrics reflect persisted PostgreSQL orders and storefront activity.'
+                : 'Historical curves include a deterministic demo baseline blended with your real local session orders.'
+            }}
           </span>
         </div>
         <span class="font-mono text-[11px] font-semibold text-[#171513] tabular-nums">
@@ -708,7 +714,7 @@ const DONUT_CIRCUMFERENCE = 2 * Math.PI * DONUT_RADIUS;
 export class VendorAnalyticsPage {
   private readonly auth = inject(AuthStore);
   private readonly catalog = inject(CatalogRepository);
-  private readonly studio = inject(VendorStudioStore);
+  protected readonly studio = inject(VendorStudioStore);
   protected readonly analyticsGenerator = inject(VendorAnalyticsGenerator);
   protected readonly prefs = inject(PreferencesService);
 

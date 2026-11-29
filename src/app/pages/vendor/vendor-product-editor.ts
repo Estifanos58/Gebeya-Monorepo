@@ -659,6 +659,8 @@ export class VendorProductEditorPage implements OnInit {
     variants: new FormArray<VariantFormGroup>([]),
   });
 
+  protected readonly selectedVendorAssetId = signal<string | null>(null);
+
   protected get variantsArray(): FormArray<VariantFormGroup> {
     return this.productForm.controls.variants;
   }
@@ -706,6 +708,7 @@ export class VendorProductEditorPage implements OnInit {
       sizesText: p.sizes.join(', '),
       modelUrl: p.displayModelUrl ?? p.modelUrl ?? '/assets/models/shemma-overcoat.glb',
     });
+    this.selectedVendorAssetId.set(p.vendorAssetId ?? null);
 
     const imgs =
       p.galleryImages && p.galleryImages.length > 0 ? [...p.galleryImages] : [p.imageUrl];
@@ -817,6 +820,7 @@ export class VendorProductEditorPage implements OnInit {
     if (!file || !vendor) return;
     const asset = await this.studio.uploadGlbFile(vendor.id, file, 'display');
     this.productForm.controls.modelUrl.setValue(asset.assetUrl);
+    this.selectedVendorAssetId.set(asset.uuid ?? asset.id);
     this.glbUploadFeedback.set({
       valid: asset.report.valid,
       message: asset.report.valid
@@ -902,6 +906,7 @@ export class VendorProductEditorPage implements OnInit {
       sizes: sizes.length > 0 ? sizes : ['One Size'],
       variants,
       status,
+      vendorAssetId: matchedPreset ? undefined : (this.selectedVendorAssetId() ?? existing?.vendorAssetId),
       modelRepresentation: 'exact',
       sellerAssetMetadata: {
         providedBySeller: true,
