@@ -1,0 +1,6 @@
+{
+  "name": "Gebeya 3D",
+  "description": "Immersive 3D multi-vendor luxury showroom marketplace for contemporary apparel, artisanal leather goods, footwear, and fine jewelry.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

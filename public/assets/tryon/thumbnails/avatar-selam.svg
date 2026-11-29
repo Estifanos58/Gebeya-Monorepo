@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 280" width="240" height="280">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F2ECE2"/>
+      <stop offset="100%" stop-color="#E2D8C8"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="50%" cy="38%" r="46%">
+      <stop offset="0%" stop-color="#FAF6EF" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#E2D8C8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="240" height="280" fill="url(#bg)"/>
+  <rect width="240" height="280" fill="url(#halo)"/>
+  <circle cx="120" cy="108" r="76" fill="none" stroke="#B08948" stroke-opacity="0.22" stroke-width="1"/>
+  <!-- Shoulders & Studio Basewear -->
+  <path d="M46 280 C52 216 80 198 120 198 C160 198 188 216 194 280 Z" fill="#23201E"/>
+  <path d="M96 196 L144 196 L136 226 L104 226 Z" fill="#5A3624"/>
+  <!-- Neck -->
+  <rect x="106" y="148" width="28" height="54" rx="12" fill="#5A3624"/>
+  <!-- Hair Back / Silhouette -->
+  <ellipse cx="120" cy="64" rx="44" ry="20" fill="#181412" /><circle cx="120" cy="88" r="38" fill="#181412" />
+  <!-- Face -->
+  <ellipse cx="120" cy="112" rx="34" ry="44" fill="#5A3624"/>
+  <!-- Subtle Facial Features -->
+  <ellipse cx="107" cy="109" rx="3.4" ry="2.2" fill="#171412"/>
+  <ellipse cx="133" cy="109" rx="3.4" ry="2.2" fill="#171412"/>
+  <path d="M120 112 L117 125 L123 125" fill="none" stroke="#171412" stroke-opacity="0.25" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="M111 135 Q120 140 129 135" fill="none" stroke="#171412" stroke-opacity="0.32" stroke-width="1.8" stroke-linecap="round"/>
+  <!-- Subtle Framing Label -->
+  <rect x="0" y="246" width="240" height="34" fill="#171513" fill-opacity="0.72"/>
+  <text x="16" y="267" font-family="Georgia, serif" font-size="15" fill="#FAF8F5" letter-spacing="1.2">Selam</text>
+  <text x="224" y="267" text-anchor="end" font-family="sans-serif" font-size="10" fill="#E4C992" letter-spacing="1.4">174 CM</text>
+</svg>
