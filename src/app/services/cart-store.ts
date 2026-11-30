@@ -297,7 +297,7 @@ export class CartStore {
     };
   }
 
-  updateQuantity(key: string, delta: number): void {
+  async updateQuantity(key: string, delta: number): Promise<boolean> {
     this.stockNotice.set(null);
     const snapshot = [...this.rawItems()];
     let targetItem: CartItem | undefined;
@@ -347,29 +347,32 @@ export class CartStore {
     if (targetItem && this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
       const skuOrItemId = targetItem.productSkuId ?? targetItem.id;
       if (skuOrItemId) {
-        const req$ =
-          nextQuantity <= 0 && targetItem.id
-            ? this.apiClient.delete<CartResponse>(`/cart/${encodeURIComponent(targetItem.id)}`)
-            : this.apiClient.patch<CartResponse>('/cart/update', {
-                productSkuId: skuOrItemId,
-                quantity: nextQuantity,
-              });
-        void req$
-          .then((res) => {
-            if (res?.data?.items) {
-              this.applyRemoteCartItems(res.data.items);
-            }
-          })
-          .catch((err) => {
-            this.rawItems.set(snapshot);
-            this.persistCart();
-            this.stockNotice.set(extractHttpErrorMessage(err));
-          });
+        try {
+          const res =
+            nextQuantity <= 0 && targetItem.id
+              ? await this.apiClient.delete<CartResponse>(
+                  `/cart/${encodeURIComponent(targetItem.id)}`,
+                )
+              : await this.apiClient.patch<CartResponse>('/cart/update', {
+                  productSkuId: skuOrItemId,
+                  quantity: nextQuantity,
+                });
+          if (res?.data?.items) {
+            this.applyRemoteCartItems(res.data.items);
+          }
+          return true;
+        } catch (err) {
+          this.rawItems.set(snapshot);
+          this.persistCart();
+          this.stockNotice.set(extractHttpErrorMessage(err));
+          return false;
+        }
       }
     }
+    return true;
   }
 
-  removeItem(key: string): void {
+  async removeItem(key: string): Promise<boolean> {
     const snapshot = [...this.rawItems()];
     const existing = snapshot.find((i) => i.key === key);
     this.stockNotice.set(null);
@@ -377,35 +380,41 @@ export class CartStore {
     this.persistCart();
     const deleteId = existing?.id ?? existing?.productSkuId;
     if (deleteId && this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
-      void this.apiClient
-        .delete<CartResponse>(`/cart/${encodeURIComponent(deleteId)}`)
-        .then((res) => {
-          if (res?.data?.items) {
-            this.applyRemoteCartItems(res.data.items);
-          }
-        })
-        .catch((err) => {
-          this.rawItems.set(snapshot);
-          this.persistCart();
-          this.stockNotice.set(extractHttpErrorMessage(err));
-        });
+      try {
+        const res = await this.apiClient.delete<CartResponse>(
+          `/cart/${encodeURIComponent(deleteId)}`,
+        );
+        if (res?.data?.items) {
+          this.applyRemoteCartItems(res.data.items);
+        }
+        return true;
+      } catch (err) {
+        this.rawItems.set(snapshot);
+        this.persistCart();
+        this.stockNotice.set(extractHttpErrorMessage(err));
+        return false;
+      }
     }
+    return true;
   }
 
-  clearCart(): void {
+  async clearCart(): Promise<boolean> {
     const snapshot = [...this.rawItems()];
     this.stockNotice.set(null);
     this.rawItems.set([]);
     this.persistCart();
     if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
-      void this.apiClient
-        .delete('/cart/delete')
-        .catch((err) => {
-          this.rawItems.set(snapshot);
-          this.persistCart();
-          this.stockNotice.set(extractHttpErrorMessage(err));
-        });
+      try {
+        await this.apiClient.delete('/cart/delete');
+        return true;
+      } catch (err) {
+        this.rawItems.set(snapshot);
+        this.persistCart();
+        this.stockNotice.set(extractHttpErrorMessage(err));
+        return false;
+      }
     }
+    return true;
   }
 
   async placeOrderAsync(
