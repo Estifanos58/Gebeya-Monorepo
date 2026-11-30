@@ -35,6 +35,12 @@ export class Vendor3dAsset {
   @Column({ name: 'storage_key', type: 'varchar', nullable: true })
   storageKey: string | null;
 
+  @Column({ name: 'storage_provider', type: 'varchar', default: 'local' })
+  storageProvider: 'local' | 'cloudinary';
+
+  @Column({ name: 'public_id', type: 'varchar', nullable: true })
+  publicId: string | null;
+
   @Column({ name: 'asset_url' })
   assetUrl: string;
 

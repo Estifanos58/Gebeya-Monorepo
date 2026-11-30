@@ -2,28 +2,73 @@ import 'dotenv/config';
 import { DataSource, DataSourceOptions } from 'typeorm';
 import { ALL_ENTITIES } from '../entities/entity.module';
 
-export function buildDataSourceOptions(): DataSourceOptions {
-  const databaseUrl = process.env.DATABASE_URL;
-  const sslEnabled = process.env.DATABASE_SSL === 'true';
+export interface BuildDataSourceParams {
+  /**
+   * When true, prefers DATABASE_DIRECT_URL (for TypeORM migrations & CLI admin).
+   * When false (default), uses DATABASE_URL (Neon pooled connection for app traffic).
+   */
+  useDirectUrl?: boolean;
+}
+
+export function resolveDatabaseSsl(
+  connectionUrl?: string,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean | { rejectUnauthorized: boolean } {
+  const explicitSsl = env.DATABASE_SSL?.trim().toLowerCase();
+  const rejectUnauthorized =
+    env.DATABASE_SSL_REJECT_UNAUTHORIZED?.trim().toLowerCase() === 'true';
+
+  if (explicitSsl === 'true') {
+    return { rejectUnauthorized };
+  }
+
+  const lowerUrl = (connectionUrl ?? '').toLowerCase();
+  const urlRequiresSsl =
+    lowerUrl.includes('sslmode=require') ||
+    lowerUrl.includes('sslmode=verify-full') ||
+    lowerUrl.includes('sslmode=verify-ca') ||
+    lowerUrl.includes('.neon.tech');
+
+  if (urlRequiresSsl && explicitSsl !== 'false') {
+    return { rejectUnauthorized };
+  }
+
+  if (explicitSsl === 'false') {
+    return false;
+  }
+
+  return false;
+}
+
+export function buildDataSourceOptions(
+  params: BuildDataSourceParams = {},
+  env: NodeJS.ProcessEnv = process.env,
+): DataSourceOptions {
+  const pooledUrl = env.DATABASE_URL?.trim() || undefined;
+  const directUrl = env.DATABASE_DIRECT_URL?.trim() || undefined;
+  const databaseUrl = params.useDirectUrl ? (directUrl ?? pooledUrl) : pooledUrl;
+  const ssl = resolveDatabaseSsl(databaseUrl, env);
 
   return {
     type: 'postgres',
     ...(databaseUrl
       ? { url: databaseUrl }
       : {
-          host: process.env.DATABASE_HOST ?? 'localhost',
-          port: Number.parseInt(process.env.DATABASE_PORT ?? '5432', 10),
-          username: process.env.DATABASE_USER ?? 'postgres',
-          password: process.env.DATABASE_PASSWORD ?? 'postgres',
-          database: process.env.DATABASE_NAME ?? 'gebeya',
+          host: env.DATABASE_HOST ?? 'localhost',
+          port: Number.parseInt(env.DATABASE_PORT ?? '5432', 10),
+          username: env.DATABASE_USER ?? 'postgres',
+          password: env.DATABASE_PASSWORD ?? 'postgres',
+          database: env.DATABASE_NAME ?? 'gebeya',
         }),
-    ssl: sslEnabled ? { rejectUnauthorized: false } : false,
+    ssl,
     entities: ALL_ENTITIES,
     migrations: [__dirname + '/migrations/*{.ts,.js}'],
     synchronize: false,
-    logging: process.env.TYPEORM_LOGGING === 'true',
+    logging: env.TYPEORM_LOGGING === 'true',
   };
 }
 
-const AppDataSource = new DataSource(buildDataSourceOptions());
+// Default DataSource used by TypeORM CLI (migration:run, migration:revert, migration:show)
+// and administrative scripts (seed:demo) — always prefers DATABASE_DIRECT_URL.
+const AppDataSource = new DataSource(buildDataSourceOptions({ useDirectUrl: true }));
 export default AppDataSource;

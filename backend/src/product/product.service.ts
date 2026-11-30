@@ -55,9 +55,15 @@ export class ProductService {
     store: Store,
     categorySlug: string,
   ): Promise<void> {
-    if (!product.wearableModelUrl && !product.wearableGarmentId) return;
     const wearableRepo = manager.getRepository(WearableGarment);
     if (!wearableRepo || typeof wearableRepo.findOne !== 'function') return;
+
+    if (!product.wearableModelUrl && !product.wearableGarmentId) {
+      if (typeof wearableRepo.delete === 'function') {
+        await wearableRepo.delete({ product: { id: product.id } });
+      }
+      return;
+    }
 
     const variantRepo = manager.getRepository(ProductVariant);
     const variants =
@@ -96,6 +102,9 @@ export class ProductService {
         isCurated: false,
       });
     } else {
+      existing.externalId = externalId;
+      existing.product = product;
+      existing.store = store;
       existing.productSlug = product.slug;
       existing.name = product.name;
       existing.categorySlug = categorySlug;
@@ -105,6 +114,28 @@ export class ProductService {
       existing.availableSizes = availableSizes;
     }
     await wearableRepo.save(existing);
+  }
+
+  private async assertOwnedVendorAsset(
+    manager: import('typeorm').EntityManager,
+    storeId: string,
+    vendorAssetId: string | null | undefined,
+  ): Promise<void> {
+    const trimmed = vendorAssetId?.trim();
+    if (!trimmed) return;
+    const assetRepo = manager.getRepository(Vendor3dAsset);
+    if (!assetRepo || typeof assetRepo.findOne !== 'function') return;
+
+    const asset = await assetRepo.findOne({
+      where: isUuid(trimmed) ? { id: trimmed } : { externalId: trimmed },
+      relations: ['store'],
+    });
+    if (!asset) {
+      throw new BadRequestException(`Referenced 3D asset "${trimmed}" does not exist`);
+    }
+    if (asset.store?.id !== storeId) {
+      throw new ForbiddenException('You do not own the referenced 3D asset');
+    }
   }
 
   private async syncVendorAssetLink(
@@ -334,6 +365,8 @@ export class ProductService {
       const txVariantRepo = manager.getRepository(ProductVariant);
       const txSkuRepo = manager.getRepository(ProductSkus);
 
+      await this.assertOwnedVendorAsset(manager, store.id, dto.vendorAssetId);
+
       const sizes = dto.sizes && dto.sizes.length > 0 ? dto.sizes : ['Standard'];
       const product = await txProductRepo.save(
         txProductRepo.create({
@@ -447,13 +480,6 @@ export class ProductService {
 
       await this.syncWearableGarment(manager, product, store, category.slug);
 
-      await this.syncWearableGarment(
-        manager,
-        product,
-        product.store,
-        product.category?.slug ?? 'fashion',
-      );
-
       return txProductRepo.findOneOrFail({
         where: { id: product.id },
         relations: ['store', 'category', 'variants', 'skus', 'skus.variant'],
@@ -522,7 +548,10 @@ export class ProductService {
         product.isFeaturedInAtrium = dto.isFeaturedInAtrium;
       }
       const prevVendorAssetId = product.vendorAssetId;
-      if (dto.vendorAssetId !== undefined) product.vendorAssetId = dto.vendorAssetId;
+      if (dto.vendorAssetId !== undefined) {
+        await this.assertOwnedVendorAsset(manager, product.store.id, dto.vendorAssetId);
+        product.vendorAssetId = dto.vendorAssetId;
+      }
 
       if (dto.categoryId) {
         const category = await txCategoryRepo.findOne({

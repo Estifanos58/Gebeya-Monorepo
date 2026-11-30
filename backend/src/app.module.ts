@@ -24,16 +24,18 @@ import { ProductModule } from './product/product.module';
 import { StoreModule } from './store/store.module';
 import { VendorStudioModule } from './vendor-studio/vendor-studio.module';
 import { buildDataSourceOptions } from './database/data-source';
+import { validateEnv } from './config/env.validation';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: '.env',
+      validate: validateEnv,
     }),
     TypeOrmModule.forRootAsync({
       useFactory: () => ({
-        ...buildDataSourceOptions(),
+        ...buildDataSourceOptions({ useDirectUrl: false }),
         synchronize: false,
         autoLoadEntities: true,
       }),

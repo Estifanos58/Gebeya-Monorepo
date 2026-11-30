@@ -17,6 +17,9 @@ import { PaymentController } from '@/payment/payment.controller';
 import { PaymentService } from '@/payment/payment.service';
 import { VendorStudioController } from '@/vendor-studio/vendor-studio.controller';
 import { VendorStudioService } from '@/vendor-studio/vendor-studio.service';
+import { StorageService } from '@/storage/storage.service';
+import { LocalStorageProvider } from '@/storage/local-storage.provider';
+import { CloudinaryStorageProvider } from '@/storage/cloudinary-storage.provider';
 import {
   AssetKind,
   CustomerOrderPaymentStatus,
@@ -380,6 +383,10 @@ describe('Customer, Vendor & Delivery Journeys Security & Integration (E2E)', ()
             {} as any,
             mockAssetRepo,
             {} as any,
+            new StorageService(
+              new LocalStorageProvider(),
+              new CloudinaryStorageProvider(),
+            ),
           ),
         },
       ],

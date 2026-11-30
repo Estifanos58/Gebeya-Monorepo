@@ -4,12 +4,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import * as fs from 'fs';
-import * as path from 'path';
 import { Repository } from 'typeorm';
 import {
   AssetKind,
   CustomerActivityEvent,
+  CustomerOrderPaymentStatus,
   InventoryLog,
   OrderFulfillmentStatus,
   Product,
@@ -17,6 +16,7 @@ import {
   Vendor3dAsset,
   VendorNotification,
   VendorOrder,
+  WearableGarment,
 } from '@/entities';
 import {
   mapActivityEvent,
@@ -24,6 +24,8 @@ import {
   mapVendor3dAsset,
   mapVendorNotification,
 } from '@/common/mappers/marketplace.mapper';
+import { StorageService } from '@/storage/storage.service';
+import { StorageProviderName } from '@/storage/storage.types';
 import { isUuid } from '@/utils/deterministic-uuid';
 
 @Injectable()
@@ -40,6 +42,7 @@ export class VendorStudioService {
     private readonly assetRepo: Repository<Vendor3dAsset>,
     @InjectRepository(VendorOrder)
     private readonly vendorOrderRepo: Repository<VendorOrder>,
+    private readonly storageService: StorageService,
   ) {}
 
   private async getOwnedStore(userId: string): Promise<Store> {
@@ -120,7 +123,9 @@ export class VendorStudioService {
       name: string;
       filename: string;
       assetUrl: string;
-      storageKey?: string;
+      storageKey?: string | null;
+      storageProvider?: StorageProviderName;
+      publicId?: string | null;
       kind: AssetKind;
       byteLength: number;
       validationReport?: Record<string, unknown>;
@@ -143,6 +148,8 @@ export class VendorStudioService {
         name: payload.name.trim(),
         filename: payload.filename.trim(),
         storageKey: payload.storageKey ?? null,
+        storageProvider: payload.storageProvider ?? (payload.publicId ? 'cloudinary' : 'local'),
+        publicId: payload.publicId ?? null,
         assetUrl: payload.assetUrl.trim(),
         kind: payload.kind,
         byteLength: payload.byteLength,
@@ -153,6 +160,75 @@ export class VendorStudioService {
     );
 
     return { message: '3D asset metadata registered', data: mapVendor3dAsset(asset) };
+  }
+
+  async upload3dAsset(
+    userId: string,
+    file: { originalname: string; buffer: Buffer; size: number } | undefined,
+    body: { kind?: AssetKind; name?: string; validationReport?: string },
+  ) {
+    if (!file || !file.originalname.toLowerCase().endsWith('.glb')) {
+      throw new BadRequestException('A valid .glb file is required');
+    }
+
+    const maxBytes = this.storageService.getMaxGlbBytes();
+    if (file.size > maxBytes || file.buffer.length > maxBytes) {
+      throw new BadRequestException(
+        `GLB file exceeds the maximum allowed size of ${maxBytes} bytes`,
+      );
+    }
+
+    // Verify vendor owns an approved store before uploading to external storage
+    await this.getOwnedStore(userId);
+
+    const serverValidation = this.validateGlbBuffer(file.buffer);
+    let parsedReport: Record<string, unknown> = serverValidation;
+    if (body.validationReport) {
+      try {
+        const clientReport = JSON.parse(body.validationReport) as Record<string, unknown>;
+        parsedReport = {
+          ...clientReport,
+          serverVerified: true,
+          metrics: {
+            ...(typeof clientReport.metrics === 'object' && clientReport.metrics
+              ? (clientReport.metrics as Record<string, unknown>)
+              : {}),
+            ...(serverValidation.metrics as Record<string, unknown>),
+          },
+        };
+      } catch {
+        parsedReport = serverValidation;
+      }
+    }
+
+    const stored = await this.storageService.uploadGlb({
+      buffer: file.buffer,
+      originalname: file.originalname,
+    });
+
+    try {
+      return await this.register3dAsset(userId, {
+        name: body.name?.trim() || file.originalname.replace(/\.glb$/i, ''),
+        filename: file.originalname,
+        storageKey: stored.storageKey,
+        storageProvider: stored.provider,
+        publicId: stored.publicId,
+        assetUrl: stored.assetUrl,
+        kind: body.kind ?? AssetKind.DISPLAY,
+        byteLength: stored.byteLength,
+        validationReport: parsedReport,
+      });
+    } catch (err) {
+      await this.storageService
+        .deleteAsset({
+          provider: stored.provider,
+          storageKey: stored.storageKey,
+          publicId: stored.publicId,
+          assetUrl: stored.assetUrl,
+        })
+        .catch(() => undefined);
+      throw err;
+    }
   }
 
   validateGlbBuffer(buffer: Buffer): Record<string, unknown> {
@@ -221,28 +297,16 @@ export class VendorStudioService {
     });
     if (!asset) throw new NotFoundException('3D asset not found');
 
-    const uploadsBase = path.resolve(
-      process.env.UPLOADS_DIR ?? path.join(process.cwd(), 'uploads'),
-    );
-    const relativeStoragePath = asset.storageKey
-      ? asset.storageKey
-      : asset.assetUrl?.startsWith('/uploads/')
-        ? asset.assetUrl.slice('/uploads/'.length)
-        : null;
-
-    if (relativeStoragePath) {
-      const resolvedFile = path.resolve(uploadsBase, relativeStoragePath);
-      if (resolvedFile.startsWith(uploadsBase + path.sep) && fs.existsSync(resolvedFile)) {
-        try {
-          fs.unlinkSync(resolvedFile);
-        } catch {
-          // Ignore if already removed
-        }
-      }
-    }
+    await this.storageService.deleteAsset({
+      provider: asset.storageProvider,
+      storageKey: asset.storageKey,
+      publicId: asset.publicId,
+      assetUrl: asset.assetUrl,
+    });
 
     if (this.assetRepo.manager) {
       const productRepo = this.assetRepo.manager.getRepository(Product);
+      const wearableRepo = this.assetRepo.manager.getRepository(WearableGarment);
       const linked = await productRepo.find({
         where: { store: { id: store.id } },
       });
@@ -250,14 +314,23 @@ export class VendorStudioService {
         const matchesId =
           p.vendorAssetId === asset.id ||
           (asset.externalId && p.vendorAssetId === asset.externalId);
-        const matchesUrl = p.displayModelUrl === asset.assetUrl;
+        const matchesUrl =
+          p.displayModelUrl === asset.assetUrl ||
+          p.lodDisplayModelUrl === asset.assetUrl ||
+          p.wearableModelUrl === asset.assetUrl ||
+          p.lodWearableModelUrl === asset.assetUrl;
         if (matchesId || matchesUrl) {
-          p.vendorAssetId = null;
+          const hadWearable = Boolean(p.wearableModelUrl);
+          if (matchesId) p.vendorAssetId = null;
           if (p.displayModelUrl === asset.assetUrl) p.displayModelUrl = null;
           if (p.lodDisplayModelUrl === asset.assetUrl) p.lodDisplayModelUrl = null;
           if (p.wearableModelUrl === asset.assetUrl) p.wearableModelUrl = null;
           if (p.lodWearableModelUrl === asset.assetUrl) p.lodWearableModelUrl = null;
           await productRepo.save(p);
+
+          if (hadWearable && !p.wearableModelUrl && !p.wearableGarmentId && wearableRepo) {
+            await wearableRepo.delete({ product: { id: p.id } });
+          }
         }
       }
     }
@@ -271,19 +344,37 @@ export class VendorStudioService {
     const [allOrders, activities] = await Promise.all([
       this.vendorOrderRepo.find({
         where: { store: { id: store.id } },
+        relations: ['customerOrder'],
       }),
       this.activityRepo.find({
         where: { store: { id: store.id } },
       }),
     ]);
 
-    const realOrders = allOrders.filter(
+    const nonSimulatedNonCancelled = allOrders.filter(
       (o) => !o.isSimulated && o.status !== OrderFulfillmentStatus.CANCELLED,
+    );
+    const paidOrders = nonSimulatedNonCancelled.filter(
+      (o) => o.customerOrder?.paymentStatus === CustomerOrderPaymentStatus.PAID,
+    );
+    const pendingOrders = nonSimulatedNonCancelled.filter(
+      (o) =>
+        !o.customerOrder ||
+        o.customerOrder.paymentStatus === CustomerOrderPaymentStatus.PENDING,
+    );
+    const failedOrders = allOrders.filter(
+      (o) =>
+        !o.isSimulated &&
+        (o.customerOrder?.paymentStatus === CustomerOrderPaymentStatus.FAILED ||
+          o.customerOrder?.paymentStatus === CustomerOrderPaymentStatus.REFUNDED),
     );
     const simulatedOrders = allOrders.filter((o) => o.isSimulated);
 
-    const realRevenue = Number(
-      realOrders.reduce((sum, o) => sum + Number(o.subtotal), 0).toFixed(2),
+    const paidRevenue = Number(
+      paidOrders.reduce((sum, o) => sum + Number(o.subtotal), 0).toFixed(2),
+    );
+    const pendingRevenue = Number(
+      pendingOrders.reduce((sum, o) => sum + Number(o.subtotal), 0).toFixed(2),
     );
     const simulatedRevenue = Number(
       simulatedOrders.reduce((sum, o) => sum + Number(o.subtotal), 0).toFixed(2),
@@ -301,11 +392,15 @@ export class VendorStudioService {
         vendorId: store.externalId ?? store.id,
         liveOrderMetrics: {
           isSimulated: false,
-          orderCount: realOrders.length,
-          revenueUsd: realRevenue,
+          orderCount: paidOrders.length,
+          paidOrderCount: paidOrders.length,
+          pendingOrderCount: pendingOrders.length,
+          failedOrderCount: failedOrders.length,
+          revenueUsd: paidRevenue,
+          pendingRevenueUsd: pendingRevenue,
           avgOrderValueUsd:
-            realOrders.length > 0
-              ? Number((realRevenue / realOrders.length).toFixed(2))
+            paidOrders.length > 0
+              ? Number((paidRevenue / paidOrders.length).toFixed(2))
               : 0,
         },
         simulatedDemoMetrics: {
@@ -323,11 +418,15 @@ export class VendorStudioService {
     const store = await this.getOwnedStore(userId);
     const orders = await this.vendorOrderRepo.find({
       where: { store: { id: store.id } },
+      relations: ['customerOrder'],
       order: { placedAt: 'ASC' },
     });
 
-    const realOrders = orders.filter(
-      (o) => !o.isSimulated && o.status !== OrderFulfillmentStatus.CANCELLED,
+    const realPaidOrders = orders.filter(
+      (o) =>
+        !o.isSimulated &&
+        o.status !== OrderFulfillmentStatus.CANCELLED &&
+        o.customerOrder?.paymentStatus === CustomerOrderPaymentStatus.PAID,
     );
 
     const anchor = new Date();
@@ -336,7 +435,7 @@ export class VendorStudioService {
       'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
     ];
     const buckets = new Map<string, { revenue: number; orders: number }>();
-    for (const o of realOrders) {
+    for (const o of realPaidOrders) {
       const d = o.placedAt ?? o.createdAt;
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       const cur = buckets.get(key) ?? { revenue: 0, orders: 0 };

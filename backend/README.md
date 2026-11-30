@@ -24,10 +24,26 @@ Copy `.env.example` to `.env` and configure:
 
 - `NODE_ENV` (`development` | `test` | `production`)
 - `PORT` (default `3000`)
-- `DATABASE_URL` or `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_USER`, `DATABASE_PASSWORD`, `DATABASE_NAME`, `DATABASE_SSL`
+- **Database (Neon PostgreSQL or Local PostgreSQL)**:
+  - `DATABASE_URL`: Pooled connection string (e.g. Neon `-pooler` host) used for normal application traffic.
+  - `DATABASE_DIRECT_URL`: Direct (non-pooled) connection string used by TypeORM CLI migrations (`migration:run`, `migration:revert`, `migration:show`) and `seed:demo`. Falls back to `DATABASE_URL` when unset (e.g. local PostgreSQL).
+  - `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_USER`, `DATABASE_PASSWORD`, `DATABASE_NAME`: Discrete fallback variables for local PostgreSQL.
+  - `DATABASE_SSL` (`true` | `false`): Enables PostgreSQL SSL/TLS (also auto-detected for `.neon.tech` or `sslmode=require`).
+- **File Storage (Local or Cloudinary)**:
+  - `STORAGE_PROVIDER` (`local` | `cloudinary`, default `local`): Use `local` in development and `cloudinary` in deployed environments. When `cloudinary` is configured, failures never silently fall back to local disk.
+  - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`: Required when `STORAGE_PROVIDER=cloudinary` (kept strictly on the backend).
+  - `CLOUDINARY_FOLDER` (default `gebeya/models`): Target Cloudinary folder for uploaded `.glb` 3D assets (`resource_type: 'raw'`).
+  - `UPLOAD_MAX_GLB_BYTES` (default `15728640` / 15 MB): Configurable maximum `.glb` upload size in bytes.
 - `JWT_SECRET`, `JWT_REFRESH_SECRET` (minimum 16 characters)
 - `CHAPA_SECRET_KEY`, `CHAPA_WEBHOOK_SECRET`
 - `DEMO_SEED_ENABLED` (`true` only in development/demo when running `seed:demo`)
+
+## Deployment Checklist (Neon + Cloudinary)
+
+1. Set `NODE_ENV=production`, `DATABASE_URL` (Neon pooled), `DATABASE_DIRECT_URL` (Neon direct), `DATABASE_SSL=true`, `STORAGE_PROVIDER=cloudinary`, and all `CLOUDINARY_*`, `JWT_*`, and `CHAPA_*` secrets.
+2. Keep `DEMO_SEED_ENABLED=false` (demo seeding is blocked in `NODE_ENV=production`).
+3. Run `npm run migration:run` before starting the server (`synchronize` is always `false`).
+4. Build and start: `npm run build && npm run start:prod` (compiled entry is `dist/backend/src/main.js` or `dist/main.js` depending on `tsconfig`).
 
 ## Database Migrations
 

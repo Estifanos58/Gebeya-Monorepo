@@ -247,3 +247,29 @@ The following Pass 1 findings were independently re-verified across frontend and
 | **M3** | Admin Category Form Completeness | ✅ **Completed** | Added `shortLabel`, `description`, and `accentHex` controls to `AdminConsolePage`. |
 | **M4** | Dynamic Wearable Registration | ✅ **Completed** | Added `ProductService.syncWearableGarment()` to upsert `WearableGarment` rows on product create/update when `wearableModelUrl` or `wearableGarmentId` is present. |
 | **L1** | `CommentController` Justification | ✅ **Justified** | `EngagementController` (`/engagement/reviews`, `/engagement/questions`) serves product reviews and Q&A on `ProductDetailPage`; `CommentController` (`/comment`) is intentionally preserved for backward API compatibility without duplicating UI. |
+
+---
+
+## 7. Neon PostgreSQL & Cloudinary Integration Status
+
+### Implemented Architecture
+- **Neon PostgreSQL Dual-Connection & SSL (`backend/src/database/data-source.ts`, `backend/src/app.module.ts`, `backend/src/config/env.validation.ts`):**
+  - Application traffic uses `DATABASE_URL` (Neon pooled connection string) with `synchronize: false`.
+  - TypeORM CLI migrations (`migration:run`, `migration:revert`, `migration:show`) and `seed:demo` use `DATABASE_DIRECT_URL` (falling back to `DATABASE_URL` for local PostgreSQL).
+  - SSL/TLS is enabled for `DATABASE_SSL=true`, `.neon.tech` hosts, or `sslmode=require`, while preserving local PostgreSQL (`DATABASE_SSL=false`).
+  - Added startup environment validation (`validateEnv`) for database, JWT, and Cloudinary credentials.
+- **Provider-Based 3D Storage (`backend/src/storage/`):**
+  - Integrated official `cloudinary` Node.js SDK (`CloudinaryStorageProvider`) alongside `LocalStorageProvider`, coordinated by `StorageService`.
+  - `POST /vendor-studio/assets-3d/upload` validates binary glTF 2.0 `.glb` buffers and configurable `UPLOAD_MAX_GLB_BYTES` limits, uploads to Cloudinary (`resource_type: 'raw'`), and stores `secure_url`, `public_id`, and `storageProvider` in `vendor_3d_assets` (migration `1764500000000-Add3dAssetStorageProviderAndPublicId.ts`).
+  - Failed Cloudinary uploads never fall back silently to local disk and never create orphaned DB records; failed DB writes clean up the uploaded asset.
+  - `DELETE /vendor-studio/assets-3d/:id` performs provider-aware deletion before removing DB metadata or clearing linked product/wearable references.
+- **Remaining Review Issues Fixed:**
+  - **Vendor Analytics (`VendorStudioService.getAnalytics` / `getMonthlyOrderTrends`):** Only `PAID`, non-simulated, non-cancelled orders count toward realized `revenueUsd` and `orderCount`; `PENDING` and `FAILED`/`REFUNDED` orders are tracked separately (`pendingOrderCount`, `pendingRevenueUsd`, `failedOrderCount`).
+  - **Awaitable Cart & Try-On Mutations:** `CartStore.updateQuantity()`, `CartStore.removeItem()`, `CartStore.clearCart()`, and `TryOnStore.deleteSavedLook()` now return `Promise<boolean>`, await backend responses, and roll back local state on error (`CartPage.saveForLater` and `OutfitLookPanel.deleteLook` await completion).
+  - **Product 3D Asset Ownership & Wearable Sync (`ProductService`):** Removed duplicate `syncWearableGarment()` call in `create()`, removed stale `WearableGarment` rows when wearable models are cleared on `update()`, and enforced `assertOwnedVendorAsset()` so products cannot reference nonexistent or foreign-vendor 3D assets.
+  - **Deterministic Seed SKU Uniqueness (`seed-demo.ts`):** Added a deterministic hash suffix to `buildSkuCode()` to prevent `UQ_product_skus_sku_code` collisions across products sharing a store/variant prefix.
+
+### Live Verification Summary (Neon + Cloudinary)
+- **Neon Migrations:** All 3 migrations (`1764300000000`, `1764400000000`, `1764500000000`) executed cleanly via `DATABASE_DIRECT_URL`.
+- **Neon Demo Seeding:** `DEMO_SEED_ENABLED=true npm run seed:demo` populated 6 categories, 53 vendors, 130 products, 390 variants, 1,323 SKUs, 28 wearable garments, 3 users, and 4 orders.
+- **Live E2E Persistence & Cloudinary Flow:** Verified Guest `GET /categories` and `GET /product`, Vendor login, multipart upload of `ceramic-amphora.glb` (224,276 bytes) to Cloudinary (`secure_url` + `public_id`), HTTP 200 retrieval of the `glTF` binary from Cloudinary, product attachment, persistence across backend restart, and provider-aware deletion (returning HTTP 404 from Cloudinary and clearing product links).

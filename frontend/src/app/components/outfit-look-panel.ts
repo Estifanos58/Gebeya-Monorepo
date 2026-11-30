@@ -292,7 +292,7 @@ import { HydratedWornSlot, TryOnStore } from '../services/tryon-store';
                   </button>
                   <button
                     type="button"
-                    (click)="tryOn.deleteSavedLook(look.id)"
+                    (click)="deleteLook(look.id, look.name)"
                     aria-label="Delete saved look"
                     class="rounded-lg p-1 text-[#7A7268] hover:bg-[#171513]/8 hover:text-[#171513] cursor-pointer"
                   >
@@ -377,6 +377,15 @@ export class OutfitLookPanel {
       }
     } catch {
       this.showroom.showToast('Could not save look to your account. Please try again.');
+    }
+  }
+
+  protected async deleteLook(lookId: string, lookName: string): Promise<void> {
+    const deleted = await this.tryOn.deleteSavedLook(lookId);
+    if (deleted) {
+      this.showroom.showToast(`Deleted "${lookName}"`);
+    } else {
+      this.showroom.showToast('Could not delete look from your account. Please try again.');
     }
   }
 

@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -14,9 +13,6 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
-import * as fs from 'fs';
-import * as path from 'path';
-import { randomUUID } from 'crypto';
 import { Request } from 'express';
 import {
   IsArray,
@@ -129,57 +125,13 @@ export class VendorStudioController {
   @Post('assets-3d/upload')
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Upload a .glb 3D model file and persist permanent asset metadata' })
-  @UseInterceptors(
-    FileInterceptor('file', {
-      limits: { fileSize: 5 * 1024 * 1024 },
-    }),
-  )
+  @UseInterceptors(FileInterceptor('file'))
   async uploadAsset(
     @UploadedFile() file: { originalname: string; buffer: Buffer; size: number } | undefined,
     @Body() body: { kind?: AssetKind; name?: string; validationReport?: string },
     @Req() req: Request,
   ) {
-    if (!file || !file.originalname.toLowerCase().endsWith('.glb')) {
-      throw new BadRequestException('A valid .glb file is required');
-    }
-
-    const serverValidation = this.studioService.validateGlbBuffer(file.buffer);
-    const uploadsBase = path.resolve(
-      process.env.UPLOADS_DIR ?? path.join(process.cwd(), 'uploads'),
-    );
-    const safeName = `${randomUUID()}.glb`;
-    const modelsDir = path.join(uploadsBase, 'models');
-    fs.mkdirSync(modelsDir, { recursive: true });
-    fs.writeFileSync(path.join(modelsDir, safeName), file.buffer);
-
-    let parsedReport: Record<string, unknown> = serverValidation;
-    if (body.validationReport) {
-      try {
-        const clientReport = JSON.parse(body.validationReport) as Record<string, unknown>;
-        parsedReport = {
-          ...clientReport,
-          serverVerified: true,
-          metrics: {
-            ...(typeof clientReport.metrics === 'object' && clientReport.metrics
-              ? (clientReport.metrics as Record<string, unknown>)
-              : {}),
-            ...(serverValidation.metrics as Record<string, unknown>),
-          },
-        };
-      } catch {
-        parsedReport = serverValidation;
-      }
-    }
-
-    return this.studioService.register3dAsset(req.userId!, {
-      name: body.name?.trim() || file.originalname.replace(/\.glb$/i, ''),
-      filename: file.originalname,
-      storageKey: `models/${safeName}`,
-      assetUrl: `/uploads/models/${safeName}`,
-      kind: body.kind ?? AssetKind.DISPLAY,
-      byteLength: file.size,
-      validationReport: parsedReport,
-    });
+    return this.studioService.upload3dAsset(req.userId!, file, body);
   }
 
   @Delete('assets-3d/:id')

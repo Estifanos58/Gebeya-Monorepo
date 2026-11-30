@@ -78,7 +78,11 @@ function buildSkuCode(productSlug: string, variantName: string, size?: string): 
     .replace(/[^a-zA-Z0-9]/g, '')
     .slice(0, 4)
     .toUpperCase();
-  const base = `GBY-${slugPart || 'ITEM'}-${varPart || 'STD'}`;
+  const hashPart = deterministicUuid(`${productSlug}::${variantName}`)
+    .replace(/-/g, '')
+    .slice(0, 4)
+    .toUpperCase();
+  const base = `GBY-${slugPart || 'ITEM'}-${varPart || 'STD'}-${hashPart}`;
   if (!size) return base;
   const sizePart = size
     .replace(/[^a-zA-Z0-9]/g, '')

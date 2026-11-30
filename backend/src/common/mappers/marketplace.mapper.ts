@@ -418,6 +418,8 @@ export function mapVendor3dAsset(asset: Vendor3dAsset) {
     name: asset.name,
     filename: asset.filename,
     storageKey: asset.storageKey ?? undefined,
+    storageProvider: asset.storageProvider ?? 'local',
+    publicId: asset.publicId ?? undefined,
     assetUrl: asset.assetUrl,
     kind: asset.kind,
     byteLength: asset.byteLength,

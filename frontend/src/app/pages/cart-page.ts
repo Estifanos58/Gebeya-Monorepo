@@ -311,9 +311,15 @@ export class CartPage {
     ),
   );
 
-  protected saveForLater(key: string, productId: string, productName: string): void {
+  protected async saveForLater(key: string, productId: string, productName: string): Promise<void> {
     this.activity.addToWishlist(productId);
-    this.cart.removeItem(key);
-    this.showroom.showToast(`Moved ${productName} to wishlist`);
+    const removed = await this.cart.removeItem(key);
+    if (removed) {
+      this.showroom.showToast(`Moved ${productName} to wishlist`);
+    } else {
+      this.showroom.showToast(
+        this.cart.stockNotice() ?? `Could not remove ${productName} from bag.`,
+      );
+    }
   }
 }

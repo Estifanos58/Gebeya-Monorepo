@@ -786,14 +786,23 @@ export class TryOnStore {
     return true;
   }
 
-  deleteSavedLook(lookId: string): void {
+  async deleteSavedLook(lookId: string): Promise<boolean> {
+    const snapshot = [...this.savedLooks()];
     this.savedLooks.update((list) => list.filter((l) => l.id !== lookId));
     this.persistSavedLooks();
     if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
-      void this.apiClient
-        .delete(`/engagement/outfits/${encodeURIComponent(lookId)}`)
-        .catch(() => undefined);
+      try {
+        await this.apiClient.delete(
+          `/engagement/outfits/${encodeURIComponent(lookId)}`,
+        );
+        return true;
+      } catch {
+        this.savedLooks.set(snapshot);
+        this.persistSavedLooks();
+        return false;
+      }
     }
+    return true;
   }
 
   addGarmentToCart(
