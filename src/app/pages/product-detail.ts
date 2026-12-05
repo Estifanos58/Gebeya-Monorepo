@@ -1112,12 +1112,16 @@ export class ProductDetailPage {
     this.showroom.setProductVariant(productId, variantId);
   }
 
-  protected toggleWishlist(): void {
+  protected async toggleWishlist(): Promise<void> {
     const p = this.product();
     if (!p) return;
-    const added = this.activity.toggleWishlist(p.id);
+    const res = await this.activity.toggleWishlistAsync(p.id);
+    if (!res.ok) {
+      this.showroom.showToast(res.error ?? 'Could not update wishlist.');
+      return;
+    }
     this.showroom.showToast(
-      added ? `Saved ${p.name} to wishlist` : `Removed ${p.name} from wishlist`,
+      res.added ? `Saved ${p.name} to wishlist` : `Removed ${p.name} from wishlist`,
     );
   }
 

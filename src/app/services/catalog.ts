@@ -55,8 +55,8 @@ export class CatalogRepository {
   private readonly apiClient = inject(ApiClientService);
 
   private categories: readonly CategoryDefinition[] = this.catalogApi.getCategories();
-  private baseVendors: readonly Vendor[] = this.catalogApi.getVendors();
-  private baseProducts: readonly Product[] = this.catalogApi.getProducts();
+  private baseVendors: readonly Vendor[] = [];
+  private baseProducts: readonly Product[] = [];
   private vendorNonPublishedProducts: Product[] = [];
 
   readonly isRemoteLoading = signal<boolean>(false);
@@ -89,36 +89,69 @@ export class CatalogRepository {
   private newArrivalsList: Product[] = [];
 
   constructor() {
-    this.hydrateOverlay();
-    this.rebuildIndexes();
     if (this.apiClient.canUseRemoteApi) {
+      this.rebuildIndexes();
       void this.refreshFromBackend();
+    } else {
+      this.baseVendors = this.catalogApi.getVendors();
+      this.baseProducts = this.catalogApi.getProducts();
+      this.hydrateOverlay();
+      this.rebuildIndexes();
     }
+  }
+
+  private async fetchAllPaginated<T>(
+    path: string,
+    baseQuery: Record<string, string | number | boolean | undefined> = {},
+  ): Promise<T[]> {
+    const collected: T[] = [];
+    const limit = 100;
+    const maxPages = 100;
+    let page = 1;
+
+    while (page <= maxPages) {
+      const res = await this.apiClient.get<PaginatedResponse<T>>(path, {
+        ...baseQuery,
+        page,
+        limit,
+      });
+      const items = Array.isArray(res?.items) ? res.items : [];
+      collected.push(...items);
+
+      const hasNext =
+        res?.meta?.hasNextPage === true ||
+        (typeof res?.meta?.totalPages === 'number' && page < res.meta.totalPages);
+      if (!hasNext || items.length === 0) {
+        break;
+      }
+      page += 1;
+    }
+
+    return collected;
   }
 
   async refreshFromBackend(): Promise<void> {
     if (!this.apiClient.canUseRemoteApi) return;
     this.isRemoteLoading.set(true);
     try {
-      const [catRes, vendorRes, prodRes] = await Promise.all([
+      const [catRes, vendors, products] = await Promise.all([
         this.apiClient.get<CategoriesResponse>('/categories'),
-        this.apiClient.get<PaginatedResponse<Vendor>>('/vendors', { limit: 100 }),
-        this.apiClient.get<PaginatedResponse<Product>>('/product', { limit: 100 }),
+        this.fetchAllPaginated<Vendor>('/vendors'),
+        this.fetchAllPaginated<Product>('/product'),
       ]);
-      if (Array.isArray(catRes?.data) && catRes.data.length > 0) {
+      if (Array.isArray(catRes?.data)) {
         this.categories = catRes.data;
       }
-      if (Array.isArray(vendorRes?.items) && vendorRes.items.length > 0) {
-        this.baseVendors = vendorRes.items;
-      }
-      if (Array.isArray(prodRes?.items) && prodRes.items.length > 0) {
-        this.baseProducts = prodRes.items.map((p) => this.normalizeRemoteProduct(p));
-      }
+      this.baseVendors = vendors.map((v) => this.normalizeRemoteVendor(v));
+      this.baseProducts = products.map((p) => this.normalizeRemoteProduct(p));
+      this.customVendors.clear();
+      this.customProducts.clear();
+      this.deletedProductIds.clear();
       this.rebuildIndexes();
       this.version.update((v) => v + 1);
       this.remoteLoaded.set(true);
     } catch {
-      // Retain initial catalog if backend is temporarily unreachable
+      // Keep current remote state if backend is temporarily unreachable (do not fall back to mock products)
     } finally {
       this.isRemoteLoading.set(false);
     }
@@ -127,22 +160,19 @@ export class CatalogRepository {
   async refreshVendorProductsFromBackend(vendorId: string): Promise<void> {
     if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken() || !vendorId) return;
     try {
-      const [draftRes, archivedRes] = await Promise.all([
-        this.apiClient.get<PaginatedResponse<Product>>('/product', {
+      const [draftItems, archivedItems] = await Promise.all([
+        this.fetchAllPaginated<Product>('/product', {
           vendorId,
           status: 'draft',
-          limit: 100,
         }),
-        this.apiClient.get<PaginatedResponse<Product>>('/product', {
+        this.fetchAllPaginated<Product>('/product', {
           vendorId,
           status: 'archived',
-          limit: 100,
         }),
       ]);
-      const combined = [
-        ...(Array.isArray(draftRes?.items) ? draftRes.items : []),
-        ...(Array.isArray(archivedRes?.items) ? archivedRes.items : []),
-      ].map((p) => this.normalizeRemoteProduct(p));
+      const combined = [...draftItems, ...archivedItems].map((p) =>
+        this.normalizeRemoteProduct(p),
+      );
       this.vendorNonPublishedProducts = combined;
       this.rebuildIndexes();
       this.version.update((v) => v + 1);
@@ -151,15 +181,32 @@ export class CatalogRepository {
     }
   }
 
+  private normalizeRemoteVendor(v: Vendor): Vendor {
+    return {
+      ...v,
+      logoUrl: this.apiClient.resolveAssetUrl(v.logoUrl),
+      bannerUrl: this.apiClient.resolveAssetUrl(v.bannerUrl),
+    };
+  }
+
   private normalizeRemoteProduct(p: Product): Product {
     return {
       ...p,
       imageUrl: this.apiClient.resolveAssetUrl(p.imageUrl),
+      galleryImages: Array.isArray(p.galleryImages)
+        ? p.galleryImages.map((img) => this.apiClient.resolveAssetUrl(img))
+        : p.galleryImages,
       displayModelUrl: p.displayModelUrl
         ? this.apiClient.resolveAssetUrl(p.displayModelUrl)
         : undefined,
       lodDisplayModelUrl: p.lodDisplayModelUrl
         ? this.apiClient.resolveAssetUrl(p.lodDisplayModelUrl)
+        : undefined,
+      wearableModelUrl: p.wearableModelUrl
+        ? this.apiClient.resolveAssetUrl(p.wearableModelUrl)
+        : undefined,
+      lodWearableModelUrl: p.lodWearableModelUrl
+        ? this.apiClient.resolveAssetUrl(p.lodWearableModelUrl)
         : undefined,
       modelUrl: p.displayModelUrl
         ? this.apiClient.resolveAssetUrl(p.displayModelUrl)

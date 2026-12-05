@@ -366,7 +366,11 @@ export interface VendorAnalyticsPayload {
   liveOrderMetrics: {
     isSimulated: false;
     orderCount: number;
+    paidOrderCount?: number;
+    pendingOrderCount?: number;
+    failedOrderCount?: number;
     revenueUsd: number;
+    pendingRevenueUsd?: number;
     avgOrderValueUsd: number;
   };
   simulatedDemoMetrics: {
@@ -374,6 +378,12 @@ export interface VendorAnalyticsPayload {
     seededOrderCount: number;
     seededRevenueUsd: number;
     note: string;
+  };
+  activityCounts?: {
+    viewed3d: number;
+    addedToBag: number;
+    wishlisted: number;
+    purchased: number;
   };
 }
 

@@ -312,7 +312,11 @@ export class CartPage {
   );
 
   protected async saveForLater(key: string, productId: string, productName: string): Promise<void> {
-    this.activity.addToWishlist(productId);
+    const wishRes = await this.activity.addToWishlistAsync(productId);
+    if (!wishRes.ok) {
+      this.showroom.showToast(wishRes.error ?? `Could not save ${productName} to wishlist.`);
+      return;
+    }
     const removed = await this.cart.removeItem(key);
     if (removed) {
       this.showroom.showToast(`Moved ${productName} to wishlist`);

@@ -246,12 +246,16 @@ export class ProductCard {
     return cat?.shortLabel ?? this.product().categorySlug;
   });
 
-  protected toggleSave(event: Event): void {
+  protected async toggleSave(event: Event): Promise<void> {
     event.preventDefault();
     event.stopPropagation();
-    const added = this.activity.toggleWishlist(this.product().id);
+    const res = await this.activity.toggleWishlistAsync(this.product().id);
+    if (!res.ok) {
+      this.showroom.showToast(res.error ?? 'Could not update wishlist.');
+      return;
+    }
     this.showroom.showToast(
-      added ? `Saved ${this.product().name} to wishlist` : `Removed from wishlist`,
+      res.added ? `Saved ${this.product().name} to wishlist` : `Removed from wishlist`,
     );
   }
 

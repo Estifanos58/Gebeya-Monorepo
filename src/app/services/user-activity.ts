@@ -3,7 +3,7 @@ import { computed, effect, inject, Injectable, PLATFORM_ID, signal, untracked } 
 import { Product } from '../models/marketplace';
 import { AuthStore } from './auth-store';
 import { CatalogRepository } from './catalog';
-import { ApiClientService } from './api-client.service';
+import { ApiClientService, extractHttpErrorMessage } from './api-client.service';
 import { ApiEnvelope } from '../models/api-contracts';
 
 const WISHLIST_STORAGE_PREFIX = 'gebeya3d_wishlist_v1';
@@ -22,6 +22,7 @@ export class UserActivityStore {
   readonly wishlistIds = signal<string[]>([]);
   readonly recentlyViewedIds = signal<string[]>([]);
   readonly wishlistDrawerOpen = signal<boolean>(false);
+  readonly wishlistError = signal<string | null>(null);
 
   readonly wishlistProducts = computed<Product[]>(() => {
     this.catalog.version();
@@ -90,8 +91,14 @@ export class UserActivityStore {
     return this.wishlistIds().includes(productId);
   }
 
+  private resolveRemoteProductId(productId: string): string {
+    return this.catalog.getProductById(productId)?.uuid ?? productId;
+  }
+
   toggleWishlist(productId: string): boolean {
+    const snapshot = [...this.wishlistIds()];
     let added = false;
+    this.wishlistError.set(null);
     this.wishlistIds.update((ids) => {
       if (ids.includes(productId)) {
         added = false;
@@ -102,39 +109,152 @@ export class UserActivityStore {
     });
     this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope), this.wishlistIds());
     if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
-      if (added) {
-        void this.apiClient.post(`/engagement/wishlist/${encodeURIComponent(productId)}`, {}).catch(() => undefined);
-      } else {
-        void this.apiClient.delete(`/engagement/wishlist/${encodeURIComponent(productId)}`).catch(() => undefined);
-      }
+      const remoteId = encodeURIComponent(this.resolveRemoteProductId(productId));
+      const req = added
+        ? this.apiClient.post(`/engagement/wishlist/${remoteId}`, {})
+        : this.apiClient.delete(`/engagement/wishlist/${remoteId}`);
+      void req.catch((err) => {
+        this.wishlistIds.set(snapshot);
+        this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope), snapshot);
+        this.wishlistError.set(extractHttpErrorMessage(err));
+      });
     }
     return added;
   }
 
+  async toggleWishlistAsync(
+    productId: string,
+  ): Promise<{ ok: boolean; added: boolean; error?: string }> {
+    const snapshot = [...this.wishlistIds()];
+    const wasSaved = snapshot.includes(productId);
+    const added = !wasSaved;
+    this.wishlistError.set(null);
+
+    this.wishlistIds.set(
+      added ? [productId, ...snapshot] : snapshot.filter((id) => id !== productId),
+    );
+    this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope), this.wishlistIds());
+
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      const remoteId = encodeURIComponent(this.resolveRemoteProductId(productId));
+      try {
+        if (added) {
+          await this.apiClient.post(`/engagement/wishlist/${remoteId}`, {});
+        } else {
+          await this.apiClient.delete(`/engagement/wishlist/${remoteId}`);
+        }
+      } catch (err) {
+        const msg = extractHttpErrorMessage(err);
+        this.wishlistIds.set(snapshot);
+        this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope), snapshot);
+        this.wishlistError.set(msg);
+        return { ok: false, added: wasSaved, error: msg };
+      }
+    }
+
+    return { ok: true, added };
+  }
+
   addToWishlist(productId: string): void {
     if (this.wishlistIds().includes(productId)) return;
+    const snapshot = [...this.wishlistIds()];
+    this.wishlistError.set(null);
     this.wishlistIds.update((ids) => [productId, ...ids]);
     this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope), this.wishlistIds());
     if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
-      void this.apiClient
-        .post(`/engagement/wishlist/${encodeURIComponent(productId)}`, {})
-        .catch(() => undefined);
+      const remoteId = encodeURIComponent(this.resolveRemoteProductId(productId));
+      void this.apiClient.post(`/engagement/wishlist/${remoteId}`, {}).catch((err) => {
+        this.wishlistIds.set(snapshot);
+        this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope), snapshot);
+        this.wishlistError.set(extractHttpErrorMessage(err));
+      });
     }
+  }
+
+  async addToWishlistAsync(productId: string): Promise<{ ok: boolean; error?: string }> {
+    if (this.wishlistIds().includes(productId)) return { ok: true };
+    const snapshot = [...this.wishlistIds()];
+    this.wishlistError.set(null);
+    this.wishlistIds.update((ids) => [productId, ...ids]);
+    this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope), this.wishlistIds());
+
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      const remoteId = encodeURIComponent(this.resolveRemoteProductId(productId));
+      try {
+        await this.apiClient.post(`/engagement/wishlist/${remoteId}`, {});
+      } catch (err) {
+        const msg = extractHttpErrorMessage(err);
+        this.wishlistIds.set(snapshot);
+        this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope), snapshot);
+        this.wishlistError.set(msg);
+        return { ok: false, error: msg };
+      }
+    }
+    return { ok: true };
   }
 
   removeFromWishlist(productId: string): void {
+    const snapshot = [...this.wishlistIds()];
+    this.wishlistError.set(null);
     this.wishlistIds.update((ids) => ids.filter((id) => id !== productId));
     this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope), this.wishlistIds());
     if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
-      void this.apiClient
-        .delete(`/engagement/wishlist/${encodeURIComponent(productId)}`)
-        .catch(() => undefined);
+      const remoteId = encodeURIComponent(this.resolveRemoteProductId(productId));
+      void this.apiClient.delete(`/engagement/wishlist/${remoteId}`).catch((err) => {
+        this.wishlistIds.set(snapshot);
+        this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope), snapshot);
+        this.wishlistError.set(extractHttpErrorMessage(err));
+      });
     }
   }
 
+  async removeFromWishlistAsync(productId: string): Promise<{ ok: boolean; error?: string }> {
+    const snapshot = [...this.wishlistIds()];
+    this.wishlistError.set(null);
+    this.wishlistIds.update((ids) => ids.filter((id) => id !== productId));
+    this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope), this.wishlistIds());
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
+      const remoteId = encodeURIComponent(this.resolveRemoteProductId(productId));
+      try {
+        await this.apiClient.delete(`/engagement/wishlist/${remoteId}`);
+      } catch (err) {
+        const msg = extractHttpErrorMessage(err);
+        this.wishlistIds.set(snapshot);
+        this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope), snapshot);
+        this.wishlistError.set(msg);
+        return { ok: false, error: msg };
+      }
+    }
+    return { ok: true };
+  }
+
   clearWishlist(): void {
+    void this.clearWishlistAsync();
+  }
+
+  async clearWishlistAsync(): Promise<{ ok: boolean; error?: string }> {
+    const snapshot = [...this.wishlistIds()];
+    this.wishlistError.set(null);
     this.wishlistIds.set([]);
     this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope), []);
+    if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken() && snapshot.length > 0) {
+      try {
+        await Promise.all(
+          snapshot.map((id) =>
+            this.apiClient.delete(
+              `/engagement/wishlist/${encodeURIComponent(this.resolveRemoteProductId(id))}`,
+            ),
+          ),
+        );
+      } catch (err) {
+        const msg = extractHttpErrorMessage(err);
+        this.wishlistIds.set(snapshot);
+        this.persistList(this.scopedKey(WISHLIST_STORAGE_PREFIX, this.activeScope), snapshot);
+        this.wishlistError.set(msg);
+        return { ok: false, error: msg };
+      }
+    }
+    return { ok: true };
   }
 
   openWishlistDrawer(): void {

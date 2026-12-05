@@ -805,14 +805,13 @@ export class TryOnStore {
     return true;
   }
 
-  addGarmentToCart(
+  private resolveGarmentCartTarget(
     garmentId: string,
     variantId?: string,
     size?: string,
-    shoeWidth?: ShoeWidth,
-  ): boolean {
+  ): { productId: string; variantId: string; size: string } | null {
     const piece = this.pieceMaps().byId.get(garmentId);
-    if (!piece) return false;
+    if (!piece) return null;
     const { garment, product } = piece;
 
     const wornEntry = this.getWornEntryForGarment(garmentId);
@@ -832,7 +831,29 @@ export class TryOnStore {
       product.sizes.find((s) => rawSize.startsWith(s) || s.includes(rawSize)) ??
       rawSize;
 
-    return this.cart.addItem(product.id, resolvedVariant, matchedSize, 1);
+    return { productId: product.id, variantId: resolvedVariant, size: matchedSize };
+  }
+
+  addGarmentToCart(
+    garmentId: string,
+    variantId?: string,
+    size?: string,
+    _shoeWidth?: ShoeWidth,
+  ): boolean {
+    const target = this.resolveGarmentCartTarget(garmentId, variantId, size);
+    if (!target) return false;
+    return this.cart.addItem(target.productId, target.variantId, target.size, 1);
+  }
+
+  async addGarmentToCartAsync(
+    garmentId: string,
+    variantId?: string,
+    size?: string,
+    _shoeWidth?: ShoeWidth,
+  ): Promise<boolean> {
+    const target = this.resolveGarmentCartTarget(garmentId, variantId, size);
+    if (!target) return false;
+    return this.cart.addItemAsync(target.productId, target.variantId, target.size, 1);
   }
 
   addEntireOutfitToCart(): number {
@@ -840,6 +861,21 @@ export class TryOnStore {
     let added = 0;
     for (const item of slots) {
       const ok = this.addGarmentToCart(
+        item.garment.id,
+        item.entry.variantId,
+        item.entry.size,
+        item.entry.shoeWidth,
+      );
+      if (ok) added++;
+    }
+    return added;
+  }
+
+  async addEntireOutfitToCartAsync(): Promise<number> {
+    const slots = this.hydratedWornSlots();
+    let added = 0;
+    for (const item of slots) {
+      const ok = await this.addGarmentToCartAsync(
         item.garment.id,
         item.entry.variantId,
         item.entry.size,
