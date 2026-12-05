@@ -489,9 +489,9 @@ export class TopBar {
     }
   }
 
-  protected signOut(): void {
+  protected async signOut(): Promise<void> {
     this.accountMenuOpen.set(false);
-    this.auth.signOut();
+    await this.auth.signOutAsync();
     this.showroom.notify('Signed out of Gebeya.');
     void this.router.navigate(['/']);
   }

@@ -982,6 +982,30 @@ export class VendorStudioStore {
     this.persist();
   }
 
+  private upsertRemoteNotification(notif: VendorNotification): void {
+    const key = notif.uuid ?? notif.id;
+    this.notifications.update((list) => [
+      notif,
+      ...list.filter((n) => (n.uuid ?? n.id) !== key && n.id !== notif.id),
+    ].slice(0, 80));
+    this.persist();
+  }
+
+  async refreshNotificationsFromBackend(): Promise<void> {
+    if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken()) return;
+    try {
+      const res = await this.apiClient.get<VendorNotificationsResponse>(
+        '/vendor-studio/notifications',
+      );
+      if (Array.isArray(res?.data)) {
+        this.notifications.set(res.data);
+        this.persist();
+      }
+    } catch {
+      // Ignore transient notification refresh failures
+    }
+  }
+
   adjustVariantStock(params: {
     vendorId: string;
     product: Product;
@@ -993,18 +1017,23 @@ export class VendorStudioStore {
     note?: string;
     lowStockThreshold?: number;
   }): InventoryLogEntry | null {
-    const context = this.applyLocalStockAdjustment(params, { pushLowStockNotification: true });
+    const isRemote = Boolean(this.apiClient.canUseRemoteApi && this.apiClient.accessToken());
+    const context = this.applyLocalStockAdjustment(params, {
+      pushLowStockNotification: !isRemote,
+    });
     if (!context) return null;
 
-    if (
-      context.delta !== 0 &&
-      this.apiClient.canUseRemoteApi &&
-      this.apiClient.accessToken() &&
-      context.targetSku
-    ) {
+    if (context.delta !== 0 && isRemote && context.targetSku) {
       this.studioError.set(null);
       void this.apiClient
-        .post(
+        .post<{
+          data?: {
+            skuId?: string;
+            quantity?: number;
+            log?: InventoryLogEntry;
+            notification?: VendorNotification;
+          };
+        }>(
           `/product/${encodeURIComponent(params.product.uuid ?? params.product.id)}/inventory/adjust`,
           {
             skuId: context.targetSku.id,
@@ -1013,13 +1042,20 @@ export class VendorStudioStore {
             note: params.note?.trim() || undefined,
           },
         )
-        .then(() => {
+        .then((res) => {
+          if (res?.data?.notification) {
+            this.upsertRemoteNotification(res.data.notification);
+          } else if (context.clampedQty <= context.threshold) {
+            void this.refreshNotificationsFromBackend();
+          }
           void this.catalog.refreshFromBackend();
         })
         .catch((err) => {
           this.rollbackLocalStockAdjustment(params, context);
           this.studioError.set(extractHttpErrorMessage(err));
         });
+    } else if (isRemote && context.clampedQty <= context.threshold) {
+      void this.refreshNotificationsFromBackend();
     }
 
     return context.entry;
@@ -1040,12 +1076,18 @@ export class VendorStudioStore {
     if (!context) return null;
 
     const isRemote = Boolean(this.apiClient.canUseRemoteApi && this.apiClient.accessToken());
+    let returnedEntry = context.entry;
 
     if (context.delta !== 0 && isRemote && context.targetSku) {
       this.studioError.set(null);
       try {
         const res = await this.apiClient.post<{
-          data?: { skuId?: string; quantity?: number; log?: InventoryLogEntry };
+          data?: {
+            skuId?: string;
+            quantity?: number;
+            log?: InventoryLogEntry;
+            notification?: VendorNotification;
+          };
         }>(
           `/product/${encodeURIComponent(params.product.uuid ?? params.product.id)}/inventory/adjust`,
           {
@@ -1056,10 +1098,16 @@ export class VendorStudioStore {
           },
         );
         if (res?.data?.log) {
+          returnedEntry = { ...context.entry, ...res.data.log };
           this.inventoryLogs.update((logs) =>
-            logs.map((l) => (l.id === context.entry.id ? { ...context.entry, ...res.data!.log! } : l)),
+            logs.map((l) => (l.id === context.entry.id ? returnedEntry : l)),
           );
           this.persist();
+        }
+        if (res?.data?.notification) {
+          this.upsertRemoteNotification(res.data.notification);
+        } else if (context.clampedQty <= context.threshold) {
+          await this.refreshNotificationsFromBackend();
         }
         void this.catalog.refreshFromBackend();
       } catch (err) {
@@ -1067,9 +1115,10 @@ export class VendorStudioStore {
         this.studioError.set(extractHttpErrorMessage(err));
         return null;
       }
+      return returnedEntry;
     }
 
-    if (context.clampedQty <= context.threshold) {
+    if (!isRemote && context.clampedQty <= context.threshold) {
       this.pushNotification({
         vendorId: params.vendorId,
         type: 'low_stock',
@@ -1082,7 +1131,7 @@ export class VendorStudioStore {
       });
     }
 
-    return context.entry;
+    return returnedEntry;
   }
 
   getInventoryLogsForVendor(vendorId: string): InventoryLogEntry[] {
@@ -1377,25 +1426,27 @@ export class VendorStudioStore {
     id: string,
   ): Promise<{ ok: boolean; read?: boolean; error?: string }> {
     const snapshot = [...this.notifications()];
-    const target = snapshot.find((n) => n.id === id);
+    const target = snapshot.find((n) => n.id === id || n.uuid === id);
     if (!target) return { ok: false, error: 'Notification not found' };
 
     const nextRead = !target.read;
     this.studioError.set(null);
     this.notifications.update((list) =>
-      list.map((n) => (n.id === id ? { ...n, read: nextRead } : n)),
+      list.map((n) => (n.id === target.id && n.uuid === target.uuid ? { ...n, read: nextRead } : n)),
     );
     this.persist();
 
     if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
       try {
         const res = await this.apiClient.patch<{ data?: VendorNotification }>(
-          `/vendor-studio/notifications/${encodeURIComponent(target.uuid ?? id)}/read`,
+          `/vendor-studio/notifications/${encodeURIComponent(target.uuid ?? target.id)}/read`,
           { read: nextRead },
         );
         if (res?.data) {
           this.notifications.update((list) =>
-            list.map((n) => (n.id === id ? { ...n, ...res.data! } : n)),
+            list.map((n) =>
+              n.id === target.id && n.uuid === target.uuid ? { ...n, ...res.data! } : n,
+            ),
           );
           this.persist();
         }
