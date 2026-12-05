@@ -56,7 +56,7 @@ describe('ProductService (Ownership & Inventory Safety)', () => {
       variant: { id: 'var-1', name: 'Ochre', stockQuantity: 4, inStock: true },
     };
 
-    const notifSave = jest.fn(async (n) => n);
+    const notifSave = jest.fn(async (n) => ({ id: 'notif-db-1', ...n }));
     const dataSource: any = {
       transaction: jest.fn(async (cb) =>
         cb({
@@ -107,6 +107,8 @@ describe('ProductService (Ownership & Inventory Safety)', () => {
 
     expect(res.data.quantity).toBe(2);
     expect(notifSave).toHaveBeenCalledTimes(1);
+    expect(res.data.notification).toBeDefined();
+    expect(res.data.notification?.uuid).toBe('notif-db-1');
   });
 
   it('syncs variants and SKUs on update and deactivates removed variant SKUs safely', async () => {

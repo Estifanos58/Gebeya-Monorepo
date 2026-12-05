@@ -526,7 +526,7 @@ type AccountTab = 'profile' | 'orders' | 'wishlist' | 'addresses';
                           </a>
                           <button
                             type="button"
-                            (click)="activity.removeFromWishlist(item.id)"
+                            (click)="removeFromWishlist(item.id, item.name)"
                             aria-label="Remove from wishlist"
                             class="inline-flex items-center justify-center rounded-xl border border-[#171513]/15 px-2.5 py-2 text-[#686259] hover:text-[#8C2F2F] cursor-pointer"
                           >
@@ -956,6 +956,15 @@ export class CustomerAccountPage {
       this.showroom.notify('Delivery address removed.');
     } catch (err) {
       this.showroom.notify(extractHttpErrorMessage(err));
+    }
+  }
+
+  protected async removeFromWishlist(productId: string, productName: string): Promise<void> {
+    const res = await this.activity.removeFromWishlistAsync(productId);
+    if (res.ok) {
+      this.showroom.notify(`Removed ${productName} from wishlist.`);
+    } else {
+      this.showroom.notify(res.error ?? `Could not remove ${productName} from wishlist.`);
     }
   }
 

@@ -25,7 +25,11 @@ import { QueryProductsDto, ProductSortBy } from './dto/query-products.dto';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { buildPaginatedResponse } from '@/common/dto/pagination.dto';
-import { mapInventoryLog, mapProduct } from '@/common/mappers/marketplace.mapper';
+import {
+  mapInventoryLog,
+  mapProduct,
+  mapVendorNotification,
+} from '@/common/mappers/marketplace.mapper';
 import { isUuid } from '@/utils/deterministic-uuid';
 
 function slugify(input: string): string {
@@ -823,13 +827,17 @@ export class ProductService {
         }),
       );
 
+      let notification: VendorNotification | null = null;
       if (newQty <= sku.lowStockThreshold) {
-        await txNotifRepo.save(
+        notification = await txNotifRepo.save(
           txNotifRepo.create({
             store: product.store,
             type: VendorNotificationType.LOW_STOCK,
-            title: `Low Stock Alert: ${product.name}`,
-            message: `${sku.color} (${sku.size}) has ${newQty} units remaining.`,
+            title:
+              newQty === 0
+                ? `Out of Stock: ${product.name}`
+                : `Low Stock Alert: ${product.name}`,
+            message: `${sku.color} (${sku.size}) has ${newQty} unit${newQty === 1 ? '' : 's'} remaining.`,
             read: false,
             routeTarget: '/vendor/dashboard/inventory',
             isSimulatedDemo: false,
@@ -837,7 +845,7 @@ export class ProductService {
         );
       }
 
-      return { sku, log };
+      return { sku, log, notification };
     });
 
     return {
@@ -846,6 +854,9 @@ export class ProductService {
         skuId: result.sku.id,
         quantity: result.sku.quantity,
         log: mapInventoryLog(result.log),
+        ...(result.notification
+          ? { notification: mapVendorNotification(result.notification) }
+          : {}),
       },
     };
   }

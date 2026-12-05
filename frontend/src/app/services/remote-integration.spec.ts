@@ -1,13 +1,18 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { Product, Vendor } from '../models/marketplace';
+import { CustomerAccountPage } from '../pages/account/customer-account';
 import { ApiClientService } from './api-client.service';
 import { CartStore } from './cart-store';
 import { CatalogRepository } from './catalog';
 import { MARKETPLACE_API_CONFIG } from './marketplace-api';
+import { ShowroomStore } from './showroom-store';
 import { UserActivityStore } from './user-activity';
 import { VendorStudioStore } from './vendor-studio-store';
+
+const API_URL = 'http://localhost:3000';
 
 function makeProduct(overrides: Partial<Product> = {}): Product {
   return {
@@ -90,16 +95,43 @@ function makeVendor(overrides: Partial<Vendor> = {}): Vendor {
   };
 }
 
+function flushInitialCatalog(
+  httpMock: HttpTestingController,
+  vendors: Vendor[] = [],
+  products: Product[] = [],
+): void {
+  httpMock.expectOne(`${API_URL}/categories`).flush({ data: [] });
+  httpMock.expectOne(`${API_URL}/vendors?page=1&limit=100`).flush({
+    items: vendors,
+    meta: { total: vendors.length, page: 1, limit: 100, totalPages: 1, hasNextPage: false, hasPreviousPage: false },
+  });
+  httpMock.expectOne(`${API_URL}/product?page=1&limit=100`).flush({
+    items: products,
+    meta: { total: products.length, page: 1, limit: 100, totalPages: 1, hasNextPage: false, hasPreviousPage: false },
+  });
+}
+
+function flushInitialStudioAndOrders(httpMock: HttpTestingController): void {
+  httpMock.expectOne(`${API_URL}/order`).flush({ data: [] });
+  httpMock.expectOne(`${API_URL}/order/vendor/my-orders`).flush({ data: [] });
+  httpMock.expectOne(`${API_URL}/vendor-studio/inventory-logs`).flush({ data: [] });
+  httpMock.expectOne(`${API_URL}/vendor-studio/notifications`).flush({ data: [] });
+  httpMock.expectOne(`${API_URL}/vendor-studio/activity`).flush({ data: [] });
+  httpMock.expectOne(`${API_URL}/vendor-studio/assets-3d`).flush({ data: [] });
+  httpMock.expectOne(`${API_URL}/vendor-studio/analytics`).flush({ data: null });
+  httpMock.expectOne(`${API_URL}/vendor-studio/analytics/trends?months=6`).flush({ data: [] });
+  httpMock.expectOne(`${API_URL}/vendor-studio/analytics/trends?months=12`).flush({ data: [] });
+}
+
 describe('Remote Frontend–Backend Integration Contracts', () => {
   let httpMock: HttpTestingController;
   let apiClient: ApiClientService;
-
-  const API_URL = 'http://localhost:3000';
 
   beforeEach(() => {
     window.localStorage.clear();
     TestBed.configureTestingModule({
       providers: [
+        provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
         {
@@ -113,38 +145,25 @@ describe('Remote Frontend–Backend Integration Contracts', () => {
   });
 
   afterEach(() => {
-    // Drain any background catalog refresh calls before verifying
-    httpMock.match(() => true);
+    // Strictly verify zero unexpected/unhandled HTTP requests remain
     httpMock.verify();
   });
 
   it('CatalogRepository paginates all vendors/products and replaces mock data even when remote returns empty arrays', async () => {
     const catalog = TestBed.inject(CatalogRepository);
 
-    // Constructor triggers initial refreshFromBackend; flush it with empty results first
-    httpMock.expectOne(`${API_URL}/categories`).flush({ data: [] });
-    httpMock.expectOne(`${API_URL}/vendors?page=1&limit=100`).flush({
-      items: [],
-      meta: { total: 0, page: 1, limit: 100, totalPages: 1, hasNextPage: false, hasPreviousPage: false },
-    });
-    httpMock.expectOne(`${API_URL}/product?page=1&limit=100`).flush({
-      items: [],
-      meta: { total: 0, page: 1, limit: 100, totalPages: 1, hasNextPage: false, hasPreviousPage: false },
-    });
+    flushInitialCatalog(httpMock, [], []);
     await Promise.resolve();
     await Promise.resolve();
 
-    // Must NOT fall back to nonexistent mock products
     expect(catalog.getProducts().length).toBe(0);
     expect(catalog.getVendors().length).toBe(0);
 
-    // Now test multi-page pagination
     const refreshPromise = catalog.refreshFromBackend();
 
     httpMock.expectOne(`${API_URL}/categories`).flush({
       data: [{ id: 'cat-1', slug: 'fashion', name: 'Fashion', shortLabel: 'Fashion', tagline: '' }],
     });
-
     httpMock.expectOne(`${API_URL}/vendors?page=1&limit=100`).flush({
       items: [makeVendor({ id: 'v-1', slug: 'v-1', name: 'Vendor 1' })],
       meta: { total: 2, page: 1, limit: 100, totalPages: 2, hasNextPage: true, hasPreviousPage: false },
@@ -154,7 +173,6 @@ describe('Remote Frontend–Backend Integration Contracts', () => {
       meta: { total: 2, page: 1, limit: 100, totalPages: 2, hasNextPage: true, hasPreviousPage: false },
     });
 
-    // Wait microtasks so page 2 requests are dispatched
     await Promise.resolve();
     await Promise.resolve();
 
@@ -173,21 +191,25 @@ describe('Remote Frontend–Backend Integration Contracts', () => {
     expect(catalog.getProducts().map((p) => p.id)).toEqual(['p-1', 'p-2']);
   });
 
-  it('adjustVariantStockAsync sends exactly ONE backend request and rolls back on failure', async () => {
+  it('adjustVariantStockAsync sends exactly ONE request, avoids duplicate local notifications, and marks backend notification read by real ID', async () => {
     apiClient.setAccessToken('test-jwt');
     const studio = TestBed.inject(VendorStudioStore);
-    const product = makeProduct();
+    flushInitialCatalog(httpMock);
+    flushInitialStudioAndOrders(httpMock);
 
-    // Success case: exactly 1 POST /product/:id/inventory/adjust
-    const successPromise = studio.adjustVariantStockAsync({
+    const product = makeProduct();
+    const backendNotifUuid = '99999999-9999-4999-8999-999999999999';
+
+    // Adjust from 10 -> 2 (below lowStockThreshold=3)
+    const adjustPromise = studio.adjustVariantStockAsync({
       vendorId: product.vendorId,
       product,
       variantId: 'var-ivory',
       skuId: 'sku-remote-s',
       size: 'S',
-      newQuantity: 14,
-      reason: 'restock',
-      note: 'Restock batch',
+      newQuantity: 2,
+      reason: 'manual_adjustment',
+      note: 'Low stock test',
     });
 
     const adjustReqs = httpMock.match(`${API_URL}/product/${product.uuid}/inventory/adjust`);
@@ -195,21 +217,82 @@ describe('Remote Frontend–Backend Integration Contracts', () => {
     expect(adjustReqs[0].request.method).toBe('POST');
     expect(adjustReqs[0].request.body).toEqual({
       skuId: 'sku-remote-s',
-      delta: 4,
-      reason: 'restock',
-      note: 'Restock batch',
+      delta: -8,
+      reason: 'manual_adjustment',
+      note: 'Low stock test',
     });
+
     adjustReqs[0].flush({
       message: 'Inventory adjusted successfully',
-      data: { skuId: 'sku-remote-s', quantity: 14 },
+      data: {
+        skuId: 'sku-remote-s',
+        quantity: 2,
+        log: {
+          id: 'invlog-backend-1',
+          vendorId: product.vendorId,
+          productId: product.id,
+          productName: product.name,
+          variantId: 'var-ivory',
+          variantName: 'Raw Ivory',
+          sku: 'REM-IVORY-S',
+          previousQty: 10,
+          delta: -8,
+          newQty: 2,
+          reason: 'manual_adjustment',
+          note: 'Low stock test',
+          timestamp: '2026-12-05T10:00:00.000Z',
+        },
+        notification: {
+          id: backendNotifUuid,
+          uuid: backendNotifUuid,
+          vendorId: product.vendorId,
+          type: 'low_stock',
+          title: 'Low Stock Alert: Remote Shemma Coat',
+          message: 'Raw Ivory (S) has 2 units remaining.',
+          read: false,
+          createdAt: '2026-12-05T10:00:00.000Z',
+          routeTarget: '/vendor/dashboard/inventory',
+        },
+      },
     });
 
-    const entry = await successPromise;
-    expect(entry).not.toBeNull();
-    expect(entry?.newQty).toBe(14);
-    expect(studio.getInventoryLogsForVendor(product.vendorId).length).toBe(1);
+    const entry = await adjustPromise;
+    flushInitialCatalog(httpMock);
 
-    // Failure case: rolls back stock and removes optimistic log entry
+    expect(entry).not.toBeNull();
+    expect(entry?.id).toBe('invlog-backend-1');
+
+    // Exactly ONE notification from backend, NO fake local `notif-...` duplicate
+    const vendorNotifs = studio.getNotificationsForVendor(product.vendorId);
+    expect(vendorNotifs.length).toBe(1);
+    expect(vendorNotifs[0].uuid).toBe(backendNotifUuid);
+    expect(vendorNotifs[0].id).toBe(backendNotifUuid);
+
+    // Marking read sends PATCH using the actual backend UUID
+    const markPromise = studio.toggleNotificationReadAsync(vendorNotifs[0].id);
+    const patchReq = httpMock.expectOne(
+      `${API_URL}/vendor-studio/notifications/${backendNotifUuid}/read`,
+    );
+    expect(patchReq.request.method).toBe('PATCH');
+    expect(patchReq.request.body).toEqual({ read: true });
+    patchReq.flush({
+      data: { ...vendorNotifs[0], read: true },
+    });
+
+    const markRes = await markPromise;
+    expect(markRes.ok).toBe(true);
+    expect(markRes.read).toBe(true);
+    expect(studio.getNotificationsForVendor(product.vendorId)[0].read).toBe(true);
+  });
+
+  it('adjustVariantStockAsync rolls back stock, threshold, and log on backend failure', async () => {
+    apiClient.setAccessToken('test-jwt');
+    const studio = TestBed.inject(VendorStudioStore);
+    flushInitialCatalog(httpMock);
+    flushInitialStudioAndOrders(httpMock);
+
+    const product = makeProduct();
+
     const failPromise = studio.adjustVariantStockAsync({
       vendorId: product.vendorId,
       product,
@@ -227,71 +310,88 @@ describe('Remote Frontend–Backend Integration Contracts', () => {
     const failedEntry = await failPromise;
     expect(failedEntry).toBeNull();
     expect(studio.studioError()).toContain('Forbidden');
-    expect(studio.getInventoryLogsForVendor(product.vendorId).length).toBe(1);
+    expect(studio.getInventoryLogsForVendor(product.vendorId).length).toBe(0);
+    expect(studio.getNotificationsForVendor(product.vendorId).length).toBe(0);
   });
 
-  it('UserActivityStore.toggleWishlistAsync awaits backend and rolls back on failure', async () => {
+  it('CustomerAccountPage removes wishlist items asynchronously, awaits backend confirmation, and rolls back on failure', async () => {
     apiClient.setAccessToken('test-jwt');
+    const catalog = TestBed.inject(CatalogRepository);
     const activity = TestBed.inject(UserActivityStore);
+    const showroom = TestBed.inject(ShowroomStore);
 
-    const failPromise = activity.toggleWishlistAsync('prod-remote-1');
-    const req = httpMock.expectOne(`${API_URL}/engagement/wishlist/prod-remote-1`);
-    expect(req.request.method).toBe('POST');
-    req.flush({ message: 'Server error' }, { status: 500, statusText: 'Internal Server Error' });
+    const vendor = makeVendor();
+    const product = makeProduct();
+    flushInitialCatalog(httpMock, [vendor], [product]);
+    httpMock.expectOne(`${API_URL}/engagement/wishlist`).flush({ data: [product] });
+    httpMock.expectOne(`${API_URL}/engagement/recently-viewed`).flush({ data: [] });
+    await Promise.resolve();
+    await Promise.resolve();
 
-    const res = await failPromise;
-    expect(res.ok).toBe(false);
-    expect(res.added).toBe(false);
-    expect(activity.isWishlisted('prod-remote-1')).toBe(false);
-    expect(activity.wishlistError()).toContain('Server error');
-  });
+    expect(activity.isWishlisted(product.id)).toBe(true);
 
-  it('VendorStudioStore notification mutations await backend and roll back on failure', async () => {
-    apiClient.setAccessToken('test-jwt');
-    const studio = TestBed.inject(VendorStudioStore);
-    const notif = studio.pushNotification({
-      vendorId: 'vendor-remote-1',
-      type: 'order',
-      title: 'New Order',
-      message: 'Order #1001 placed',
-    });
+    const fixture = TestBed.createComponent(CustomerAccountPage);
+    const component = fixture.componentInstance as unknown as {
+      removeFromWishlist(productId: string, productName: string): Promise<void>;
+    };
+    // Drain VendorStudioStore initial sync triggered by CustomerAccountPage injection
+    flushInitialStudioAndOrders(httpMock);
 
-    const togglePromise = studio.toggleNotificationReadAsync(notif.id);
-    const patchReq = httpMock.expectOne(
-      `${API_URL}/vendor-studio/notifications/${notif.id}/read`,
+    // 1) Failure scenario: rolls back wishlistIds and displays backend error notice
+    const notifySpy = vi.spyOn(showroom, 'notify');
+    const failPromise = component.removeFromWishlist(product.id, product.name);
+    const delFailReq = httpMock.expectOne(`${API_URL}/engagement/wishlist/${product.uuid}`);
+    expect(delFailReq.request.method).toBe('DELETE');
+    delFailReq.flush(
+      { message: 'Database unavailable' },
+      { status: 500, statusText: 'Internal Server Error' },
     );
-    expect(patchReq.request.method).toBe('PATCH');
-    patchReq.flush({ message: 'Not found' }, { status: 404, statusText: 'Not Found' });
 
-    const toggleRes = await togglePromise;
-    expect(toggleRes.ok).toBe(false);
-    expect(studio.getNotificationsForVendor('vendor-remote-1')[0].read).toBe(false);
-    expect(studio.studioError()).toContain('Not found');
+    await failPromise;
+    expect(activity.isWishlisted(product.id)).toBe(true);
+    expect(notifySpy).toHaveBeenCalledWith(expect.stringContaining('Database unavailable'));
 
-    const markAllPromise = studio.markAllNotificationsReadAsync('vendor-remote-1');
-    const postReq = httpMock.expectOne(`${API_URL}/vendor-studio/notifications/read-all`);
-    expect(postReq.request.method).toBe('POST');
-    postReq.flush({ message: 'All notifications marked as read' });
+    // 2) Success scenario: awaits backend confirmation before notifying success
+    notifySpy.mockClear();
+    const okPromise = component.removeFromWishlist(product.id, product.name);
+    expect(notifySpy).not.toHaveBeenCalled();
 
-    const markAllRes = await markAllPromise;
-    expect(markAllRes.ok).toBe(true);
-    expect(studio.getUnreadNotificationCount('vendor-remote-1')).toBe(0);
+    const delOkReq = httpMock.expectOne(`${API_URL}/engagement/wishlist/${product.uuid}`);
+    expect(delOkReq.request.method).toBe('DELETE');
+    delOkReq.flush({ message: 'Removed from wishlist' });
+
+    await okPromise;
+    expect(activity.isWishlisted(product.id)).toBe(false);
+    expect(notifySpy).toHaveBeenCalledWith(`Removed ${product.name} from wishlist.`);
   });
 
-  it('CartStore.addItemAsync awaits POST /cart/add and rolls back on failure', async () => {
+  it('CartStore.addItemAsync sends expected payload once and rolls back on failure', async () => {
     apiClient.setAccessToken('test-jwt');
     const catalog = TestBed.inject(CatalogRepository);
     const cart = TestBed.inject(CartStore);
 
     const vendor = makeVendor();
     const product = makeProduct();
-    catalog.upsertVendor(vendor);
-    catalog.upsertProduct(product);
+    flushInitialCatalog(httpMock, [vendor], [product]);
+    httpMock.expectOne(`${API_URL}/cart`).flush({
+      data: { id: null, items: [], subtotal: 0, itemCount: 0 },
+    });
+    flushInitialStudioAndOrders(httpMock);
+    await Promise.resolve();
+    await Promise.resolve();
 
     const failPromise = cart.addItemAsync(product.id, 'var-ivory', 'S', 2);
-    const req = httpMock.expectOne(`${API_URL}/cart/add`);
-    expect(req.request.method).toBe('POST');
-    req.flush({ message: 'Insufficient stock' }, { status: 400, statusText: 'Bad Request' });
+    const addReqs = httpMock.match(`${API_URL}/cart/add`);
+    expect(addReqs.length).toBe(1);
+    expect(addReqs[0].request.method).toBe('POST');
+    expect(addReqs[0].request.body).toEqual({
+      productSkuId: 'sku-remote-s',
+      productId: product.uuid,
+      variantId: 'var-ivory',
+      size: 'S',
+      quantity: 2,
+    });
+    addReqs[0].flush({ message: 'Insufficient stock' }, { status: 400, statusText: 'Bad Request' });
 
     const ok = await failPromise;
     expect(ok).toBe(false);

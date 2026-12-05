@@ -67,8 +67,9 @@ Example `POST /auth/login` response:
 - `POST /product` or `POST /products` (`vendor` role) — creates product + variants + SKUs transactionally
 - `PATCH /product/:id` or `PATCH /products/:id` (`vendor` role) — updates product fields, syncs variants/SKUs, and updates owned SKUs
 - `PATCH /product/:id/status` or `PATCH /products/:id/status` (`vendor` role) — `published` | `draft` | `archived`
-- `POST /product/:id/inventory/adjust` or `POST /products/:id/inventory/adjust` (`vendor` role) — `{ skuId, delta, reason, note? }`
+- `POST /product/:id/inventory/adjust` or `POST /products/:id/inventory/adjust` (`vendor` role) — `{ skuId, delta, reason, note? }` -> returns `{ message, data: { skuId, quantity, log, notification? } }`
 - `DELETE /product/:id` or `DELETE /products/:id` (`vendor` | `admin` role) — deletes owned product
+- `DELETE /vendors/:id` or `DELETE /store/:id` (`vendor` | `admin` role) — dispatches store deletion command (no command handler currently registered)
 
 ---
 
@@ -77,18 +78,21 @@ Example `POST /auth/login` response:
 - `GET /cart`, `POST /cart/add` (`{ productSkuId?, productId?, variantId?, size?, quantity }`), `POST /cart/merge` (`{ items }`), `PATCH /cart/update` (`{ productSkuId, quantity }`), `DELETE /cart/delete`, `DELETE /cart/:id`
 - `POST /order` or `POST /orders` (Authenticated) — `{ cartId?, recipient?, fullName?, email?, city?, deliveryAddress?, address?, contactInfo?, phone?, deliveryNotes? }` -> returns `CustomerOrder` with `vendorOrders[]`
 - `GET /order` or `GET /orders`, `GET /order/:idOrNumber` or `GET /orders/:idOrNumber`
-- `GET /order/vendor/my-orders` (`vendor` role), `PATCH /order/vendor/:sliceId/status` (`vendor` | `delivery` | `admin`)
-- `GET /order/delivery/personnel` (`vendor` | `admin` role), `GET /order/delivery/shipments` (`delivery` | `admin` role), `PATCH /order/vendor/:sliceId/assign-delivery` (`vendor` | `admin` role)
+- `GET /order/vendor/my-orders` or `GET /orders/vendor/my-orders` (`vendor` role, optional `?status=`), `PATCH /order/vendor/:sliceId/status` or `PATCH /orders/vendor/:sliceId/status` (`vendor` | `delivery` | `admin`)
+- `GET /order/delivery/personnel` or `GET /orders/delivery/personnel` (`vendor` | `admin` role), `GET /order/delivery/shipments` or `GET /orders/delivery/shipments` (`delivery` | `admin` role, optional `?status=`), `PATCH /order/vendor/:sliceId/assign-delivery` or `PATCH /orders/vendor/:sliceId/assign-delivery` (`vendor` | `admin` role)
 - `POST /payment/chapa/initialize` (`{ orderId, idempotencyKey? }`), `POST /payment/chapa/verify` (`{ tx_ref }`), `POST /payment/chapa/webhook` (Public, HMAC-SHA256 verified via `CHAPA_WEBHOOK_SECRET`)
 - `GET /payment/mock-checkout/:txRef` and `POST /payment/mock-checkout/:txRef/complete` (Public in non-production environments)
 
 ---
 
-## 4. Engagement, Vendor Studio & Admin
+## 4. Engagement, Vendor Studio, Admin & Health
 
 - `GET /engagement/products/:productId/reviews` (Public), `POST /engagement/products/:productId/reviews` (Authenticated; `verifiedPurchase` computed server-side)
 - `GET /engagement/products/:productId/questions` (Public), `POST /engagement/products/:productId/questions`, `POST /engagement/questions/:questionId/answer` (`vendor` role)
-- `GET/POST/DELETE /engagement/wishlist`, `GET/POST /engagement/recently-viewed`
-- `GET /engagement/wearables` (Public), `GET/POST/DELETE /engagement/outfits`
-- `GET /vendor-studio/inventory-logs`, `GET /vendor-studio/notifications`, `PATCH /vendor-studio/notifications/:id/read`, `POST /vendor-studio/notifications/read-all`, `GET /vendor-studio/activity`, `GET/POST/DELETE /vendor-studio/assets-3d`, `POST /vendor-studio/assets-3d/upload` (multipart `.glb`), `GET /vendor-studio/analytics`, `GET /vendor-studio/analytics/trends` (`?months=6|12`) (`vendor` role)
-- `GET /admin/vendor-applications`, `POST /admin/vendor-applications/:id/review`, `GET /admin/users`, `POST /admin/user/ban/:userId`, `POST /admin/user/unban/:userId`, `GET /admin/store`, `POST /admin/store/ban/:storeId`, `POST /admin/store/unban/:storeId`, `GET /admin/activities` (`admin` role)
+- `GET /engagement/wishlist` (Authenticated), `POST /engagement/wishlist/:productId` (Authenticated), `DELETE /engagement/wishlist/:productId` (Authenticated)
+- `GET /engagement/recently-viewed` (Authenticated), `POST /engagement/recently-viewed/:productId` (Authenticated)
+- `GET /engagement/wearables` (Public), `GET /engagement/outfits` (Authenticated), `POST /engagement/outfits` (Authenticated), `DELETE /engagement/outfits/:id` (Authenticated)
+- `GET /vendor-studio/inventory-logs`, `GET /vendor-studio/notifications`, `PATCH /vendor-studio/notifications/:id/read` (`{ read?: boolean }`), `POST /vendor-studio/notifications/read-all`, `GET /vendor-studio/activity`, `GET /vendor-studio/assets-3d`, `POST /vendor-studio/assets-3d`, `POST /vendor-studio/assets-3d/upload` (multipart `.glb`), `DELETE /vendor-studio/assets-3d/:id`, `GET /vendor-studio/analytics`, `GET /vendor-studio/analytics/trends` (`?months=6|12`) (`vendor` role)
+- `GET /admin/vendor-applications` (optional `?status=`), `POST /admin/vendor-applications/:id/review`, `GET /admin/users` (optional `?role=`), `POST /admin/user/ban/:userId`, `POST /admin/user/unban/:userId`, `GET /admin/store`, `POST /admin/store/ban/:storeId`, `POST /admin/store/unban/:storeId`, `GET /admin/activities` (`admin` role)
+- `GET /` (Public health check)
+- Legacy comments (`/comment`, Authenticated): `POST /comment/store/:id`, `PATCH /comment/store/:id`, `DELETE /comment/:commentId`, `POST /comment/product/:productId`
