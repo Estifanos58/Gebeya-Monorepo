@@ -112,7 +112,7 @@ import { UserActivityStore } from '../services/user-activity';
                         </div>
                         <button
                           type="button"
-                          (click)="activity.toggleWishlist(item.id)"
+                          (click)="removeFromWishlist(item)"
                           class="rounded-lg p-1 text-[#8A8277] hover:bg-[#171513]/8 hover:text-[#171513] cursor-pointer"
                           aria-label="Remove from wishlist"
                         >
@@ -194,12 +194,25 @@ export class WishlistDrawer {
     this.activity.closeWishlistDrawer();
   }
 
-  protected moveToBag(product: Product): void {
+  protected async removeFromWishlist(product: Product): Promise<void> {
+    const res = await this.activity.removeFromWishlistAsync(product.id);
+    if (res.ok) {
+      this.showroom.showToast(`Removed ${product.name} from wishlist`);
+    } else {
+      this.showroom.showToast(res.error ?? 'Could not remove item from wishlist');
+    }
+  }
+
+  protected async moveToBag(product: Product): Promise<void> {
     const variant = product.variants[0];
     if (!variant) return;
     const size = product.sizes[0] ?? 'Standard';
-    this.cart.addItem(product.id, variant.id, size, 1);
-    this.showroom.showToast(`Added ${product.name} to bag`);
+    const ok = await this.cart.addItemAsync(product.id, variant.id, size, 1);
+    if (ok) {
+      this.showroom.showToast(`Added ${product.name} to bag`);
+    } else {
+      this.showroom.showToast(this.cart.stockNotice() ?? `Could not add ${product.name} to bag`);
+    }
   }
 
   protected onEscape(): void {

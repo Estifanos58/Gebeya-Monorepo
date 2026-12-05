@@ -106,7 +106,7 @@ type NotifFilter = 'all' | 'unread' | VendorNotificationType;
                 }
                 <button
                   type="button"
-                  (click)="studio.toggleNotificationRead(item.id)"
+                  (click)="toggleRead(item.id)"
                   class="rounded-lg border border-[#171513]/15 px-3 py-1.5 text-[11px] font-medium text-[#686259] hover:text-[#171513] cursor-pointer"
                 >
                   {{ item.read ? 'Mark Unread' : 'Mark Read' }}
@@ -170,10 +170,23 @@ export class VendorNotificationsPage {
     return iso.slice(0, 16).replace('T', ' ');
   }
 
-  protected markAllRead(): void {
+  protected async toggleRead(id: string): Promise<void> {
+    const res = await this.studio.toggleNotificationReadAsync(id);
+    if (!res.ok) {
+      this.showroom.notify(res.error ?? 'Could not update notification status.');
+      return;
+    }
+    this.showroom.notify(res.read ? 'Notification marked as read.' : 'Notification marked as unread.');
+  }
+
+  protected async markAllRead(): Promise<void> {
     const v = this.auth.activeVendor();
     if (!v) return;
-    this.studio.markAllNotificationsRead(v.id);
+    const res = await this.studio.markAllNotificationsReadAsync(v.id);
+    if (!res.ok) {
+      this.showroom.notify(res.error ?? 'Could not mark notifications as read.');
+      return;
+    }
     this.showroom.notify('All vendor notifications marked as read.');
   }
 }

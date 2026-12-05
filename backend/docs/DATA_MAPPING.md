@@ -1,6 +1,6 @@
 # Frontend-to-Backend Data Mapping
 
-This document maps the Angular reference models in `apps/frontend/src/app/models/` and `apps/frontend/src/app/data/` to the PostgreSQL TypeORM entities in `apps/backend/src/entities/` and API response DTOs in `apps/backend/src/common/mappers/marketplace.mapper.ts`.
+This document maps the Angular reference models in `frontend/src/app/models/` and `frontend/src/app/data/` to the PostgreSQL TypeORM entities in `backend/src/entities/` and API response DTOs in `backend/src/common/mappers/marketplace.mapper.ts`.
 
 ## Identifier Strategy
 
@@ -31,4 +31,4 @@ This document maps the Angular reference models in `apps/frontend/src/app/models
 | `InventoryLogEntry` (`platform.ts`) | `InventoryLog` (`inventory_logs`) | Audit trail for `restock`, `order_placed`, `manual_adjustment`, `return`, `damaged`. |
 | `VendorNotification` (`platform.ts`) | `VendorNotification` (`vendor_notifications`) | Order, low-stock, asset, and store notifications per `Store`. |
 | `CustomerActivityEvent` (`platform.ts`) | `CustomerActivityEvent` (`customer_activity_events`) | Storefront engagement events (`purchased`, `wishlisted`, `viewed_3d`, `added_to_bag`). |
-| `Vendor3dAsset` (`platform.ts`) | `Vendor3dAsset` (`vendor_3d_assets`) | Permanent 3D asset metadata and `GlbValidationReport` (no raw GLB binaries or `blob:`/`indexeddb:` URLs). |
+| `Vendor3dAsset` (`platform.ts`) | `Vendor3dAsset` (`vendor_3d_assets`) | Permanent 3D asset metadata, `GlbValidationReport`, and uploaded `.glb` storage URLs (`/uploads/models/...` via `POST /vendor-studio/assets-3d/upload`). |

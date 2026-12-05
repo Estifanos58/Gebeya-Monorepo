@@ -919,11 +919,11 @@ export class TryOnStudioPage {
     }
   }
 
-  protected addActivePieceToBag(): void {
+  protected async addActivePieceToBag(): Promise<void> {
     const active = this.tryOn.activePiece();
     const variant = this.tryOn.activeVariant();
     if (!active || !variant) return;
-    const ok = this.tryOn.addGarmentToCart(
+    const ok = await this.tryOn.addGarmentToCartAsync(
       active.garment.id,
       variant.id,
       this.tryOn.activeSize(),
@@ -931,6 +931,8 @@ export class TryOnStudioPage {
     );
     if (ok) {
       this.showroom.showToast(`Added ${active.product.name} (${variant.name}) to bag`);
+    } else {
+      this.showroom.showToast(`Could not add ${active.product.name} to bag`);
     }
   }
 

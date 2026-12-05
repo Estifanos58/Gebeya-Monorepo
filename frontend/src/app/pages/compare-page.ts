@@ -374,10 +374,14 @@ export class ComparePage {
     return values.size > 1;
   }
 
-  protected addToBag(prod: Product): void {
+  protected async addToBag(prod: Product): Promise<void> {
     const variant = prod.variants[0];
     if (!variant) return;
-    this.cart.addItem(prod.id, variant.id, prod.sizes[0] ?? 'One Size', 1);
-    this.showroom.notify(`Added ${prod.name} (${variant.name}) to bag.`);
+    const ok = await this.cart.addItemAsync(prod.id, variant.id, prod.sizes[0] ?? 'One Size', 1);
+    if (ok) {
+      this.showroom.notify(`Added ${prod.name} (${variant.name}) to bag.`);
+    } else {
+      this.showroom.notify(this.cart.stockNotice() ?? `Could not add ${prod.name} to bag.`);
+    }
   }
 }

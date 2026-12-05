@@ -292,10 +292,14 @@ export class ProductDrawer {
     });
   }
 
-  protected toggleWishlist(productId: string, name: string): void {
-    const added = this.activity.toggleWishlist(productId);
+  protected async toggleWishlist(productId: string, name: string): Promise<void> {
+    const res = await this.activity.toggleWishlistAsync(productId);
+    if (!res.ok) {
+      this.showroom.showToast(res.error ?? 'Could not update wishlist.');
+      return;
+    }
     this.showroom.showToast(
-      added ? `Saved ${name} to wishlist` : `Removed ${name} from wishlist`,
+      res.added ? `Saved ${name} to wishlist` : `Removed ${name} from wishlist`,
     );
   }
 
@@ -311,12 +315,16 @@ export class ProductDrawer {
     this.quantity.update((q) => Math.max(1, q - 1));
   }
 
-  protected addToCart(): void {
+  protected async addToCart(): Promise<void> {
     const p = this.product();
     const v = this.activeVariant();
     if (!p || !v) return;
-    this.cart.addItem(p.id, v.id, this.selectedSize(), this.quantity());
-    this.showroom.showToast(`Added ${p.name} (${v.name}) to bag`);
+    const ok = await this.cart.addItemAsync(p.id, v.id, this.selectedSize(), this.quantity());
+    if (ok) {
+      this.showroom.showToast(`Added ${p.name} (${v.name}) to bag`);
+    } else {
+      this.showroom.showToast(this.cart.stockNotice() ?? `Could not add ${p.name} to bag`);
+    }
   }
 
   protected onEscape(): void {

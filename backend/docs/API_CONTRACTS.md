@@ -56,27 +56,31 @@ Example `POST /auth/login` response:
 ## 2. Categories, Vendors & Products
 
 - `GET /categories` (Public), `GET /categories/:idOrSlug` (Public)
-- `GET /vendors` or `GET /store` (Public, paginated + filterable by `search`, `category`, `verified`, `featuredInAtrium`)
-- `GET /vendors/:idOrSlug` (Public)
-- `POST /vendors/applications` (Authenticated) — submits application in `pending_review`
-- `GET /vendors/applications/me` (Authenticated)
-- `PATCH /vendors/my-store` (`vendor` role)
-- `GET /product` or `GET /products` (Public, paginated + filterable by `category`, `vendorId`/`storeId`, `search`, `primaryMaterial`, `colorFamily`, `featuredIn3D`, `isNewArrival`, `isFeaturedInAtrium`, `minRange`, `maxRange`, `sortBy`, `sortOrder`)
-- `GET /product/:idOrSlug` (Public) — includes `variants` and normalized `skus`
-- `POST /product` (`vendor` role) — creates product + variants + SKUs transactionally
-- `PATCH /product/:id` (`vendor` role) — updates product fields, syncs variants/SKUs, and updates owned SKUs
-- `PATCH /product/:id/status` (`vendor` role) — `published` | `draft` | `archived`
-- `POST /product/:id/inventory/adjust` (`vendor` role) — `{ skuId, delta, reason, note? }`
+- `POST /categories` (`admin` role), `PATCH /categories/:id` (`admin` role)
+- `GET /vendors` or `GET /store` (Public, paginated + filterable by `search`, `category`, `verified`, `featuredInAtrium`, `page`, `limit`)
+- `GET /vendors/:idOrSlug` or `GET /store/:idOrSlug` (Public)
+- `POST /vendors/applications` or `POST /store/applications` (Authenticated) — submits application in `pending_review`
+- `GET /vendors/applications/me` or `GET /store/applications/me` (Authenticated)
+- `PATCH /vendors/my-store` or `PATCH /store/my-store` (`vendor` role)
+- `GET /product` or `GET /products` (Public, paginated + filterable by `category`, `categoryId`, `vendorId`/`storeId`, `search`, `primaryMaterial`, `colorFamily`, `featuredIn3D`, `isNewArrival`, `isFeaturedInAtrium`, `minRange`, `maxRange`, `sortBy`, `sortOrder`, `status`, `page`, `limit`)
+- `GET /product/:idOrSlug` or `GET /products/:idOrSlug` (Public) — includes `variants` and normalized `skus`
+- `POST /product` or `POST /products` (`vendor` role) — creates product + variants + SKUs transactionally
+- `PATCH /product/:id` or `PATCH /products/:id` (`vendor` role) — updates product fields, syncs variants/SKUs, and updates owned SKUs
+- `PATCH /product/:id/status` or `PATCH /products/:id/status` (`vendor` role) — `published` | `draft` | `archived`
+- `POST /product/:id/inventory/adjust` or `POST /products/:id/inventory/adjust` (`vendor` role) — `{ skuId, delta, reason, note? }`
+- `DELETE /product/:id` or `DELETE /products/:id` (`vendor` | `admin` role) — deletes owned product
 
 ---
 
 ## 3. Cart, Checkout, Orders & Payments
 
-- `GET /cart`, `POST /cart/add` (`{ productSkuId, quantity }`), `PATCH /cart/update`, `DELETE /cart/delete`, `DELETE /cart/:id`
-- `POST /order` (Authenticated) — `{ cartId?, recipient?, email?, city?, deliveryAddress, contactInfo, deliveryNotes? }` -> returns `CustomerOrder` with `vendorOrders[]`
-- `GET /order`, `GET /order/:idOrNumber`
+- `GET /cart`, `POST /cart/add` (`{ productSkuId?, productId?, variantId?, size?, quantity }`), `POST /cart/merge` (`{ items }`), `PATCH /cart/update` (`{ productSkuId, quantity }`), `DELETE /cart/delete`, `DELETE /cart/:id`
+- `POST /order` or `POST /orders` (Authenticated) — `{ cartId?, recipient?, fullName?, email?, city?, deliveryAddress?, address?, contactInfo?, phone?, deliveryNotes? }` -> returns `CustomerOrder` with `vendorOrders[]`
+- `GET /order` or `GET /orders`, `GET /order/:idOrNumber` or `GET /orders/:idOrNumber`
 - `GET /order/vendor/my-orders` (`vendor` role), `PATCH /order/vendor/:sliceId/status` (`vendor` | `delivery` | `admin`)
+- `GET /order/delivery/personnel` (`vendor` | `admin` role), `GET /order/delivery/shipments` (`delivery` | `admin` role), `PATCH /order/vendor/:sliceId/assign-delivery` (`vendor` | `admin` role)
 - `POST /payment/chapa/initialize` (`{ orderId, idempotencyKey? }`), `POST /payment/chapa/verify` (`{ tx_ref }`), `POST /payment/chapa/webhook` (Public, HMAC-SHA256 verified via `CHAPA_WEBHOOK_SECRET`)
+- `GET /payment/mock-checkout/:txRef` and `POST /payment/mock-checkout/:txRef/complete` (Public in non-production environments)
 
 ---
 
@@ -86,5 +90,5 @@ Example `POST /auth/login` response:
 - `GET /engagement/products/:productId/questions` (Public), `POST /engagement/products/:productId/questions`, `POST /engagement/questions/:questionId/answer` (`vendor` role)
 - `GET/POST/DELETE /engagement/wishlist`, `GET/POST /engagement/recently-viewed`
 - `GET /engagement/wearables` (Public), `GET/POST/DELETE /engagement/outfits`
-- `GET /vendor-studio/inventory-logs`, `GET /vendor-studio/notifications`, `PATCH /vendor-studio/notifications/:id/read`, `POST /vendor-studio/notifications/read-all`, `GET /vendor-studio/activity`, `GET/POST/DELETE /vendor-studio/assets-3d`, `GET /vendor-studio/analytics` (`vendor` role)
+- `GET /vendor-studio/inventory-logs`, `GET /vendor-studio/notifications`, `PATCH /vendor-studio/notifications/:id/read`, `POST /vendor-studio/notifications/read-all`, `GET /vendor-studio/activity`, `GET/POST/DELETE /vendor-studio/assets-3d`, `POST /vendor-studio/assets-3d/upload` (multipart `.glb`), `GET /vendor-studio/analytics`, `GET /vendor-studio/analytics/trends` (`?months=6|12`) (`vendor` role)
 - `GET /admin/vendor-applications`, `POST /admin/vendor-applications/:id/review`, `GET /admin/users`, `POST /admin/user/ban/:userId`, `POST /admin/user/unban/:userId`, `GET /admin/store`, `POST /admin/store/ban/:storeId`, `POST /admin/store/unban/:storeId`, `GET /admin/activities` (`admin` role)

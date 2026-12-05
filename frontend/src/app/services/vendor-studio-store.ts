@@ -860,17 +860,20 @@ export class VendorStudioStore {
   // Inventory Management & Ledger
   // ──────────────────────────────────────────────────────────────────────────
 
-  adjustVariantStock(params: {
-    vendorId: string;
-    product: Product;
-    variantId: string;
-    skuId?: string;
-    size?: string;
-    newQuantity: number;
-    reason: InventoryAdjustmentReason;
-    note?: string;
-    lowStockThreshold?: number;
-  }): InventoryLogEntry | null {
+  private applyLocalStockAdjustment(
+    params: {
+      vendorId: string;
+      product: Product;
+      variantId: string;
+      skuId?: string;
+      size?: string;
+      newQuantity: number;
+      reason: InventoryAdjustmentReason;
+      note?: string;
+      lowStockThreshold?: number;
+    },
+    options: { pushLowStockNotification: boolean } = { pushLowStockNotification: true },
+  ) {
     const variant = params.product.variants.find(
       (v) => v.id === params.variantId || v.uuid === params.variantId,
     );
@@ -927,7 +930,7 @@ export class VendorStudioStore {
     this.inventoryLogs.update((logs) => [entry, ...logs].slice(0, 120));
 
     const threshold = params.lowStockThreshold ?? before.lowStockThreshold ?? 3;
-    if (clampedQty <= threshold) {
+    if (options.pushLowStockNotification && clampedQty <= threshold) {
       this.pushNotification({
         vendorId: params.vendorId,
         type: 'low_stock',
@@ -942,19 +945,70 @@ export class VendorStudioStore {
       this.persist();
     }
 
+    return {
+      entry,
+      before,
+      targetSku,
+      variant,
+      sku,
+      clampedQty,
+      delta,
+      threshold,
+    };
+  }
+
+  private rollbackLocalStockAdjustment(
+    params: { product: Product; lowStockThreshold?: number },
+    context: NonNullable<ReturnType<VendorStudioStore['applyLocalStockAdjustment']>>,
+  ): void {
+    this.inventoryApi.setVariantStock?.(
+      params.product.id,
+      context.variant.id,
+      context.before.availableQuantity,
+      context.targetSku?.id,
+    );
     if (
-      delta !== 0 &&
+      typeof params.lowStockThreshold === 'number' &&
+      typeof context.before.lowStockThreshold === 'number' &&
+      this.inventoryApi.setLowStockThreshold
+    ) {
+      this.inventoryApi.setLowStockThreshold(
+        params.product.id,
+        context.variant.id,
+        context.before.lowStockThreshold,
+      );
+    }
+    this.inventoryLogs.update((logs) => logs.filter((l) => l.id !== context.entry.id));
+    this.persist();
+  }
+
+  adjustVariantStock(params: {
+    vendorId: string;
+    product: Product;
+    variantId: string;
+    skuId?: string;
+    size?: string;
+    newQuantity: number;
+    reason: InventoryAdjustmentReason;
+    note?: string;
+    lowStockThreshold?: number;
+  }): InventoryLogEntry | null {
+    const context = this.applyLocalStockAdjustment(params, { pushLowStockNotification: true });
+    if (!context) return null;
+
+    if (
+      context.delta !== 0 &&
       this.apiClient.canUseRemoteApi &&
       this.apiClient.accessToken() &&
-      targetSku
+      context.targetSku
     ) {
       this.studioError.set(null);
       void this.apiClient
         .post(
           `/product/${encodeURIComponent(params.product.uuid ?? params.product.id)}/inventory/adjust`,
           {
-            skuId: targetSku.id,
-            delta,
+            skuId: context.targetSku.id,
+            delta: context.delta,
             reason: params.reason,
             note: params.note?.trim() || undefined,
           },
@@ -963,17 +1017,12 @@ export class VendorStudioStore {
           void this.catalog.refreshFromBackend();
         })
         .catch((err) => {
-          this.inventoryApi.setVariantStock?.(
-            params.product.id,
-            variant.id,
-            before.availableQuantity,
-            targetSku.id,
-          );
+          this.rollbackLocalStockAdjustment(params, context);
           this.studioError.set(extractHttpErrorMessage(err));
         });
     }
 
-    return entry;
+    return context.entry;
   }
 
   async adjustVariantStockAsync(params: {
@@ -987,59 +1036,53 @@ export class VendorStudioStore {
     note?: string;
     lowStockThreshold?: number;
   }): Promise<InventoryLogEntry | null> {
-    const variant = params.product.variants.find(
-      (v) => v.id === params.variantId || v.uuid === params.variantId,
-    );
-    if (!variant) return null;
+    const context = this.applyLocalStockAdjustment(params, { pushLowStockNotification: false });
+    if (!context) return null;
 
-    const before = this.inventoryApi.getVariantStock(params.product, variant.id, params.size);
-    const clampedQty = Math.max(0, Math.floor(params.newQuantity));
-    const delta = clampedQty - before.availableQuantity;
-    const targetSku =
-      (params.skuId ? params.product.skus?.find((s) => s.id === params.skuId) : undefined) ??
-      (params.size
-        ? params.product.skus?.find(
-            (s) => (s.variantId === variant.id || s.variantId === variant.uuid) && s.size === params.size,
-          )
-        : undefined) ??
-      params.product.skus?.find((s) => s.variantId === variant.id || s.variantId === variant.uuid) ??
-      params.product.skus?.[0];
+    const isRemote = Boolean(this.apiClient.canUseRemoteApi && this.apiClient.accessToken());
 
-    const entry = this.adjustVariantStock({ ...params, newQuantity: clampedQty });
-    if (!entry) return null;
-
-    if (
-      delta !== 0 &&
-      this.apiClient.canUseRemoteApi &&
-      this.apiClient.accessToken() &&
-      targetSku
-    ) {
+    if (context.delta !== 0 && isRemote && context.targetSku) {
       this.studioError.set(null);
       try {
-        await this.apiClient.post(
+        const res = await this.apiClient.post<{
+          data?: { skuId?: string; quantity?: number; log?: InventoryLogEntry };
+        }>(
           `/product/${encodeURIComponent(params.product.uuid ?? params.product.id)}/inventory/adjust`,
           {
-            skuId: targetSku.id,
-            delta,
+            skuId: context.targetSku.id,
+            delta: context.delta,
             reason: params.reason,
             note: params.note?.trim() || undefined,
           },
         );
+        if (res?.data?.log) {
+          this.inventoryLogs.update((logs) =>
+            logs.map((l) => (l.id === context.entry.id ? { ...context.entry, ...res.data!.log! } : l)),
+          );
+          this.persist();
+        }
         void this.catalog.refreshFromBackend();
       } catch (err) {
-        this.inventoryApi.setVariantStock?.(
-          params.product.id,
-          variant.id,
-          before.availableQuantity,
-          targetSku.id,
-        );
-        this.inventoryLogs.update((logs) => logs.filter((l) => l.id !== entry.id));
+        this.rollbackLocalStockAdjustment(params, context);
         this.studioError.set(extractHttpErrorMessage(err));
         return null;
       }
     }
 
-    return entry;
+    if (context.clampedQty <= context.threshold) {
+      this.pushNotification({
+        vendorId: params.vendorId,
+        type: 'low_stock',
+        title:
+          context.clampedQty === 0
+            ? `Out of Stock: ${params.product.name}`
+            : `Low Stock Alert: ${params.product.name}`,
+        message: `${context.variant.name} (${context.sku}) now has ${context.clampedQty} unit${context.clampedQty === 1 ? '' : 's'} on hand.`,
+        routeTarget: '/vendor/dashboard/inventory',
+      });
+    }
+
+    return context.entry;
   }
 
   getInventoryLogsForVendor(vendorId: string): InventoryLogEntry[] {
@@ -1327,36 +1370,74 @@ export class VendorStudioStore {
   }
 
   toggleNotificationRead(id: string): void {
+    void this.toggleNotificationReadAsync(id);
+  }
+
+  async toggleNotificationReadAsync(
+    id: string,
+  ): Promise<{ ok: boolean; read?: boolean; error?: string }> {
     const snapshot = [...this.notifications()];
     const target = snapshot.find((n) => n.id === id);
-    if (!target) return;
+    if (!target) return { ok: false, error: 'Notification not found' };
+
     const nextRead = !target.read;
+    this.studioError.set(null);
     this.notifications.update((list) =>
       list.map((n) => (n.id === id ? { ...n, read: nextRead } : n)),
     );
     this.persist();
+
     if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
-      void this.apiClient
-        .patch(`/vendor-studio/notifications/${encodeURIComponent(target.uuid ?? id)}/read`, {
-          read: nextRead,
-        })
-        .catch(() => {
-          this.notifications.set(snapshot);
+      try {
+        const res = await this.apiClient.patch<{ data?: VendorNotification }>(
+          `/vendor-studio/notifications/${encodeURIComponent(target.uuid ?? id)}/read`,
+          { read: nextRead },
+        );
+        if (res?.data) {
+          this.notifications.update((list) =>
+            list.map((n) => (n.id === id ? { ...n, ...res.data! } : n)),
+          );
           this.persist();
-        });
+        }
+      } catch (err) {
+        const msg = extractHttpErrorMessage(err);
+        this.notifications.set(snapshot);
+        this.persist();
+        this.studioError.set(msg);
+        return { ok: false, error: msg };
+      }
     }
+
+    return { ok: true, read: nextRead };
   }
 
   markAllNotificationsRead(vendorId: string): void {
+    void this.markAllNotificationsReadAsync(vendorId);
+  }
+
+  async markAllNotificationsReadAsync(
+    vendorId: string,
+  ): Promise<{ ok: boolean; error?: string }> {
+    const snapshot = [...this.notifications()];
+    this.studioError.set(null);
     this.notifications.update((list) =>
       list.map((n) => (n.vendorId === vendorId ? { ...n, read: true } : n)),
     );
     this.persist();
+
     if (this.apiClient.canUseRemoteApi && this.apiClient.accessToken()) {
-      void this.apiClient
-        .post('/vendor-studio/notifications/read-all', {})
-        .catch(() => undefined);
+      try {
+        await this.apiClient.post('/vendor-studio/notifications/read-all', {});
+      } catch (err) {
+        const msg = extractHttpErrorMessage(err);
+        this.notifications.set(snapshot);
+        this.persist();
+        this.studioError.set(msg);
+        return { ok: false, error: msg };
+      }
     }
+
+    return { ok: true };
   }
 
   // ──────────────────────────────────────────────────────────────────────────

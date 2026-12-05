@@ -15,6 +15,7 @@ import { Public } from '@/decorator/public.decorator';
 import { Roles } from '@/decorator/roles.decorator';
 import { mapCategory } from '@/common/mappers/marketplace.mapper';
 import { isUuid } from '@/utils/deterministic-uuid';
+import { PartialType } from '@nestjs/mapped-types';
 import { IsNumber, IsObject, IsOptional, IsString } from 'class-validator';
 
 export class UpsertCategoryDto {
@@ -60,6 +61,8 @@ export class UpsertCategoryDto {
   @IsObject()
   gatewayCameraTarget?: { x: number; y: number; z: number };
 }
+
+export class UpdateCategoryDto extends PartialType(UpsertCategoryDto) {}
 
 @ApiTags('Categories')
 @Controller('categories')
@@ -121,7 +124,7 @@ export class CategoryController {
   @Roles([UserRole.ADMIN])
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Update a marketplace category (Admin only)' })
-  async update(@Param('id') id: string, @Body() dto: Partial<UpsertCategoryDto>) {
+  async update(@Param('id') id: string, @Body() dto: UpdateCategoryDto) {
     const category = await this.categoryRepo.findOne({
       where: isUuid(id) ? [{ id }] : [{ externalId: id }, { slug: id }],
     });

@@ -347,8 +347,8 @@ export class OutfitLookPanel {
     this.showroom.showToast('Loaded curated studio look');
   }
 
-  protected addSinglePiece(item: HydratedWornSlot): void {
-    const ok = this.tryOn.addGarmentToCart(
+  protected async addSinglePiece(item: HydratedWornSlot): Promise<void> {
+    const ok = await this.tryOn.addGarmentToCartAsync(
       item.garment.id,
       item.entry.variantId,
       item.entry.size,
@@ -356,14 +356,18 @@ export class OutfitLookPanel {
     );
     if (ok) {
       this.showroom.showToast(`Added ${item.product.name} (${item.variant.name}) to bag`);
+    } else {
+      this.showroom.showToast(`Could not add ${item.product.name} to bag`);
     }
   }
 
-  protected addEntireOutfit(): void {
-    const count = this.tryOn.addEntireOutfitToCart();
+  protected async addEntireOutfit(): Promise<void> {
+    const count = await this.tryOn.addEntireOutfitToCartAsync();
     if (count > 0) {
       this.showroom.showToast(`Added ${count} outfit pieces to shopping bag`);
       this.showroom.openCart();
+    } else {
+      this.showroom.showToast('Could not add outfit pieces to shopping bag');
     }
   }
 
