@@ -11,6 +11,7 @@ import { extractHttpErrorMessage } from '../../services/api-client.service';
 import { AuthStore } from '../../services/auth-store';
 import { CartStore } from '../../services/cart-store';
 import { PreferencesService } from '../../services/preferences';
+import { SeoService } from '../../services/seo.service';
 import { ShowroomStore } from '../../services/showroom-store';
 import { UserActivityStore } from '../../services/user-activity';
 import { VendorStudioStore } from '../../services/vendor-studio-store';
@@ -729,6 +730,7 @@ type AccountTab = 'profile' | 'orders' | 'wishlist' | 'addresses';
 })
 export class CustomerAccountPage {
   protected readonly auth = inject(AuthStore);
+  private readonly seo = inject(SeoService);
   protected readonly prefs = inject(PreferencesService);
   protected readonly activity = inject(UserActivityStore);
   private readonly cart = inject(CartStore);
@@ -819,6 +821,12 @@ export class CustomerAccountPage {
   });
 
   constructor() {
+    this.seo.setPageMetadata({
+      title: 'My Account',
+      description: 'Manage your Gebeya 3D customer profile, orders, wishlist, and delivery addresses.',
+      canonicalPath: '/account',
+      robots: 'noindex, nofollow',
+    });
     effect(() => {
       const user = this.auth.currentUser();
       if (!user) return;

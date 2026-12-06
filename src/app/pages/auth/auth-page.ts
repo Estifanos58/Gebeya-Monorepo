@@ -6,6 +6,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 import { AccountRole, SignupRole } from '../../models/platform';
 import { AuthStore, DEMO_CUSTOMER_EMAIL, DEMO_PENDING_VENDOR_EMAIL, DEMO_VENDOR_EMAIL } from '../../services/auth-store';
+import { SeoService } from '../../services/seo.service';
 import { ShowroomStore } from '../../services/showroom-store';
 
 type AuthMode = 'login' | 'signup' | 'forgot';
@@ -462,6 +463,7 @@ type AuthMode = 'login' | 'signup' | 'forgot';
 export class AuthPage {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly seo = inject(SeoService);
   private readonly auth = inject(AuthStore);
   private readonly showroom = inject(ShowroomStore);
 
@@ -487,6 +489,17 @@ export class AuthPage {
   protected readonly showPassword = signal<boolean>(false);
 
   constructor() {
+    effect(() => {
+      const m = this.mode();
+      const title =
+        m === 'signup' ? 'Create Account' : m === 'forgot' ? 'Reset Password' : 'Sign In';
+      this.seo.setPageMetadata({
+        title,
+        description: 'Sign in or create a Gebeya 3D customer or vendor account.',
+        robots: 'noindex, nofollow',
+      });
+    });
+
     effect(() => {
       this.mode();
       this.errorMessage.set(null);

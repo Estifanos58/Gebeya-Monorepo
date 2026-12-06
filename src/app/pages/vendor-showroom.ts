@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
@@ -6,6 +6,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map, startWith } from 'rxjs';
 import { SHOWROOM_TEMPLATE_LABELS } from '../models/marketplace';
 import { CatalogRepository } from '../services/catalog';
+import { SeoService } from '../services/seo.service';
 import { ShowroomStore } from '../services/showroom-store';
 import { ShowroomViewport } from '../showroom/showroom-viewport';
 
@@ -198,6 +199,21 @@ import { ShowroomViewport } from '../showroom/showroom-viewport';
 export class VendorShowroomPage {
   private readonly route = inject(ActivatedRoute);
   private readonly catalog = inject(CatalogRepository);
+  private readonly seo = inject(SeoService);
+
+  constructor() {
+    effect(() => {
+      const v = this.vendor();
+      this.seo.setPageMetadata({
+        title: v ? `${v.name} — 3D Showroom` : '3D Showroom Not Found',
+        description: v
+          ? `Explore ${v.name}'s interactive 3D digital showroom on Gebeya 3D.`
+          : 'The requested 3D showroom could not be found.',
+        canonicalPath: v ? `/stores/${v.slug}/showroom` : undefined,
+        robots: v ? 'noindex, follow' : 'noindex, nofollow',
+      });
+    });
+  }
   protected readonly showroom = inject(ShowroomStore);
 
   private readonly vendorSlug = toSignal(

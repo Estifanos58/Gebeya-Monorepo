@@ -17,6 +17,10 @@ export const serverRoutes: ServerRoute[] = [
     renderMode: RenderMode.Prerender,
   },
   {
+    path: 'asset-credits',
+    renderMode: RenderMode.Prerender,
+  },
+  {
     path: 'categories/:categorySlug',
     renderMode: RenderMode.Prerender,
     getPrerenderParams: async () =>

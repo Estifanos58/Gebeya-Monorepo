@@ -7,6 +7,7 @@ import { CatalogRepository } from '../services/catalog';
 import { INVENTORY_API } from '../services/marketplace-api';
 import { MarketplaceEngagementStore } from '../services/marketplace-engagement';
 import { PreferencesService } from '../services/preferences';
+import { SeoService } from '../services/seo.service';
 import { ShowroomStore } from '../services/showroom-store';
 
 @Component({
@@ -299,6 +300,16 @@ import { ShowroomStore } from '../services/showroom-store';
 export class ComparePage {
   protected readonly engagement = inject(MarketplaceEngagementStore);
   protected readonly prefs = inject(PreferencesService);
+  private readonly seo = inject(SeoService);
+
+  constructor() {
+    this.seo.setPageMetadata({
+      title: 'Compare Pieces',
+      description: 'Side-by-side comparison of luxury products on Gebeya 3D.',
+      canonicalPath: '/compare',
+      robots: 'noindex, follow',
+    });
+  }
   private readonly catalog = inject(CatalogRepository);
   private readonly inventoryApi = inject(INVENTORY_API);
   private readonly cart = inject(CartStore);

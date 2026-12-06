@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { ProductCard } from '../components/product-card';
 import { VendorCard } from '../components/vendor-card';
 import { CatalogRepository } from '../services/catalog';
+import { SeoService } from '../services/seo.service';
 import { ShowroomStore } from '../services/showroom-store';
 import { ShowroomViewport } from '../showroom/showroom-viewport';
 
@@ -160,7 +161,35 @@ import { ShowroomViewport } from '../showroom/showroom-viewport';
 })
 export class HomeAtriumPage {
   private readonly catalog = inject(CatalogRepository);
+  private readonly seo = inject(SeoService);
   protected readonly showroom = inject(ShowroomStore);
+
+  constructor() {
+    const origin = this.seo.resolveOrigin();
+    this.seo.setPageMetadata({
+      title: 'Gebeya 3D — Interactive Luxury Showroom',
+      rawTitle: true,
+      description:
+        'Explore Gebeya 3D, an interactive multi-vendor luxury showroom marketplace featuring 3D storefronts, virtual try-on, apparel, leather goods, footwear, and fine jewelry.',
+      canonicalPath: '/',
+      robots: 'index, follow',
+      jsonLd: [
+        {
+          '@type': 'Organization',
+          name: 'Gebeya 3D',
+          url: origin,
+          logo: `${origin}/icon-512.png`,
+        },
+        {
+          '@type': 'WebSite',
+          name: 'Gebeya 3D',
+          url: origin,
+          description:
+            'A 3D multi-vendor marketplace for discovering, exploring, and shopping products through immersive digital storefronts.',
+        },
+      ],
+    });
+  }
 
   protected readonly vendorCount = computed(() => this.catalog.getVendorCount());
   protected readonly productCount = computed(() => this.catalog.getProductCount());

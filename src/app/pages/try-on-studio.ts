@@ -28,6 +28,7 @@ import {
 } from '../models/try-on';
 import { ModelPhotoCatalogService } from '../services/model-photo-catalog';
 import { PreferencesService } from '../services/preferences';
+import { SeoService } from '../services/seo.service';
 import { ShowroomStore } from '../services/showroom-store';
 import { DeepLinkResult, HydratedWearable, TryOnStore } from '../services/tryon-store';
 
@@ -772,6 +773,7 @@ const SHOE_WIDTH_OPTIONS: readonly { id: ShoeWidth; label: string }[] = [
 })
 export class TryOnStudioPage {
   private readonly route = inject(ActivatedRoute);
+  private readonly seo = inject(SeoService);
   protected readonly tryOn = inject(TryOnStore);
   protected readonly modelPhotos = inject(ModelPhotoCatalogService);
   protected readonly prefs = inject(PreferencesService);
@@ -826,6 +828,12 @@ export class TryOnStudioPage {
   });
 
   constructor() {
+    this.seo.setPageMetadata({
+      title: '3D Virtual Try-On Studio',
+      description: 'Preview luxury apparel, footwear, and accessories in the Gebeya 3D Virtual Try-On Studio.',
+      canonicalPath: '/try-on',
+      robots: 'noindex, follow',
+    });
     effect(() => {
       const q = this.searchValue();
       untracked(() => this.tryOn.setSearchQuery(q));

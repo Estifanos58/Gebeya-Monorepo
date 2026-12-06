@@ -5,6 +5,7 @@ import { ApiEnvelope } from '../../models/api-contracts';
 import { ORDER_STATUS_LABELS, OrderFulfillmentStatus, VendorOrderSlice } from '../../models/platform';
 import { ApiClientService, extractHttpErrorMessage } from '../../services/api-client.service';
 import { AuthStore } from '../../services/auth-store';
+import { SeoService } from '../../services/seo.service';
 import { ShowroomStore } from '../../services/showroom-store';
 
 @Component({
@@ -114,6 +115,16 @@ import { ShowroomStore } from '../../services/showroom-store';
 export class DeliveryPortalPage implements OnInit {
   private readonly api = inject(ApiClientService);
   private readonly auth = inject(AuthStore);
+  private readonly seo = inject(SeoService);
+
+  constructor() {
+    this.seo.setPageMetadata({
+      title: 'Delivery Courier Portal',
+      description: 'Gebeya 3D courier shipment management portal.',
+      canonicalPath: '/delivery',
+      robots: 'noindex, nofollow',
+    });
+  }
   private readonly showroom = inject(ShowroomStore);
   private readonly router = inject(Router);
 

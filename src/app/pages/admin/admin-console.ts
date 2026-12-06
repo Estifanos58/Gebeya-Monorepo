@@ -11,6 +11,7 @@ import { CategoryDefinition, Vendor } from '../../models/marketplace';
 import { AuthUser, VendorApplication } from '../../models/platform';
 import { ApiClientService, extractHttpErrorMessage } from '../../services/api-client.service';
 import { AuthStore } from '../../services/auth-store';
+import { SeoService } from '../../services/seo.service';
 import { ShowroomStore } from '../../services/showroom-store';
 
 type AdminTab = 'applications' | 'users' | 'stores' | 'categories' | 'activities';
@@ -357,6 +358,16 @@ interface AdminActivityLog {
 export class AdminConsolePage implements OnInit {
   private readonly api = inject(ApiClientService);
   private readonly auth = inject(AuthStore);
+  private readonly seo = inject(SeoService);
+
+  constructor() {
+    this.seo.setPageMetadata({
+      title: 'Admin Console',
+      description: 'Gebeya 3D platform administration console.',
+      canonicalPath: '/admin',
+      robots: 'noindex, nofollow',
+    });
+  }
   private readonly showroom = inject(ShowroomStore);
   private readonly router = inject(Router);
 
