@@ -92,7 +92,7 @@ export class OrderService {
       const skuIds = [...new Set(cart.cartItems.map((i) => i.productSku.id))].sort();
       const lockedSkus = await txSkuRepo
         .createQueryBuilder('sku')
-        .setLock('pessimistic_write')
+        .setLock('pessimistic_write', undefined, ['sku'])
         .leftJoinAndSelect('sku.product', 'product')
         .leftJoinAndSelect('product.store', 'store')
         .leftJoinAndSelect('sku.variant', 'variant')

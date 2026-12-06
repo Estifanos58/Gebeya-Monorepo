@@ -466,17 +466,24 @@ export class CartStore {
 
       const orderKey = record.uuid ?? record.orderNumber;
       const userKey = this.auth.currentUser()?.id ?? 'user';
+      const selectedGateway: 'chapa' | 'stripe' =
+        details?.paymentGateway === 'stripe' ? 'stripe' : 'chapa';
       let paymentUrl: string | undefined;
       let txRef: string | undefined;
+      let resolvedGateway: 'chapa' | 'stripe' = selectedGateway;
       let paymentInitError: string | undefined;
 
       try {
-        const payRes = await this.apiClient.post<PaymentResponse>('/payment/chapa/initialize', {
+        const payRes = await this.apiClient.post<PaymentResponse>('/payment/initialize', {
           orderId: orderKey,
-          idempotencyKey: `chk-${userKey}-${orderKey}`,
+          gateway: selectedGateway,
+          idempotencyKey: `chk-${userKey}-${orderKey}-${selectedGateway}`,
         });
         paymentUrl = payRes.data?.paymentUrl;
         txRef = payRes.data?.reference;
+        if (payRes.data?.gateway === 'stripe' || payRes.data?.gateway === 'chapa') {
+          resolvedGateway = payRes.data.gateway;
+        }
       } catch (payErr) {
         paymentInitError = extractHttpErrorMessage(payErr);
         this.checkoutError.set(paymentInitError);
@@ -500,6 +507,7 @@ export class CartStore {
         isSimulated: Boolean(record.isSimulated),
         paymentStatus: record.paymentStatus ?? 'pending',
         paymentUrl,
+        paymentGateway: resolvedGateway,
         txRef,
       };
 
@@ -520,31 +528,36 @@ export class CartStore {
 
   async retryOrderPayment(
     orderKey: string,
+    gateway: 'chapa' | 'stripe' = 'chapa',
   ): Promise<{ paymentUrl?: string; txRef?: string; error?: string }> {
     if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken()) {
       return { error: 'Please sign in to retry payment.' };
     }
     this.checkoutError.set(null);
     try {
-      const payRes = await this.apiClient.post<PaymentResponse>('/payment/chapa/initialize', {
+      const payRes = await this.apiClient.post<PaymentResponse>('/payment/initialize', {
         orderId: orderKey,
-        idempotencyKey: `retry-${orderKey}-${Date.now()}`,
+        gateway,
+        idempotencyKey: `retry-${orderKey}-${gateway}-${Date.now()}`,
       });
       const paymentUrl = payRes.data?.paymentUrl;
       const txRef = payRes.data?.reference;
+      const resolvedGateway: 'chapa' | 'stripe' =
+        payRes.data?.gateway === 'stripe' ? 'stripe' : gateway;
       const cur = this.lastOrder();
       if (cur && (cur.uuid === orderKey || cur.orderNumber === orderKey || cur.id === orderKey)) {
         this.lastOrder.set({
           ...cur,
           paymentStatus: 'pending',
           paymentUrl,
+          paymentGateway: resolvedGateway,
           txRef,
         });
       }
       this.orderHistory.update((list) =>
         list.map((o) =>
           o.uuid === orderKey || o.orderNumber === orderKey || o.id === orderKey
-            ? { ...o, paymentStatus: 'pending', paymentUrl, txRef }
+            ? { ...o, paymentStatus: 'pending', paymentUrl, paymentGateway: resolvedGateway, txRef }
             : o,
         ),
       );
@@ -556,10 +569,14 @@ export class CartStore {
     }
   }
 
-  async verifyPayment(txRef: string): Promise<PaymentResponse['data'] | null> {
+  async verifyPayment(
+    txRef: string,
+    sessionId?: string,
+  ): Promise<PaymentResponse['data'] | null> {
     if (!this.apiClient.canUseRemoteApi || !this.apiClient.accessToken()) return null;
-    const res = await this.apiClient.post<PaymentResponse>('/payment/chapa/verify', {
+    const res = await this.apiClient.post<PaymentResponse>('/payment/verify', {
       tx_ref: txRef,
+      ...(sessionId ? { session_id: sessionId } : {}),
     });
     const payment = res?.data ?? null;
     if (payment) {

@@ -1,8 +1,9 @@
 import { Body, Controller, ForbiddenException, Get, Headers, Param, Post, Query, Req, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Request, Response } from 'express';
-import { IsIn, IsOptional, IsString } from 'class-validator';
+import { IsEnum, IsIn, IsOptional, IsString } from 'class-validator';
 import { Public } from '@/decorator/public.decorator';
+import { PaymentGateway } from '@/entities';
 import { PaymentService } from './payment.service';
 
 class InitializePaymentBodyDto {
@@ -12,11 +13,19 @@ class InitializePaymentBodyDto {
   @IsOptional()
   @IsString()
   idempotencyKey?: string;
+
+  @IsOptional()
+  @IsEnum(PaymentGateway)
+  gateway?: PaymentGateway;
 }
 
 class VerifyPaymentBodyDto {
   @IsString()
   tx_ref: string;
+
+  @IsOptional()
+  @IsString()
+  session_id?: string;
 }
 
 class CompleteMockCheckoutDto {
@@ -30,6 +39,28 @@ class CompleteMockCheckoutDto {
 export class PaymentController {
   constructor(private readonly paymentService: PaymentService) {}
 
+  @Post('initialize')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Initialize payment for a customer order via Chapa (default) or Stripe' })
+  async initializeUnifiedPayment(
+    @Body() body: InitializePaymentBodyDto,
+    @Req() req: Request,
+  ) {
+    return this.paymentService.initializePayment(req.user!, body);
+  }
+
+  @Post('verify')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Verify a payment transaction across Chapa or Stripe' })
+  async verifyUnifiedPayment(@Body() body: VerifyPaymentBodyDto, @Req() req: Request) {
+    return this.paymentService.verifyPayment(
+      body.tx_ref,
+      req.userId!,
+      req.userRole!,
+      body.session_id,
+    );
+  }
+
   @Post('chapa/initialize')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Initialize payment for a customer order (server-computed amount)' })
@@ -37,7 +68,49 @@ export class PaymentController {
     @Body() body: InitializePaymentBodyDto,
     @Req() req: Request,
   ) {
-    return this.paymentService.initializePayment(req.user!, body);
+    return this.paymentService.initializePayment(req.user!, {
+      ...body,
+      gateway: body.gateway ?? PaymentGateway.CHAPA,
+    });
+  }
+
+  @Post('stripe/initialize')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Initialize a Stripe Checkout Session for a customer order' })
+  async initializeStripePayment(
+    @Body() body: InitializePaymentBodyDto,
+    @Req() req: Request,
+  ) {
+    return this.paymentService.initializePayment(req.user!, {
+      ...body,
+      gateway: PaymentGateway.STRIPE,
+    });
+  }
+
+  @Public()
+  @Post('stripe/webhook')
+  @ApiOperation({ summary: 'Stripe payment webhook with signature verification and idempotency' })
+  async handleStripeWebhook(
+    @Req() req: Request & { rawBody?: Buffer },
+    @Headers('stripe-signature') stripeSig?: string,
+  ) {
+    const rawBody = req.rawBody
+      ? req.rawBody.toString('utf8')
+      : JSON.stringify(req.body ?? {});
+    this.paymentService.verifyStripeWebhookSignature(rawBody, stripeSig);
+    return this.paymentService.handleStripeWebhook(req.body);
+  }
+
+  @Post('stripe/verify')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Verify a Stripe Checkout Session transaction (owner or admin)' })
+  async verifyStripePayment(@Body() body: VerifyPaymentBodyDto, @Req() req: Request) {
+    return this.paymentService.verifyPayment(
+      body.tx_ref,
+      req.userId!,
+      req.userRole!,
+      body.session_id,
+    );
   }
 
   @Public()
@@ -97,7 +170,7 @@ export class PaymentController {
 </head>
 <body>
   <div class="card">
-    <p style="font-size:11px;text-transform:uppercase;letter-spacing:0.18em;color:#B08948;margin:0 0 6px;">Development Mock Gateway</p>
+    <p style="font-size:11px;text-transform:uppercase;letter-spacing:0.18em;color:#B08948;margin:0 0 6px;">Development Mock Gateway · ${payment.gateway.toUpperCase()}</p>
     <h1>Gebeya Checkout</h1>
     <p class="meta">Reference: <strong>${payment.reference}</strong> · Status: <strong>${payment.status}</strong></p>
     <div class="amount">${payment.currency} ${payment.amount.toFixed(2)}</div>

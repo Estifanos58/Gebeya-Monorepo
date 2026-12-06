@@ -769,7 +769,7 @@ export class ProductService {
 
       const sku = await txSkuRepo
         .createQueryBuilder('sku')
-        .setLock('pessimistic_write')
+        .setLock('pessimistic_write', undefined, ['sku'])
         .leftJoinAndSelect('sku.variant', 'variant')
         .where('sku.id = :skuId', { skuId: payload.skuId })
         .andWhere('sku.product_id = :productId', { productId: product.id })

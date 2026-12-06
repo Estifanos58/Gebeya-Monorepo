@@ -471,6 +471,7 @@ export interface CheckoutShippingDetails {
   phone?: string;
   contactInfo?: string;
   deliveryNotes?: string;
+  paymentGateway?: 'chapa' | 'stripe';
 }
 
 export interface MockOrder {
@@ -492,6 +493,7 @@ export interface MockOrder {
   isSimulated: boolean;
   paymentStatus: 'pending' | 'paid' | 'failed' | 'refunded' | 'simulated_no_charge';
   paymentUrl?: string;
+  paymentGateway?: 'chapa' | 'stripe';
   txRef?: string;
 }
 

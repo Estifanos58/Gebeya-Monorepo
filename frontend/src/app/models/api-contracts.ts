@@ -303,13 +303,17 @@ export interface UpdateVendorOrderStatusRequest {
 export type CustomerOrderResponse = ApiEnvelope<CustomerOrderRecord>;
 export type VendorOrdersResponse = ApiEnvelope<VendorOrderSlice[]>;
 
+export type CheckoutPaymentGateway = 'chapa' | 'stripe';
+
 export interface InitializePaymentRequest {
   orderId: string;
   idempotencyKey?: string;
+  gateway?: CheckoutPaymentGateway;
 }
 
 export interface VerifyPaymentRequest {
   tx_ref: string;
+  session_id?: string;
 }
 
 export interface PaymentRecord {
