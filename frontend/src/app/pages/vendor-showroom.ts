@@ -92,7 +92,7 @@ import { ShowroomViewport } from '../showroom/showroom-viewport';
           >
             <div class="flex items-center justify-between border-b border-[#171513]/10 px-4 py-3">
               <span class="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#686259]">
-                Switch 3D Showroom ({{ filteredShowrooms().length }}/{{ totalVendors }})
+                Switch 3D Showroom ({{ filteredShowrooms().length }}/{{ totalVendors() }})
               </span>
               <button
                 type="button"
@@ -115,7 +115,7 @@ import { ShowroomViewport } from '../showroom/showroom-viewport';
                 <input
                   type="search"
                   [formControl]="switcherSearchControl"
-                  placeholder="Filter {{ totalVendors }} houses by name or city..."
+                  placeholder="Filter {{ totalVendors() }} houses by name or city..."
                   aria-label="Filter vendor showrooms"
                   class="h-9 w-full rounded-xl border border-[#171513]/15 bg-[#FAF8F5] pl-8 pr-3 text-xs text-[#171513] placeholder:text-[#8A8277] focus:border-[#B08948] focus:outline-none"
                 />
@@ -167,7 +167,7 @@ import { ShowroomViewport } from '../showroom/showroom-viewport';
                 (click)="switcherOpen.set(false)"
                 class="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#947034] hover:text-[#171513]"
               >
-                Browse Full Directory ({{ totalVendors }} Houses) →
+                Browse Full Directory ({{ totalVendors() }} Houses) →
               </a>
             </div>
           </aside>
@@ -206,7 +206,7 @@ export class VendorShowroomPage {
   );
 
   protected readonly switcherOpen = signal(false);
-  protected readonly totalVendors = this.catalog.getVendorCount();
+  protected readonly totalVendors = computed(() => this.catalog.getVendorCount());
   protected readonly switcherSearchControl = new FormControl('', { nonNullable: true });
 
   protected readonly switcherQuery = toSignal(

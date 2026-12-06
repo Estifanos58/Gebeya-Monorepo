@@ -19,9 +19,9 @@
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "typeorm": "ts-node -r tsconfig-paths/register ./node_modules/typeorm/cli.js -d src/database/data-source.ts",
-    "migration:run": "npm run typeorm -- migration:run",
-    "migration:revert": "npm run typeorm -- migration:revert",
-    "migration:show": "npm run typeorm -- migration:show",
+    "migration:run": "pnpm run typeorm migration:run",
+    "migration:revert": "pnpm run typeorm migration:revert",
+    "migration:show": "pnpm run typeorm migration:show",
     "seed:export-fixtures": "ts-node -r tsconfig-paths/register src/database/seeds/export-frontend-fixtures.ts",
     "seed:demo": "ts-node -r tsconfig-paths/register src/database/seeds/seed-demo.ts"
   },
@@ -101,5 +101,9 @@
       "^src/(.*)$": "<rootDir>/$1",
       "^@/(.*)$": "<rootDir>/$1"
     }
+  },
+  "allowScripts": {
+    "bcrypt@6.0.0": true,
+    "@swc/core@1.12.11": true
   }
 }

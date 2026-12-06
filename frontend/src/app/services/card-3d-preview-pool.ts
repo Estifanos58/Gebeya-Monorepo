@@ -50,9 +50,11 @@ export interface Card3dPreviewPoolStats {
 
 const DESKTOP_MAX_CONCURRENT_LOADS = 3;
 const MOBILE_MAX_CONCURRENT_LOADS = 2;
-const DESKTOP_MAX_RENDERS_PER_FRAME = 6;
-const MOBILE_MAX_RENDERS_PER_FRAME = 4;
-const TARGET_FRAME_INTERVAL_MS = 1000 / 24;
+const DESKTOP_MAX_RENDERS_PER_FRAME = 2;
+const MOBILE_MAX_RENDERS_PER_FRAME = 1;
+const BASE_FRAME_INTERVAL_MS = 1000 / 18;
+const SLOW_FRAME_THRESHOLD_MS = 28;
+const SLOW_FRAME_INTERVAL_MS = 220;
 
 /**
  * Shared singleton WebGL preview pool for auto-rotating 3D product cards on category pages.
@@ -82,6 +84,7 @@ export class Card3dPreviewPool implements OnDestroy {
   private rafId: number | null = null;
   private lastTickMs = 0;
   private lastRenderMs = 0;
+  private adaptiveFrameIntervalMs = BASE_FRAME_INTERVAL_MS;
   private isTabHidden = false;
   private contextLost = false;
   private prefersReducedMotion = false;
@@ -91,8 +94,8 @@ export class Card3dPreviewPool implements OnDestroy {
   private readonly onContextLostBound: (e: Event) => void;
   private readonly onContextRestoredBound: () => void;
 
-  private readonly renderWidth = 420;
-  private readonly renderHeight = 315;
+  private readonly renderWidth = 320;
+  private readonly renderHeight = 240;
 
   constructor() {
     this.onVisibilityBound = () => {
@@ -270,7 +273,9 @@ export class Card3dPreviewPool implements OnDestroy {
         if (!item.renderedOnce) {
           this.renderSingleItem(item, 0);
         }
-        this.ensureLoop();
+        if (item.hovered) {
+          this.ensureLoop();
+        }
       }
     } else {
       // Cancel queued (not yet started) loads when a card scrolls away before starting
@@ -278,7 +283,7 @@ export class Card3dPreviewPool implements OnDestroy {
         this.removeFromQueue(item.id);
         item.loadState = 'idle';
       }
-      if (!this.hasVisibleLoadedItems()) {
+      if (!this.hasActiveAnimatingItems()) {
         this.stopLoop();
       }
     }
@@ -288,8 +293,10 @@ export class Card3dPreviewPool implements OnDestroy {
     const item = this.items.get(id);
     if (!item) return;
     item.hovered = hovered;
-    if (!hovered && item.visible && item.scene) {
+    if (hovered && item.visible && item.scene) {
       this.ensureLoop();
+    } else if (!this.hasActiveAnimatingItems()) {
+      this.stopLoop();
     }
   }
 
@@ -327,7 +334,7 @@ export class Card3dPreviewPool implements OnDestroy {
       this.stopLoop();
       // Release unused cached geometries/textures when leaving a category grid
       this.assetLoader.evictUnused(false);
-    } else if (!this.hasVisibleLoadedItems()) {
+    } else if (!this.hasActiveAnimatingItems()) {
       this.stopLoop();
     }
   }
@@ -481,7 +488,9 @@ export class Card3dPreviewPool implements OnDestroy {
         this.renderSingleItem(item, 0);
       }
       item.onReady?.();
-      this.ensureLoop();
+      if (item.hovered) {
+        this.ensureLoop();
+      }
     } catch (err) {
       item.abortController = null;
       if ((err as Error)?.name === 'AbortError' || item.disposed) {
@@ -498,8 +507,8 @@ export class Card3dPreviewPool implements OnDestroy {
   private renderSingleItem(item: ActivePreviewItem, dt: number): void {
     if (!this.renderer || !this.camera || !item.scene || !item.ctx2d) return;
 
-    if (!item.hovered && !this.prefersReducedMotion) {
-      item.yaw += dt * 0.68;
+    if (item.hovered && !this.prefersReducedMotion) {
+      item.yaw += dt * 0.9;
     }
 
     const pivot = item.scene.getObjectByName('CardTurntablePivot');
@@ -522,9 +531,9 @@ export class Card3dPreviewPool implements OnDestroy {
     item.renderedOnce = true;
   }
 
-  private hasVisibleLoadedItems(): boolean {
+  private hasActiveAnimatingItems(): boolean {
     for (const item of this.items.values()) {
-      if (item.visible && item.scene) return true;
+      if (item.visible && item.scene && item.hovered) return true;
     }
     return false;
   }
@@ -542,7 +551,7 @@ export class Card3dPreviewPool implements OnDestroy {
       this.isTabHidden ||
       this.contextLost ||
       this.prefersReducedMotion ||
-      !this.hasVisibleLoadedItems()
+      !this.hasActiveAnimatingItems()
     ) {
       return;
     }
@@ -554,39 +563,44 @@ export class Card3dPreviewPool implements OnDestroy {
     this.rafId = null;
     if (this.isTabHidden || this.contextLost || this.items.size === 0) return;
 
-    // Throttle card turntables to ~24fps to protect main-thread responsiveness
-    if (this.lastRenderMs > 0 && nowMs - this.lastRenderMs < TARGET_FRAME_INTERVAL_MS) {
-      if (!this.prefersReducedMotion && this.hasVisibleLoadedItems()) {
+    // Throttle card turntables and adaptively back off if WebGL->2D readback is slow
+    if (this.lastRenderMs > 0 && nowMs - this.lastRenderMs < this.adaptiveFrameIntervalMs) {
+      if (!this.prefersReducedMotion && this.hasActiveAnimatingItems()) {
         this.rafId = requestAnimationFrame(this.tick);
       }
       return;
     }
 
-    const dt = Math.min(Math.max((nowMs - this.lastTickMs) / 1000, 0), 0.1);
+    const dt = Math.min(Math.max((nowMs - this.lastTickMs) / 1000, 0), 0.15);
     this.lastTickMs = nowMs;
     this.lastRenderMs = nowMs;
 
-    const visibleLoaded: ActivePreviewItem[] = [];
+    const animatingItems: ActivePreviewItem[] = [];
     for (const item of this.items.values()) {
-      if (item.visible && item.scene) {
-        visibleLoaded.push(item);
+      if (item.visible && item.scene && item.hovered) {
+        animatingItems.push(item);
       }
     }
 
-    if (visibleLoaded.length === 0) return;
+    if (animatingItems.length === 0) return;
 
-    // Round-robin budget cap so large grids never stall a single frame
-    const budget = Math.min(visibleLoaded.length, this.maxRendersPerFrame());
+    const renderStart = performance.now();
+    const maxBudget = this.adaptiveFrameIntervalMs > BASE_FRAME_INTERVAL_MS ? 1 : this.maxRendersPerFrame();
+    const budget = Math.min(animatingItems.length, maxBudget);
     for (let i = 0; i < budget; i++) {
-      const idx = (this.renderCursor + i) % visibleLoaded.length;
-      const item = visibleLoaded[idx];
+      const idx = (this.renderCursor + i) % animatingItems.length;
+      const item = animatingItems[idx];
       if (!this.prefersReducedMotion || !item.renderedOnce) {
         this.renderSingleItem(item, dt);
       }
     }
-    this.renderCursor = (this.renderCursor + budget) % visibleLoaded.length;
+    this.renderCursor = (this.renderCursor + budget) % animatingItems.length;
 
-    if (!this.prefersReducedMotion) {
+    const renderElapsed = performance.now() - renderStart;
+    this.adaptiveFrameIntervalMs =
+      renderElapsed > SLOW_FRAME_THRESHOLD_MS ? SLOW_FRAME_INTERVAL_MS : BASE_FRAME_INTERVAL_MS;
+
+    if (!this.prefersReducedMotion && this.hasActiveAnimatingItems()) {
       this.rafId = requestAnimationFrame(this.tick);
     }
   };

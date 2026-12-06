@@ -43,14 +43,14 @@ import { ProductCard } from './product-card';
                 class="inline-flex items-center gap-2 rounded-xl bg-[#171513] px-4 py-2.5 text-xs font-medium uppercase tracking-[0.12em] text-[#FAF8F5]"
               >
                 <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">storefront</mat-icon>
-                <span>Explore All {{ vendorCount }} Vendors</span>
+                <span>Explore All {{ vendorCount() }} Vendors</span>
               </a>
             }
           </div>
 
           @if (!vendor()) {
             <div class="mt-6 flex flex-wrap gap-2 border-t border-[#171513]/10 pt-5">
-              @for (summary of categorySummaries; track summary.category.slug) {
+              @for (summary of categorySummaries(); track summary.category.slug) {
                 <a
                   [routerLink]="['/categories', summary.category.slug]"
                   class="inline-flex items-center gap-2 rounded-xl border border-[#171513]/12 bg-[#F4F1EC] px-3.5 py-2 text-xs font-medium text-[#171513] hover:border-[#B08948]"
@@ -84,8 +84,8 @@ export class WebglFallback {
 
   readonly vendor = input<Vendor | null>(null);
 
-  protected readonly categorySummaries = this.catalog.getCategorySummaries();
-  protected readonly vendorCount = this.catalog.getVendorCount();
+  protected readonly categorySummaries = computed(() => this.catalog.getCategorySummaries());
+  protected readonly vendorCount = computed(() => this.catalog.getVendorCount());
 
   protected readonly displayProducts = computed(() => {
     const house = this.vendor();
