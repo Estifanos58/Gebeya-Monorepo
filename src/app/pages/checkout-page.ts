@@ -161,7 +161,7 @@ import { PreferencesService } from '../services/preferences';
                   @if (receipt.paymentStatus === 'failed') {
                     The previous payment attempt failed. Start a fresh payment session for this order.
                   } @else if (receipt.paymentUrl) {
-                    Complete your payment via the Chapa gateway to confirm settlement.
+                    Complete your payment via the {{ receipt.paymentGateway === 'stripe' ? 'Stripe' : 'Chapa' }} gateway to confirm settlement.
                   } @else {
                     Payment gateway initialization did not complete. Retry initializing payment for this order.
                   }
@@ -373,6 +373,59 @@ import { PreferencesService } from '../services/preferences';
                 ></textarea>
               </div>
 
+              <div>
+                <p class="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#686259]">
+                  Payment Gateway
+                </p>
+                <div class="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label
+                    class="flex items-start gap-3 rounded-2xl border p-3.5 cursor-pointer transition-colors"
+                    [class.border-[#B08948]]="checkoutForm.controls.paymentGateway.value === 'chapa'"
+                    [class.bg-[#FAF8F5]]="checkoutForm.controls.paymentGateway.value === 'chapa'"
+                    [class.border-[#171513]/15]="checkoutForm.controls.paymentGateway.value !== 'chapa'"
+                    [class.bg-[#F4F1EC]]="checkoutForm.controls.paymentGateway.value !== 'chapa'"
+                  >
+                    <input
+                      type="radio"
+                      formControlName="paymentGateway"
+                      value="chapa"
+                      class="mt-0.5 accent-[#171513]"
+                    />
+                    <span class="block">
+                      <span class="block text-xs font-semibold uppercase tracking-[0.12em] text-[#171513]">
+                        Chapa (Default)
+                      </span>
+                      <span class="mt-0.5 block text-[11px] text-[#686259]">
+                        Telebirr, CBE Birr, local bank &amp; cards via Chapa.
+                      </span>
+                    </span>
+                  </label>
+
+                  <label
+                    class="flex items-start gap-3 rounded-2xl border p-3.5 cursor-pointer transition-colors"
+                    [class.border-[#B08948]]="checkoutForm.controls.paymentGateway.value === 'stripe'"
+                    [class.bg-[#FAF8F5]]="checkoutForm.controls.paymentGateway.value === 'stripe'"
+                    [class.border-[#171513]/15]="checkoutForm.controls.paymentGateway.value !== 'stripe'"
+                    [class.bg-[#F4F1EC]]="checkoutForm.controls.paymentGateway.value !== 'stripe'"
+                  >
+                    <input
+                      type="radio"
+                      formControlName="paymentGateway"
+                      value="stripe"
+                      class="mt-0.5 accent-[#171513]"
+                    />
+                    <span class="block">
+                      <span class="block text-xs font-semibold uppercase tracking-[0.12em] text-[#171513]">
+                        Stripe (Optional)
+                      </span>
+                      <span class="mt-0.5 block text-[11px] text-[#686259]">
+                        International Visa, Mastercard &amp; Apple Pay via Stripe.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              </div>
+
               <div
                 class="rounded-2xl border border-[#B08948]/35 bg-[#F4F1EC] p-4 text-xs text-[#524C44]"
                 role="note"
@@ -492,6 +545,7 @@ export class CheckoutPage implements OnInit {
       },
     ),
     deliveryNotes: new FormControl<string>('', { nonNullable: true }),
+    paymentGateway: new FormControl<'chapa' | 'stripe'>('chapa', { nonNullable: true }),
   });
 
   constructor() {
@@ -513,11 +567,12 @@ export class CheckoutPage implements OnInit {
 
   ngOnInit(): void {
     const txRef = this.route.snapshot.queryParamMap.get('tx_ref');
+    const sessionId = this.route.snapshot.queryParamMap.get('session_id') ?? undefined;
     if (txRef) {
       this.verifyingPayment.set(true);
       this.paymentVerifyError.set(null);
       void this.cart
-        .verifyPayment(txRef)
+        .verifyPayment(txRef, sessionId)
         .then((payment) => {
           const order = this.cart.lastOrder();
           if (payment && order) {
@@ -561,6 +616,7 @@ export class CheckoutPage implements OnInit {
       phone: raw.phone,
       contactInfo: raw.phone,
       deliveryNotes: raw.deliveryNotes,
+      paymentGateway: raw.paymentGateway,
     });
     if (res.order) {
       this.confirmedOrder.set(res.order);
@@ -569,7 +625,10 @@ export class CheckoutPage implements OnInit {
 
   protected async retryPayment(receipt: MockOrder): Promise<void> {
     const orderKey = receipt.uuid ?? receipt.orderNumber;
-    const res = await this.cart.retryOrderPayment(orderKey);
+    const res = await this.cart.retryOrderPayment(
+      orderKey,
+      receipt.paymentGateway ?? 'chapa',
+    );
     const updated = this.cart.lastOrder();
     if (updated) {
       this.confirmedOrder.set(updated);
