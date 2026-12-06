@@ -128,7 +128,7 @@ import { ShowroomStore } from '../services/showroom-store';
                       (click)="showroom.closeSearch()"
                       class="text-[11px] font-medium text-[#947034] hover:underline"
                     >
-                      All {{ totalVendors }} houses
+                      All {{ totalVendors() }} houses
                     </a>
                   </div>
                   <div class="space-y-1.5">
@@ -239,7 +239,7 @@ export class GlobalSearch {
 
   protected readonly queryControl = new FormControl('', { nonNullable: true });
   protected readonly queryText = signal('');
-  protected readonly totalVendors = this.catalog.getVendorCount();
+  protected readonly totalVendors = computed(() => this.catalog.getVendorCount());
 
   protected readonly results = computed(() =>
     this.catalog.searchSuggestions(this.queryText()),

@@ -151,7 +151,14 @@ export class CatalogRepository {
       this.version.update((v) => v + 1);
       this.remoteLoaded.set(true);
     } catch {
-      // Keep current remote state if backend is temporarily unreachable (do not fall back to mock products)
+      // Fall back to local catalog when initial remote fetch fails (e.g. backend offline)
+      if (!this.remoteLoaded() && this.baseVendors.length === 0 && this.baseProducts.length === 0) {
+        this.baseVendors = this.catalogApi.getVendors();
+        this.baseProducts = this.catalogApi.getProducts();
+        this.hydrateOverlay();
+        this.rebuildIndexes();
+        this.version.update((v) => v + 1);
+      }
     } finally {
       this.isRemoteLoading.set(false);
     }

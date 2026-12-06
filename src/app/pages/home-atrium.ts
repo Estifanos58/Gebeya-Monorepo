@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
 import { ProductCard } from '../components/product-card';
@@ -25,7 +25,7 @@ import { ShowroomViewport } from '../showroom/showroom-viewport';
           class="pointer-events-none absolute top-5 left-4 sm:left-8 z-20 max-w-sm rounded-2xl border border-[#171513]/12 bg-[#FAF8F5]/95 p-4 sm:p-5 shadow-md"
         >
           <p class="text-[10px] font-semibold uppercase tracking-[0.22em] text-[#B08948]">
-            Gebeya Grand Atrium · {{ vendorCount }} Independent Houses
+            Gebeya Grand Atrium · {{ vendorCount() }} Independent Houses
           </p>
           <h1 class="mt-1 font-display text-2xl sm:text-3xl font-medium leading-tight text-[#171513]">
             Explore Virtual Showrooms
@@ -39,15 +39,17 @@ import { ShowroomViewport } from '../showroom/showroom-viewport';
               class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#171513] px-3.5 py-2 text-[11px] font-medium uppercase tracking-[0.12em] text-[#FAF8F5] hover:bg-[#2F2B27] transition-colors"
             >
               <mat-icon class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px] text-[#E4C992]">storefront</mat-icon>
-              <span>All {{ vendorCount }} Vendors</span>
+              <span>All {{ vendorCount() }} Vendors</span>
             </a>
-            <a
-              [routerLink]="['/stores', featuredVendors[0].slug, 'showroom']"
-              class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#171513]/15 bg-[#FAF8F5] px-3.5 py-2 text-[11px] font-medium uppercase tracking-[0.12em] text-[#171513] hover:border-[#B08948] transition-colors"
-            >
-              <mat-icon class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px]">view_in_ar</mat-icon>
-              <span>Step Inside a House</span>
-            </a>
+            @if (featuredVendors().length > 0) {
+              <a
+                [routerLink]="['/stores', featuredVendors()[0].slug, 'showroom']"
+                class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#171513]/15 bg-[#FAF8F5] px-3.5 py-2 text-[11px] font-medium uppercase tracking-[0.12em] text-[#171513] hover:border-[#B08948] transition-colors"
+              >
+                <mat-icon class="!text-[15px] !w-[15px] !h-[15px] !leading-[15px]">view_in_ar</mat-icon>
+                <span>Step Inside a House</span>
+              </a>
+            }
           </div>
         </div>
       </section>
@@ -64,12 +66,12 @@ import { ShowroomViewport } from '../showroom/showroom-viewport';
             </h2>
           </div>
           <p class="max-w-md text-xs leading-relaxed text-[#686259]">
-            Each gateway connects you to independent houses and curated works spanning {{ categorySummaries.length }} marketplace disciplines.
+            Each gateway connects you to independent houses and curated works spanning {{ categorySummaries().length }} marketplace disciplines.
           </p>
         </div>
 
         <div class="mt-7 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          @for (entry of categorySummaries; track entry.category.slug) {
+          @for (entry of categorySummaries(); track entry.category.slug) {
             <a
               [routerLink]="['/categories', entry.category.slug]"
               class="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-[#171513]/10 bg-[#FAF8F5] p-6 transition-all duration-300 hover:border-[#B08948]/60 hover:shadow-md"
@@ -112,13 +114,13 @@ import { ShowroomViewport } from '../showroom/showroom-viewport';
               routerLink="/stores"
               class="inline-flex items-center gap-2 whitespace-nowrap rounded-xl border border-[#171513]/15 bg-[#FAF8F5] px-4 py-2.5 text-xs font-medium uppercase tracking-[0.12em] text-[#171513] hover:border-[#171513] transition-colors"
             >
-              <span>Explore All {{ vendorCount }} Vendors</span>
+              <span>Explore All {{ vendorCount() }} Vendors</span>
               <mat-icon class="!text-[16px] !w-[16px] !h-[16px] !leading-[16px]">arrow_forward</mat-icon>
             </a>
           </div>
 
           <div class="mt-7 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-            @for (house of featuredVendors; track house.id) {
+            @for (house of featuredVendors(); track house.id) {
               <app-vendor-card [vendor]="house" />
             }
           </div>
@@ -138,12 +140,12 @@ import { ShowroomViewport } from '../showroom/showroom-viewport';
               </h2>
             </div>
             <span class="text-xs text-[#686259] tabular-nums">
-              {{ productCount }} total catalog pieces across {{ vendorCount }} houses
+              {{ productCount() }} total catalog pieces across {{ vendorCount() }} houses
             </span>
           </div>
 
           <div class="mt-7 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            @for (item of newArrivals; track item.id) {
+            @for (item of newArrivals(); track item.id) {
               <app-product-card
                 [product]="item"
                 [allowQuickInspect]="true"
@@ -160,9 +162,9 @@ export class HomeAtriumPage {
   private readonly catalog = inject(CatalogRepository);
   protected readonly showroom = inject(ShowroomStore);
 
-  protected readonly vendorCount = this.catalog.getVendorCount();
-  protected readonly productCount = this.catalog.getProductCount();
-  protected readonly categorySummaries = this.catalog.getCategorySummaries();
-  protected readonly featuredVendors = this.catalog.getFeaturedAtriumVendors();
-  protected readonly newArrivals = this.catalog.getNewArrivals(8);
+  protected readonly vendorCount = computed(() => this.catalog.getVendorCount());
+  protected readonly productCount = computed(() => this.catalog.getProductCount());
+  protected readonly categorySummaries = computed(() => this.catalog.getCategorySummaries());
+  protected readonly featuredVendors = computed(() => this.catalog.getFeaturedAtriumVendors());
+  protected readonly newArrivals = computed(() => this.catalog.getNewArrivals(8));
 }
