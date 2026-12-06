@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
+import { SeoService } from '../services/seo.service';
 import { ShowroomStore } from '../services/showroom-store';
 
 @Component({
@@ -54,5 +55,14 @@ import { ShowroomStore } from '../services/showroom-store';
   `,
 })
 export class NotFoundPage {
+  private readonly seo = inject(SeoService);
   protected readonly showroom = inject(ShowroomStore);
+
+  constructor() {
+    this.seo.setPageMetadata({
+      title: 'Page Not Found',
+      description: 'The requested page or catalog piece could not be found on Gebeya 3D.',
+      robots: 'noindex, nofollow',
+    });
+  }
 }

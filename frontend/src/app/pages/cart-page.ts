@@ -3,6 +3,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
 import { CartStore } from '../services/cart-store';
 import { PreferencesService } from '../services/preferences';
+import { SeoService } from '../services/seo.service';
 import { ShowroomStore } from '../services/showroom-store';
 import { UserActivityStore } from '../services/user-activity';
 
@@ -297,6 +298,16 @@ import { UserActivityStore } from '../services/user-activity';
 export class CartPage {
   protected readonly cart = inject(CartStore);
   protected readonly prefs = inject(PreferencesService);
+  private readonly seo = inject(SeoService);
+
+  constructor() {
+    this.seo.setPageMetadata({
+      title: 'Shopping Bag',
+      description: 'Review your multi-vendor shopping bag on Gebeya 3D.',
+      canonicalPath: '/cart',
+      robots: 'noindex, nofollow',
+    });
+  }
   private readonly activity = inject(UserActivityStore);
   private readonly showroom = inject(ShowroomStore);
 

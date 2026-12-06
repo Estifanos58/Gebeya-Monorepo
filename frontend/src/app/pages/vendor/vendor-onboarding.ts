@@ -10,6 +10,7 @@ import {
 import { extractHttpErrorMessage } from '../../services/api-client.service';
 import { AuthStore } from '../../services/auth-store';
 import { CatalogRepository } from '../../services/catalog';
+import { SeoService } from '../../services/seo.service';
 import { ShowroomStore } from '../../services/showroom-store';
 
 const PRESET_BANNERS: readonly { label: string; url: string }[] = [
@@ -525,6 +526,16 @@ const PRESET_BANNERS: readonly { label: string; url: string }[] = [
 export class VendorOnboardingPage {
   protected readonly auth = inject(AuthStore);
   private readonly catalog = inject(CatalogRepository);
+  private readonly seo = inject(SeoService);
+
+  constructor() {
+    this.seo.setPageMetadata({
+      title: 'Vendor Onboarding',
+      description: 'Apply to open an independent 3D luxury storefront on Gebeya 3D.',
+      canonicalPath: '/vendor/onboarding',
+      robots: 'noindex, nofollow',
+    });
+  }
   private readonly showroom = inject(ShowroomStore);
   private readonly router = inject(Router);
 

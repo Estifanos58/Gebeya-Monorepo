@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
@@ -14,6 +14,7 @@ import {
   SHOWROOM_TEMPLATE_LABELS,
 } from '../models/marketplace';
 import { CatalogRepository } from '../services/catalog';
+import { SeoService } from '../services/seo.service';
 import { ShowroomStore } from '../services/showroom-store';
 
 @Component({
@@ -235,6 +236,49 @@ import { ShowroomStore } from '../services/showroom-store';
 export class VendorProfilePage {
   private readonly route = inject(ActivatedRoute);
   private readonly catalog = inject(CatalogRepository);
+  private readonly seo = inject(SeoService);
+
+  constructor() {
+    effect(() => {
+      const v = this.vendor();
+      const origin = this.seo.resolveOrigin();
+      if (!v) {
+        this.seo.setPageMetadata({
+          title: 'Storefront Not Found',
+          description: 'The requested vendor storefront could not be found on Gebeya 3D.',
+          robots: 'noindex, nofollow',
+        });
+        return;
+      }
+
+      const storeUrl = `${origin}/stores/${v.slug}`;
+      this.seo.setPageMetadata({
+        title: `${v.name} — Atelier Storefront`,
+        description: v.description || `Explore ${v.name}'s curated collection and 3D showroom on Gebeya 3D.`,
+        canonicalPath: `/stores/${v.slug}`,
+        robots: 'index, follow',
+        ogType: 'profile',
+        image: v.bannerUrl || v.logoUrl,
+        jsonLd: [
+          {
+            '@type': 'Store',
+            name: v.name,
+            description: v.description || `Explore ${v.name} on Gebeya 3D.`,
+            url: storeUrl,
+            image: v.bannerUrl || v.logoUrl,
+          },
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Home', item: `${origin}/` },
+              { '@type': 'ListItem', position: 2, name: 'Stores', item: `${origin}/stores` },
+              { '@type': 'ListItem', position: 3, name: v.name, item: storeUrl },
+            ],
+          },
+        ],
+      });
+    });
+  }
   protected readonly showroom = inject(ShowroomStore);
 
   private readonly vendorSlug = toSignal(

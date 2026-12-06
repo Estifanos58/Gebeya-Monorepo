@@ -27,6 +27,7 @@ import { ApiClientService } from '../../services/api-client.service';
 import { AuthStore } from '../../services/auth-store';
 import { CatalogRepository } from '../../services/catalog';
 import { INVENTORY_API } from '../../services/marketplace-api';
+import { SeoService } from '../../services/seo.service';
 import { VendorStudioStore } from '../../services/vendor-studio-store';
 
 interface NavItem {
@@ -324,6 +325,7 @@ const VENDOR_NAV: readonly NavItem[] = [
 export class VendorDashboardShell {
   protected readonly auth = inject(AuthStore);
   private readonly catalog = inject(CatalogRepository);
+  private readonly seo = inject(SeoService);
   private readonly apiClient = inject(ApiClientService);
   private readonly inventoryApi = inject(INVENTORY_API);
   private readonly studio = inject(VendorStudioStore);
@@ -384,6 +386,11 @@ export class VendorDashboardShell {
   });
 
   constructor() {
+    this.seo.setPageMetadata({
+      title: 'Vendor Studio',
+      description: 'Manage your Gebeya 3D storefront, products, 3D assets, inventory, and orders.',
+      robots: 'noindex, nofollow',
+    });
     let lastSyncedVendorId: string | null = null;
     effect(() => {
       const v = this.vendor();

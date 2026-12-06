@@ -23,6 +23,7 @@ import { AuthStore } from '../services/auth-store';
 import { CartStore } from '../services/cart-store';
 import { CatalogRepository } from '../services/catalog';
 import { INVENTORY_API } from '../services/marketplace-api';
+import { SeoService } from '../services/seo.service';
 import { MarketplaceEngagementStore } from '../services/marketplace-engagement';
 import { PreferencesService } from '../services/preferences';
 import { ShowroomStore } from '../services/showroom-store';
@@ -907,6 +908,7 @@ export class ProductDetailPage {
   private readonly engagement = inject(MarketplaceEngagementStore);
   private readonly auth = inject(AuthStore);
   private readonly inventoryApi = inject(INVENTORY_API);
+  private readonly seo = inject(SeoService);
   protected readonly prefs = inject(PreferencesService);
 
   private readonly productSlug = toSignal(
@@ -1062,6 +1064,87 @@ export class ProductDetailPage {
   });
 
   constructor() {
+    effect(() => {
+      const p = this.product();
+      const v = this.vendor();
+      const revs = this.reviews();
+      const origin = this.seo.resolveOrigin();
+
+      if (!p) {
+        this.seo.setPageMetadata({
+          title: 'Product Not Found',
+          description: 'The requested product could not be found in the Gebeya 3D marketplace.',
+          robots: 'noindex, nofollow',
+        });
+        return;
+      }
+
+      const cat = this.catalog.getCategoryBySlug(p.categorySlug) ?? null;
+      const inStock = p.variants?.some((variant) => variant.inStock) ?? true;
+      const productUrl = `${origin}/products/${p.slug}`;
+      const productImage = p.imageUrl
+        ? p.imageUrl.startsWith('http')
+          ? p.imageUrl
+          : `${origin}${p.imageUrl.startsWith('/') ? '' : '/'}${p.imageUrl}`
+        : undefined;
+      const productSchema: Record<string, unknown> = {
+        '@type': 'Product',
+        name: p.name,
+        description: p.description || p.tagline,
+        image: productImage,
+        sku: p.variants?.[0]?.sku || p.id,
+        brand: v ? { '@type': 'Brand', name: v.name } : undefined,
+        category: cat?.name,
+        offers: {
+          '@type': 'Offer',
+          url: productUrl,
+          priceCurrency: p.currency || 'USD',
+          price: p.price,
+          availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+        },
+      };
+
+      if (revs.length > 0) {
+        const avg = revs.reduce((sum, r) => sum + r.rating, 0) / revs.length;
+        productSchema['aggregateRating'] = {
+          '@type': 'AggregateRating',
+          ratingValue: Number(avg.toFixed(1)),
+          reviewCount: revs.length,
+        };
+      }
+
+      const breadcrumbItems: Record<string, unknown>[] = [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: `${origin}/` },
+      ];
+      if (cat) {
+        breadcrumbItems.push({
+          '@type': 'ListItem',
+          position: 2,
+          name: cat.name,
+          item: `${origin}/categories/${cat.slug}`,
+        });
+      }
+      breadcrumbItems.push({
+        '@type': 'ListItem',
+        position: breadcrumbItems.length + 1,
+        name: p.name,
+        item: productUrl,
+      });
+
+      this.seo.setPageMetadata({
+        title: v ? `${p.name} — ${v.name}` : p.name,
+        description: p.description || p.tagline,
+        canonicalPath: `/products/${p.slug}`,
+        robots: 'index, follow',
+        ogType: 'product',
+        image: p.imageUrl,
+        jsonLd: [
+          productSchema,
+          { '@type': 'BreadcrumbList', itemListElement: breadcrumbItems },
+        ],
+      });
+    });
+
     effect(() => {
       const p = this.product();
       if (p) {

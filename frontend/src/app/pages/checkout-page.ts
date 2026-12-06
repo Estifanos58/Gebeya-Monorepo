@@ -8,6 +8,7 @@ import { extractHttpErrorMessage } from '../services/api-client.service';
 import { AuthStore } from '../services/auth-store';
 import { CartStore } from '../services/cart-store';
 import { PreferencesService } from '../services/preferences';
+import { SeoService } from '../services/seo.service';
 
 @Component({
   selector: 'app-checkout-page',
@@ -502,6 +503,7 @@ import { PreferencesService } from '../services/preferences';
 })
 export class CheckoutPage implements OnInit {
   private readonly route = inject(ActivatedRoute);
+  private readonly seo = inject(SeoService);
   protected readonly cart = inject(CartStore);
   protected readonly prefs = inject(PreferencesService);
   protected readonly auth = inject(AuthStore);
@@ -549,6 +551,12 @@ export class CheckoutPage implements OnInit {
   });
 
   constructor() {
+    this.seo.setPageMetadata({
+      title: 'Checkout',
+      description: 'Complete your multi-vendor order checkout on Gebeya 3D.',
+      canonicalPath: '/checkout',
+      robots: 'noindex, nofollow',
+    });
     effect(() => {
       const user = this.auth.currentUser();
       const addr = this.auth.defaultAddress();

@@ -11,6 +11,7 @@ import {
   ShowroomTemplateId,
 } from '../models/marketplace';
 import { CatalogRepository } from '../services/catalog';
+import { SeoService } from '../services/seo.service';
 import { ShowroomStore } from '../services/showroom-store';
 import { UserActivityStore } from '../services/user-activity';
 
@@ -233,8 +234,34 @@ type VendorSortOption = 'featured' | 'name-asc' | 'rating-desc' | 'newest' | 'mo
 })
 export class StoresDirectoryPage {
   private readonly catalog = inject(CatalogRepository);
+  private readonly seo = inject(SeoService);
   protected readonly showroom = inject(ShowroomStore);
   private readonly activity = inject(UserActivityStore);
+
+  constructor() {
+    const origin = this.seo.resolveOrigin();
+    this.seo.setPageMetadata({
+      title: 'Verified Ateliers & 3D Storefronts',
+      description:
+        'Browse independent luxury ateliers and verified multi-vendor 3D storefronts on Gebeya 3D across apparel, leatherwork, footwear, and fine jewelry.',
+      canonicalPath: '/stores',
+      robots: 'index, follow',
+      jsonLd: [
+        {
+          '@type': 'CollectionPage',
+          name: 'Gebeya 3D Verified Ateliers & Storefronts',
+          url: `${origin}/stores`,
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'Home', item: `${origin}/` },
+            { '@type': 'ListItem', position: 2, name: 'Stores', item: `${origin}/stores` },
+          ],
+        },
+      ],
+    });
+  }
 
   protected readonly allVendors = computed(() => this.catalog.getVendors());
   protected readonly categorySummaries = computed(() => this.catalog.getCategorySummaries());

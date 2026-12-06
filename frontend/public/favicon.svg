@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Gebeya 3D Monogram">
+  <defs>
+    <linearGradient id="gebeya-brass" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E4C992" />
+      <stop offset="50%" stop-color="#C9A259" />
+      <stop offset="100%" stop-color="#B08948" />
+    </linearGradient>
+    <linearGradient id="gebeya-border" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#68563A" />
+      <stop offset="100%" stop-color="#3F3424" />
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="488" height="488" rx="112" fill="#171513" stroke="url(#gebeya-border)" stroke-width="14" />
+  <path
+    d="M351 182c-23-32-58-51-101-51-71 0-124 54-124 125s53 125 125 125c64 0 113-43 118-107v-26H256v42h64c-9 32-35 51-69 51-47 0-79-35-79-85s32-85 79-85c29 0 52 13 67 35l33-24z"
+    fill="url(#gebeya-brass)"
+  />
+  <circle cx="364" cy="146" r="18" fill="#FAF8F5" />
+</svg>

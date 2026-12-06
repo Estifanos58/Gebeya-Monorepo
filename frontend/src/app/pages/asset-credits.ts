@@ -12,6 +12,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
 import { SELLER_ASSET_UPLOAD_SPEC } from '../models/asset-management';
 import { PreferencesService } from '../services/preferences';
+import { SeoService } from '../services/seo.service';
 
 interface DisplayRegisterAsset {
   filename: string;
@@ -340,7 +341,28 @@ interface CreditEntry {
 })
 export class AssetCreditsPage implements OnInit {
   private readonly platformId = inject(PLATFORM_ID);
+  private readonly seo = inject(SeoService);
   protected readonly prefs = inject(PreferencesService);
+
+  constructor() {
+    const origin = this.seo.resolveOrigin();
+    this.seo.setPageMetadata({
+      title: '3D Asset Credits & Provenance',
+      description:
+        'Technical provenance, glTF 2.0 specifications, Draco/KTX2 compression details, and texture attribution for Gebeya 3D showroom models.',
+      canonicalPath: '/asset-credits',
+      robots: 'index, follow',
+      jsonLd: [
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'Home', item: `${origin}/` },
+            { '@type': 'ListItem', position: 2, name: 'Asset Credits', item: `${origin}/asset-credits` },
+          ],
+        },
+      ],
+    });
+  }
   protected readonly sellerSpec = SELLER_ASSET_UPLOAD_SPEC;
   protected readonly lodTrianglePct = Math.round(
     SELLER_ASSET_UPLOAD_SPEC.recommendedLodTriangleRatio * 100,

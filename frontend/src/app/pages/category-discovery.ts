@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
@@ -15,6 +15,7 @@ import {
 import { CatalogRepository } from '../services/catalog';
 import { INVENTORY_API } from '../services/marketplace-api';
 import { PreferencesService } from '../services/preferences';
+import { SeoService } from '../services/seo.service';
 import { ShowroomStore } from '../services/showroom-store';
 
 type ProductSortMode = 'featured' | 'price-asc' | 'price-desc' | 'name-asc';
@@ -274,6 +275,46 @@ type PriceBandFilter = 'all' | 'under-250' | '250-600' | '600-plus';
 export class CategoryDiscoveryPage {
   private readonly route = inject(ActivatedRoute);
   private readonly catalog = inject(CatalogRepository);
+  private readonly seo = inject(SeoService);
+
+  constructor() {
+    effect(() => {
+      const cat = this.category();
+      const origin = this.seo.resolveOrigin();
+      if (!cat) {
+        this.seo.setPageMetadata({
+          title: 'Category Not Found',
+          description: 'The requested collection category could not be found on Gebeya 3D.',
+          robots: 'noindex, nofollow',
+        });
+        return;
+      }
+
+      const categoryUrl = `${origin}/categories/${cat.slug}`;
+      this.seo.setPageMetadata({
+        title: `${cat.name} — Curated 3D Collection`,
+        description: cat.description || cat.tagline,
+        canonicalPath: `/categories/${cat.slug}`,
+        robots: 'index, follow',
+        image: cat.bannerImage,
+        jsonLd: [
+          {
+            '@type': 'CollectionPage',
+            name: cat.name,
+            description: cat.description || cat.tagline,
+            url: categoryUrl,
+          },
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Home', item: `${origin}/` },
+              { '@type': 'ListItem', position: 2, name: cat.name, item: categoryUrl },
+            ],
+          },
+        ],
+      });
+    });
+  }
   private readonly inventoryApi = inject(INVENTORY_API);
   protected readonly showroom = inject(ShowroomStore);
   protected readonly prefs = inject(PreferencesService);

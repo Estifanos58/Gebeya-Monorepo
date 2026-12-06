@@ -31,4 +31,8 @@ This document maps the Angular reference models in `frontend/src/app/models/` an
 | `InventoryLogEntry` (`platform.ts`) | `InventoryLog` (`inventory_logs`) | Audit trail for `restock`, `order_placed`, `manual_adjustment`, `return`, `damaged`. |
 | `VendorNotification` (`platform.ts`) | `VendorNotification` (`vendor_notifications`) | Order, low-stock, asset, and store notifications per `Store`. |
 | `CustomerActivityEvent` (`platform.ts`) | `CustomerActivityEvent` (`customer_activity_events`) | Storefront engagement events (`purchased`, `wishlisted`, `viewed_3d`, `added_to_bag`). |
-| `Vendor3dAsset` (`platform.ts`) | `Vendor3dAsset` (`vendor_3d_assets`) | Permanent 3D asset metadata, `GlbValidationReport`, and uploaded `.glb` storage URLs (`/uploads/models/...` via `POST /vendor-studio/assets-3d/upload`). |
+| `Vendor3dAsset` (`platform.ts`) | `Vendor3dAsset` (`vendor_3d_assets`) | Permanent 3D asset metadata, `GlbValidationReport`, `storageProvider` (`local` \| `cloudinary`), `publicId`, and uploaded `.glb` URLs via `POST /vendor-studio/assets-3d/upload`. |
+| Cart & Wishlist (`CartStore`, `UserActivityStore`) | `Cart` (`cart`), `CartItem` (`cart_item`), `WishlistItem` (`wishlist_items`), `RecentlyViewedItem` (`recently_viewed_items`) | Persistent server-side cart items (referencing `ProductSkus`), unique `(user, product)` wishlist & recently-viewed history. |
+| Payments (`CheckoutPage`, `PaymentService`) | `Payment` (`payment`) | Tracks Chapa and Stripe transactions (`pending`, `success`, `failed`, `timeout`), `reference`, `idempotencyKey`, `paymentUrl`, and `gatewayPayload`. |
+| Delivery Courier Assignment | `VendorOrder.assignedDeliveryUser` (`vendor_orders`) | Links `VendorOrder` fulfillment slices to `User` accounts with role `delivery`. |
+| Legacy Comments & Audit Logs | `Comment` (`comment`), `ActivityLog` (`activity_log`) | Store/product comment threads and system/admin activity audit logs. |
